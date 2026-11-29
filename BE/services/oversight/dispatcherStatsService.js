@@ -8,7 +8,7 @@ const { parsePeriodRange } = require('./managerKpiService');
 async function getDriverPerformance(periodStr) {
   const dateRange = parsePeriodRange(periodStr);
 
-  const [driversRaw, incidentsRaw, eventsRaw, tripDriversRaw, claimsRaw] = await Promise.all([
+  const [driversRaw, incidentsRaw, eventsRaw, tripDriversRaw, claimsRaw, paySettings] = await Promise.all([
     prisma.driver_profiles.findMany({
       select: {
         id: true,
@@ -33,6 +33,7 @@ async function getDriverPerformance(periodStr) {
     prisma.trip_drivers.findMany({
       select: {
         driver_id: true,
+        released_time: true,
         trips: {
           select: {
             id: true,
@@ -66,8 +67,22 @@ async function getDriverPerformance(periodStr) {
         ? { created_time: { gte: new Date(dateRange.start), lt: new Date(dateRange.end) } }
         : {},
       select: { id: true, order_id: true, incident_id: true }
-    })
+    }),
+    prisma.system_settings.findMany({
+      where: { key: { in: ['driver_pay_per_trip', 'driver_pay_per_km'] } },
+      select: { key: true, value: true }
+    }).catch(() => [])
   ]);
+
+  let perTripRate = 50000;
+  let perKmRate = 5000;
+  for (const s of paySettings || []) {
+    const num = Number(typeof s.value === 'object' ? (s.value?.value ?? s.value) : s.value);
+    if (!Number.isNaN(num) && num >= 0) {
+      if (s.key === 'driver_pay_per_trip') perTripRate = num;
+      if (s.key === 'driver_pay_per_km') perKmRate = num;
+    }
+  }
 
   const drivers = serializePrisma(driversRaw || []).map((d) => ({
     ...d,
@@ -80,6 +95,15 @@ async function getDriverPerformance(periodStr) {
     ...td,
     trip: td.trips || null
   }));
+
+  // Đếm số tài xế tham gia mỗi chuyến (để chia 50/50 số km nếu chuyến có 2 tài xế)
+  const tripDriverCountMap = new Map();
+  tripDrivers.forEach((td) => {
+    if (!td.trip?.id || td.released_time) return;
+    const tId = Number(td.trip.id);
+    if (!tripDriverCountMap.has(tId)) tripDriverCountMap.set(tId, new Set());
+    tripDriverCountMap.get(tId).add(Number(td.driver_id));
+  });
 
   const ON_TIME_TOLERANCE_MS = 30 * 60 * 1000;
 
@@ -131,7 +155,16 @@ async function getDriverPerformance(periodStr) {
     const totalDurationMins = completedTripsList.reduce((acc, cur) => {
       return acc + Number(cur.trip?.actual_duration || cur.trip?.planned_duration || 0);
     }, 0);
+    const totalDrivingHours = Math.round((totalDurationMins / 60) * 10) / 10;
     const gpsDrivingHours = totalDurationMins > 0 ? `${Math.round(totalDurationMins / 60)}h` : '0h';
+
+    const rawDistanceKm = completedTripsList.reduce((acc, cur) => {
+      const dist = Number(cur.trip?.actual_distance || cur.trip?.planned_distance || 0);
+      const drvCount = Math.max(1, tripDriverCountMap.get(Number(cur.trip?.id))?.size || 1);
+      return acc + (dist / drvCount);
+    }, 0);
+    const totalDistanceKm = Math.round(rawDistanceKm * 10) / 10;
+    const estimatedTripPay = Math.round(completedTrips * perTripRate + totalDistanceKm * perKmRate);
 
     const driverEvents = (events || []).filter((e) => Number(e.driver_id) === Number(d.id));
     const limitDrivingCount = driverEvents.filter((e) => e.event_type === '4H_LIMIT').length;
@@ -193,6 +226,9 @@ async function getDriverPerformance(periodStr) {
       license_number: d.license_number || 'N/A',
       license_class: d.license_class || 'C',
       completed_trips: completedTrips,
+      total_distance_km: totalDistanceKm,
+      total_driving_hours: totalDrivingHours,
+      estimated_trip_pay: estimatedTripPay,
       on_time_rate: onTimeRate,
       gps_driving_hours: gpsDrivingHours,
       limit_driving_count: limitDrivingCount,
@@ -206,6 +242,9 @@ async function getDriverPerformance(periodStr) {
   });
 
   performanceList.sort((a, b) => {
+    if (b.total_distance_km !== a.total_distance_km) {
+      return b.total_distance_km - a.total_distance_km;
+    }
     if (b.completed_trips !== a.completed_trips) {
       return b.completed_trips - a.completed_trips;
     }
@@ -216,7 +255,11 @@ async function getDriverPerformance(periodStr) {
     drivers: performanceList,
     summary: {
       total_drivers: performanceList.length,
-      total_completed_trips: performanceList.reduce((acc, cur) => acc + cur.completed_trips, 0)
+      total_completed_trips: performanceList.reduce((acc, cur) => acc + cur.completed_trips, 0),
+      total_distance_km: Math.round(performanceList.reduce((acc, cur) => acc + cur.total_distance_km, 0) * 10) / 10,
+      total_estimated_pay: performanceList.reduce((acc, cur) => acc + cur.estimated_trip_pay, 0),
+      pay_per_trip_rate: perTripRate,
+      pay_per_km_rate: perKmRate
     }
   };
 }

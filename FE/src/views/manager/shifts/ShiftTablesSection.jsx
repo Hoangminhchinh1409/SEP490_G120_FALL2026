@@ -9,14 +9,43 @@ export default function ShiftTablesSection({
   pendingLeaveCount,
   isReadOnly,
   onOpenLeaveDecision,
-  weeklyOverview,
-  weeklyBusyKey,
-  onSwitchDriverWeek,
-  onApproveDriverWeek,
-  pendingShifts,
-  onApproveShift,
-  onOpenRejectModal
+  filteredDrivers = [],
+  weeklyTrips = [],
+  driverHourStats = {}
 }) {
+  const todayStr = dayjs().format("YYYY-MM-DD");
+
+  const driverRows = filteredDrivers.map((drv) => {
+    const drvTrips = weeklyTrips.filter((t) => Number(t.driver_id) === Number(drv.id));
+    const totalKm = Math.round(
+      drvTrips.reduce((sum, t) => sum + Number(t.planned_distance || 0), 0) * 10
+    ) / 10;
+    const hourStat = driverHourStats?.[drv.id] || {};
+    const dailyHours = Number(hourStat.daily_hours_by_date?.[todayStr] ?? drv.daily_hours ?? 0);
+    const weeklyHours = Number(hourStat.weekly_hours ?? drv.weekly_hours ?? 0);
+    const limitStatus =
+      hourStat.hour_limit_status ||
+      drv.hour_limit_status ||
+      (dailyHours >= 10 || weeklyHours >= 48
+        ? "LIMIT_REACHED"
+        : dailyHours >= 6.5 || weeklyHours >= 38.5
+        ? "WARNING"
+        : "OK");
+
+    return {
+      drv,
+      tripCount: drvTrips.length,
+      totalKm,
+      dailyHours,
+      weeklyHours,
+      limitStatus,
+      isOnLeave: Boolean(drv.is_on_leave_today || drv.status === "LEAVE")
+    };
+  });
+
+  const okCount = driverRows.filter((r) => !r.isOnLeave && r.limitStatus === "OK").length;
+  const warnCount = driverRows.filter((r) => !r.isOnLeave && r.limitStatus === "WARNING").length;
+  const limitCount = driverRows.filter((r) => !r.isOnLeave && r.limitStatus === "LIMIT_REACHED").length;
   return (
     <>
       {/* 4A. ĐƠN BÁO NGHỈ ĐỘT XUẤT TỪ TÀI XẾ */}
@@ -33,7 +62,7 @@ export default function ShiftTablesSection({
               )}
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Khi duyệt cho nghỉ, ca trực ngày đó tự động hủy và các chuyến xe bị ảnh hưởng sẽ chuyển sang Điều phối viên đổi tài xế (Re-assign).
+              Khi duyệt cho nghỉ, tài xế sẽ khóa nhận chuyến mới vào ngày nghỉ và các chuyến trùng lịch sẽ chuyển sang Điều phối viên đổi tài xế (Re-assign).
             </p>
           </div>
         </div>
@@ -159,35 +188,33 @@ export default function ShiftTablesSection({
         )}
       </div>
 
-      {/* 4B. CÂN ĐỐI CA TUẦN & DUYỆT NHANH THEO TUẦN (BAO GỒM CA HỆ THỐNG TỰ XẾP) */}
+      {/* 4B. THEO DÕI GIỚI HẠN GIỜ LÁI & SẢN LƯỢNG TUẦN */}
       <div className="bg-surface-container-lowest rounded-3xl shadow-sm p-5 border border-outline-variant/30 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-extrabold text-primary flex items-center gap-2">
-              Tổng hợp ca tuần &amp; Cân đối Sáng / Đêm
+              Theo dõi Giới hạn Giờ lái &amp; Sản lượng Tuần
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Quản lý duyệt trọn tuần (kể cả ca hệ thống tự động xếp lúc 22h) hoặc đổi nhanh Ca Sáng ↔ Ca Đêm nếu phân bổ bị lệch
+              Kiểm soát hạn mức BLLĐ 2019 (tối đa 10h/ngày · 48h/tuần) và sản lượng chuyến/km để phân bổ điều phối hợp lý
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700">
+              🟢 Sẵn sàng: {okCount}
+            </span>
             <span className="px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800">
-              Ca Sáng (08:00–18:00): {weeklyOverview.morningCount} tài xế
+              ⚠️ Sắp chạm trần: {warnCount}
             </span>
-            <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-300 text-indigo-800">
-              Ca Đêm (19:00–07:00): {weeklyOverview.nightCount} tài xế
+            <span className="px-3 py-1 rounded-full bg-red-50 border border-red-300 text-red-700">
+              🚫 Đã chạm trần: {limitCount}
             </span>
-            {weeklyOverview.unscheduledCount > 0 && (
-              <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-300 text-slate-600">
-                Chưa xếp: {weeklyOverview.unscheduledCount}
-              </span>
-            )}
           </div>
         </div>
 
-        {weeklyOverview.rows.length === 0 ? (
+        {driverRows.length === 0 ? (
           <div className="py-6 text-center text-on-surface-variant text-xs italic bg-surface-container-low/40 rounded-2xl">
-            Chưa có tài xế nào đăng ký hoặc được xếp ca trong tuần này.
+            Không có tài xế nào phù hợp với bộ lọc hiện tại.
           </div>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-surface-container">
@@ -195,20 +222,18 @@ export default function ShiftTablesSection({
               <thead>
                 <tr className="bg-surface-container-low text-on-surface-variant uppercase text-[11px] font-bold border-b border-surface-container">
                   <th className="py-3 px-3">Tài xế</th>
-                  <th className="py-3 px-3">Nguồn lịch</th>
-                  <th className="py-3 px-3">Ca cố định tuần</th>
-                  <th className="py-3 px-3">Số ngày</th>
-                  <th className="py-3 px-3">Trạng thái</th>
-                  <th className="py-3 px-3 text-right">Điều chỉnh &amp; Duyệt cả tuần</th>
+                  <th className="py-3 px-3 text-center">Số chuyến tuần</th>
+                  <th className="py-3 px-3 text-center">Tổng km dự kiến</th>
+                  <th className="py-3 px-3">Giờ lái hôm nay (/10h)</th>
+                  <th className="py-3 px-3">Giờ lái tuần (/48h)</th>
+                  <th className="py-3 px-3 text-right">Trạng thái giới hạn</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container">
-                {weeklyOverview.rows.map((row) => {
-                  const drv = row.driver;
-                  const targetSwitchType = row.shiftType === "NIGHT" ? "MORNING" : "NIGHT";
-                  const targetSwitchLabel = targetSwitchType === "NIGHT" ? "Đổi sang Ca Đêm" : "Đổi sang Ca Sáng";
-                  const isSwitching = weeklyBusyKey === `switch_${drv.id}`;
-                  const isApproving = weeklyBusyKey === `approve_${drv.id}`;
+                {driverRows.map(({ drv, tripCount, totalKm, dailyHours, weeklyHours, limitStatus, isOnLeave }) => {
+                  const dailyPct = Math.min(100, Math.round((dailyHours / 10) * 100));
+                  const weeklyPct = Math.min(100, Math.round((weeklyHours / 48) * 100));
+
                   return (
                     <tr key={drv.id} className="hover:bg-surface-container-low/50 transition-colors">
                       <td className="py-3 px-3 font-bold text-primary">
@@ -217,153 +242,75 @@ export default function ShiftTablesSection({
                           Hạng {drv.license_class || "C"} {drv.phone ? `· ${drv.phone}` : ""}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
-                        {row.isAuto ? (
-                          <Tag color="gold" className="font-semibold rounded-full">Hệ thống tự động xếp</Tag>
-                        ) : (
-                          <Tag color="blue" className="font-semibold rounded-full">Tài xế / Quản lý</Tag>
-                        )}
+
+                      <td className="py-3 px-3 text-center font-mono font-bold text-primary">
+                        {tripCount} chuyến
                       </td>
-                      <td className="py-3 px-3 font-mono font-bold">
-                        {row.shiftType === "NIGHT" ? "Ca Đêm (19:00 – 07:00)" : "Ca Sáng (08:00 – 18:00)"}
+
+                      <td className="py-3 px-3 text-center font-mono font-bold text-emerald-700">
+                        {totalKm.toLocaleString("vi-VN")} km
                       </td>
-                      <td className="py-3 px-3 font-mono font-semibold">{row.daysCount}/7 ngày</td>
-                      <td className="py-3 px-3">
-                        {row.hasPending ? (
-                          <Tag color="warning" className="font-bold">Chờ duyệt ⏳</Tag>
-                        ) : row.allApproved ? (
-                          <Tag color="success" className="font-bold">Đã duyệt</Tag>
-                        ) : (
-                          <Tag>Hỗn hợp</Tag>
-                        )}
+
+                      <td className="py-3 px-3 min-w-[140px]">
+                        <div className="flex items-center justify-between text-[11px] font-mono mb-1">
+                          <span className="font-bold">{dailyHours}h</span>
+                          <span className="text-on-surface-variant">/ 10h</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              dailyHours >= 10
+                                ? "bg-red-500"
+                                : dailyHours >= 6.5
+                                ? "bg-amber-500"
+                                : "bg-emerald-500"
+                            }`}
+                            style={{ width: `${dailyPct}%` }}
+                          />
+                        </div>
                       </td>
+
+                      <td className="py-3 px-3 min-w-[140px]">
+                        <div className="flex items-center justify-between text-[11px] font-mono mb-1">
+                          <span className="font-bold">{weeklyHours}h</span>
+                          <span className="text-on-surface-variant">/ 48h</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              weeklyHours >= 48
+                                ? "bg-red-500"
+                                : weeklyHours >= 38.5
+                                ? "bg-amber-500"
+                                : "bg-blue-500"
+                            }`}
+                            style={{ width: `${weeklyPct}%` }}
+                          />
+                        </div>
+                      </td>
+
                       <td className="py-3 px-3 text-right">
-                        {isReadOnly ? (
-                          <Tag color="blue" className="font-semibold text-xs m-0">Chỉ xem</Tag>
+                        {isOnLeave ? (
+                          <Tag color="default" className="font-bold !m-0">
+                            🛌 Đang nghỉ phép
+                          </Tag>
+                        ) : limitStatus === "LIMIT_REACHED" ? (
+                          <Tag color="error" className="font-bold !m-0">
+                            🚫 Đã chạm trần (Khóa gán mới)
+                          </Tag>
+                        ) : limitStatus === "WARNING" ? (
+                          <Tag color="warning" className="font-bold !m-0">
+                            ⚠️ Sắp chạm trần
+                          </Tag>
                         ) : (
-                          <div className="inline-flex items-center flex-wrap justify-end gap-2">
-                            <Button
-                              size="small"
-                              loading={isSwitching}
-                              onClick={() => onSwitchDriverWeek(drv.id, targetSwitchType, false)}
-                              className="rounded-lg font-semibold h-8 border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
-                            >
-                              {targetSwitchLabel}
-                            </Button>
-                            {row.hasPending && (
-                              <Button
-                                type="primary"
-                                size="small"
-                                icon={<Check size={14} />}
-                                loading={isApproving}
-                                onClick={() => onApproveDriverWeek(drv.id)}
-                                className="bg-emerald-600 hover:bg-emerald-700 font-bold rounded-lg h-8"
-                              >
-                                Duyệt cả tuần
-                              </Button>
-                            )}
-                          </div>
+                          <Tag color="success" className="font-bold !m-0">
+                            🟢 Sẵn sàng nhận chuyến
+                          </Tag>
                         )}
                       </td>
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* 5. BẢNG 2: DANH SÁCH CA CHỜ PHÊ DUYỆT */}
-      <div className="bg-surface-container-lowest rounded-3xl shadow-sm p-5 border border-outline-variant/30 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-extrabold text-primary flex items-center gap-2">
-              Ca làm việc chờ duyệt
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 text-xs font-black">
-              {pendingShifts.length}
-            </span>
-          </div>
-          <p className="text-xs text-on-surface-variant hidden sm:block">
-            Các ca trực do tài xế chủ động gửi đăng ký qua ứng dụng Driver PWA
-          </p>
-        </div>
-
-        {pendingShifts.length === 0 ? (
-          <div className="py-8 text-center text-on-surface-variant text-xs italic bg-surface-container-low/40 rounded-2xl">
-            Không có ca làm việc nào đang chờ duyệt trong tuần này.
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-surface-container">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-surface-container-low text-on-surface-variant uppercase text-[11px] font-bold border-b border-surface-container">
-                  <th className="py-3 px-3">Tài xế</th>
-                  <th className="py-3 px-3">Ngày làm việc</th>
-                  <th className="py-3 px-3">Khung giờ</th>
-                  <th className="py-3 px-3">Thời lượng</th>
-                  <th className="py-3 px-3">Thời điểm gửi</th>
-                  <th className="py-3 px-3">Ghi chú của tài xế</th>
-                  <th className="py-3 px-3 text-right">Thao tác phê duyệt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container">
-                {pendingShifts.map((sh) => (
-                  <tr key={sh.id} className="hover:bg-surface-container-low/50 transition-colors">
-                    <td className="py-3 px-3 font-bold text-primary">
-                      <div>{sh.driver_name}</div>
-                      <div className="text-[10px] text-on-surface-variant font-mono">
-                        Hạng {sh.license_class || "C"} {sh.driver_phone ? `· ${sh.driver_phone}` : ""}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-mono font-medium">
-                      {sh.date ? dayjs(sh.date).format("dddd, DD/MM/YYYY") : "N/A"}
-                    </td>
-                    <td className="py-3 px-3 font-mono font-bold text-primary">
-                      {dayjs(sh.start_time).format("HH:mm")} – {dayjs(sh.end_time).format("HH:mm")}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`px-2 py-0.5 rounded-md font-mono font-bold ${
-                        sh.duration_hours > 10 ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-slate-100 text-slate-700"
-                      }`}>
-                        {sh.duration_hours} giờ
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-on-surface-variant font-mono text-[11px]">
-                      {sh.created_at ? dayjs(sh.created_at).format("DD/MM/YYYY HH:mm") : "N/A"}
-                    </td>
-                    <td className="py-3 px-3 text-on-surface-variant max-w-[200px] truncate">
-                      {sh.note || <span className="text-on-surface-variant/40 italic">—</span>}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      {isReadOnly ? (
-                        <Tag color="blue" className="font-semibold text-xs m-0">Chỉ xem</Tag>
-                      ) : (
-                        <div className="inline-flex items-center gap-2">
-                          <Button
-                            type="primary"
-                            size="small"
-                            icon={<Check size={14} />}
-                            onClick={() => onApproveShift(sh)}
-                            className="bg-emerald-600 hover:bg-emerald-700 font-bold rounded-lg h-8 shadow-2xs"
-                          >
-                            Duyệt
-                          </Button>
-                          <Button
-                            danger
-                            size="small"
-                            icon={<X size={14} />}
-                            onClick={() => onOpenRejectModal(sh)}
-                            className="font-bold rounded-lg h-8"
-                          >
-                            Từ chối
-                          </Button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
               </tbody>
             </table>
           </div>

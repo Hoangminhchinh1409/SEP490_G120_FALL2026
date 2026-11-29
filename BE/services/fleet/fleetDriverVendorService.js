@@ -4,7 +4,17 @@ const fleetModel = require('../../models/fleetModel');
 const leaveModel = require('../../models/leaveModel');
 
 const getAllDrivers = async () => {
-  const [profiles, openAssignments] = await Promise.all([
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const todayStr = vnNow.toISOString().split('T')[0];
+  const dayStart = new Date(`${todayStr}T00:00:00.000Z`);
+  const dayOfWeek = dayStart.getUTCDay() === 0 ? 7 : dayStart.getUTCDay();
+  const weekMonday = new Date(dayStart.getTime() - (dayOfWeek - 1) * 86400000);
+  const weekMondayStr = weekMonday.toISOString().split('T')[0];
+  const weekSundayStr = new Date(weekMonday.getTime() + 6 * 86400000).toISOString().split('T')[0];
+  const weekStartUtc = new Date(`${weekMondayStr}T00:00:00+07:00`);
+  const weekEndUtc = new Date(`${weekSundayStr}T23:59:59.999+07:00`);
+
+  const [profiles, openAssignments, weekTripRows, approvedLeaves, leaveShiftsToday] = await Promise.all([
     fleetModel.findAllDrivers(),
     prisma.trip_drivers.findMany({
       where: {
@@ -17,6 +27,27 @@ const getAllDrivers = async () => {
         driver_id: true,
         trips: { select: { trip_code: true } }
       }
+    }).catch(() => []),
+    prisma.trip_drivers.findMany({
+      where: {
+        released_time: null,
+        trips: {
+          status: { notIn: ['Cancelled', 'CANCELLED'] },
+          planned_start: { gte: weekStartUtc, lte: weekEndUtc }
+        }
+      },
+      select: {
+        driver_id: true,
+        trips: { select: { planned_start: true, planned_duration: true } }
+      }
+    }).catch(() => []),
+    leaveModel.getLeaveRequests({ status: 'APPROVED' }).catch(() => []),
+    prisma.driver_shifts.findMany({
+      where: {
+        date: new Date(`${todayStr}T00:00:00.000Z`),
+        status: { in: ['ON_LEAVE', 'On Leave'] }
+      },
+      select: { driver_id: true }
     }).catch(() => [])
   ]);
 
@@ -28,19 +59,56 @@ const getAllDrivers = async () => {
     }
   }
 
+  const dailyMinsMap = new Map();
+  const weeklyMinsMap = new Map();
+  for (const row of weekTripRows || []) {
+    const tr = row.trips;
+    if (!tr || !tr.planned_start) continue;
+    const key = String(row.driver_id);
+    const mins = Number(tr.planned_duration) > 0 ? Number(tr.planned_duration) : 60;
+    weeklyMinsMap.set(key, (weeklyMinsMap.get(key) || 0) + mins);
+    const trVnStr = new Date(new Date(tr.planned_start).getTime() + 7 * 3600 * 1000).toISOString().split('T')[0];
+    if (trVnStr === todayStr) {
+      dailyMinsMap.set(key, (dailyMinsMap.get(key) || 0) + mins);
+    }
+  }
+
+  const onLeaveTodaySet = new Set((leaveShiftsToday || []).map((s) => String(s.driver_id)));
+  for (const lv of approvedLeaves || []) {
+    if (Array.isArray(lv.leave_dates) && lv.leave_dates.includes(todayStr)) {
+      onLeaveTodaySet.add(String(lv.driver_id));
+    }
+  }
+
   return (profiles || []).map((d) => {
     const u = d.user || {};
+    const driverKey = String(d.id);
     const rawSt = String(d.status || '').trim().toUpperCase().replace(/\s+/g, '_');
-    const activeTripCode = activeTripByDriver.get(String(d.id)) || null;
+    const activeTripCode = activeTripByDriver.get(driverKey) || null;
     const hasActiveTrip = Boolean(activeTripCode);
+    const isOnLeaveToday = onLeaveTodaySet.has(driverKey);
 
     let status = 'AVAILABLE';
     if (hasActiveTrip || rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY') status = 'ON_DUTY';
+    else if (isOnLeaveToday || rawSt === 'LEAVE' || rawSt === 'ON_LEAVE') status = 'LEAVE';
     else if (rawSt === 'AVAILABLE' || rawSt === 'ACTIVE') status = 'AVAILABLE';
     else if (rawSt === 'RESTING' || rawSt === 'INACTIVE') status = 'RESTING';
     else if (rawSt === 'SUSPENDED') status = 'SUSPENDED';
-    else if (rawSt === 'LEAVE') status = 'LEAVE';
     else status = rawSt || 'AVAILABLE';
+
+    const dailyHours = Math.round(((dailyMinsMap.get(driverKey) || 0) / 60) * 10) / 10;
+    const weeklyHours = Math.round(((weeklyMinsMap.get(driverKey) || 0) / 60) * 10) / 10;
+    const maxDailyHours = 10;
+    const maxWeeklyHours = 48;
+    const remainingDailyHours = Math.max(0, Math.round((maxDailyHours - dailyHours) * 10) / 10);
+    const remainingWeeklyHours = Math.max(0, Math.round((maxWeeklyHours - weeklyHours) * 10) / 10);
+
+    let hourLimitStatus = 'OK';
+    if (dailyHours >= maxDailyHours || weeklyHours >= maxWeeklyHours) {
+      hourLimitStatus = 'LIMIT_REACHED';
+    } else if (dailyHours >= 6.5 || weeklyHours >= 38.5) {
+      hourLimitStatus = 'WARNING';
+    }
 
     const expYears = d.experience_years !== undefined && d.experience_years !== null
       ? `${d.experience_years} năm kinh nghiệm`
@@ -60,8 +128,16 @@ const getAllDrivers = async () => {
       expiry: d.license_expiry || null,
       license_expiry: d.license_expiry || null,
       experience_years: expYears,
-      shift_hours_today: d.shift_hours_today ?? null,
-      max_shift_hours: null,
+      shift_hours_today: dailyHours,
+      max_shift_hours: maxDailyHours,
+      daily_hours: dailyHours,
+      weekly_hours: weeklyHours,
+      max_daily_hours: maxDailyHours,
+      max_weekly_hours: maxWeeklyHours,
+      remaining_daily_hours: remainingDailyHours,
+      remaining_weekly_hours: remainingWeeklyHours,
+      hour_limit_status: hourLimitStatus,
+      is_on_leave_today: isOnLeaveToday,
       assigned_truck: d.assigned_truck || null,
       current_trip: activeTripCode,
       has_active_trip: hasActiveTrip,
@@ -262,10 +338,130 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
   };
 };
 
+const getWeeklyTripMatrix = async ({ from, to, driver_id } = {}) => {
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const todayStr = vnNow.toISOString().split('T')[0];
+  const dayStart = new Date(`${todayStr}T00:00:00.000Z`);
+  const dayOfWeek = dayStart.getUTCDay() === 0 ? 7 : dayStart.getUTCDay();
+  const weekMonday = new Date(dayStart.getTime() - (dayOfWeek - 1) * 86400000);
+  const defaultFrom = weekMonday.toISOString().split('T')[0];
+  const defaultTo = new Date(weekMonday.getTime() + 6 * 86400000).toISOString().split('T')[0];
+
+  const fromStr = from ? String(from).split('T')[0] : defaultFrom;
+  const toStr = to ? String(to).split('T')[0] : defaultTo;
+  const startUtc = new Date(`${fromStr}T00:00:00+07:00`);
+  const endUtc = new Date(`${toStr}T23:59:59.999+07:00`);
+
+  const whereClause = {
+    released_time: null,
+    trips: {
+      status: { notIn: ['Cancelled', 'CANCELLED'] },
+      planned_start: { gte: startUtc, lte: endUtc }
+    }
+  };
+  if (driver_id && !isNaN(Number(driver_id))) {
+    whereClause.driver_id = BigInt(Number(driver_id));
+  }
+
+  const rows = await prisma.trip_drivers.findMany({
+    where: whereClause,
+    select: {
+      driver_id: true,
+      trips: {
+        select: {
+          id: true,
+          trip_code: true,
+          status: true,
+          planned_start: true,
+          planned_duration: true,
+          planned_distance: true,
+          trip_stops: {
+            orderBy: { sequence: 'asc' },
+            select: {
+              stop_type: true,
+              locations: { select: { name: true, province: true } }
+            }
+          }
+        }
+      }
+    }
+  }).catch(() => []);
+
+  const trips = [];
+  const driverMinsMap = {};
+
+  for (const row of rows || []) {
+    const tr = row.trips;
+    if (!tr || !tr.planned_start) continue;
+    const dId = Number(row.driver_id);
+    const vnStart = new Date(new Date(tr.planned_start).getTime() + 7 * 3600 * 1000);
+    const dateStr = vnStart.toISOString().split('T')[0];
+    const startTimeStr = vnStart.toISOString().slice(11, 16);
+    const durationMins = Number(tr.planned_duration) > 0 ? Number(tr.planned_duration) : 60;
+    const distanceKm = Math.round(Number(tr.planned_distance || 0) * 10) / 10;
+
+    const stops = tr.trip_stops || [];
+    const firstLoc = stops[0]?.locations?.name || stops[0]?.locations?.province || '';
+    const lastLoc = stops.length > 1
+      ? (stops[stops.length - 1]?.locations?.name || stops[stops.length - 1]?.locations?.province || '')
+      : '';
+    const routeSummary = firstLoc && lastLoc ? `${firstLoc} → ${lastLoc}` : (firstLoc || '');
+
+    trips.push({
+      trip_id: Number(tr.id),
+      trip_code: tr.trip_code || `TRIP-${tr.id}`,
+      driver_id: dId,
+      date: dateStr,
+      start_time_vn: startTimeStr,
+      planned_start: tr.planned_start,
+      planned_duration: durationMins,
+      planned_distance: distanceKm,
+      status: tr.status,
+      route_summary: routeSummary
+    });
+
+    if (!driverMinsMap[dId]) {
+      driverMinsMap[dId] = { weekly_mins: 0, daily_mins: {} };
+    }
+    driverMinsMap[dId].weekly_mins += durationMins;
+    driverMinsMap[dId].daily_mins[dateStr] = (driverMinsMap[dId].daily_mins[dateStr] || 0) + durationMins;
+  }
+
+  trips.sort((a, b) => new Date(a.planned_start) - new Date(b.planned_start));
+
+  const driver_hour_stats = {};
+  for (const [dId, info] of Object.entries(driverMinsMap)) {
+    const weeklyHours = Math.round((info.weekly_mins / 60) * 10) / 10;
+    const dailyHoursByDate = {};
+    let maxDailyHours = 0;
+    for (const [dt, mins] of Object.entries(info.daily_mins)) {
+      const h = Math.round((mins / 60) * 10) / 10;
+      dailyHoursByDate[dt] = h;
+      if (h > maxDailyHours) maxDailyHours = h;
+    }
+    let hourLimitStatus = 'OK';
+    if (maxDailyHours >= 10 || weeklyHours >= 48) {
+      hourLimitStatus = 'LIMIT_REACHED';
+    } else if (maxDailyHours >= 6.5 || weeklyHours >= 38.5) {
+      hourLimitStatus = 'WARNING';
+    }
+    driver_hour_stats[dId] = {
+      weekly_hours: weeklyHours,
+      daily_hours_by_date: dailyHoursByDate,
+      max_daily_hours: 10,
+      max_weekly_hours: 48,
+      hour_limit_status: hourLimitStatus
+    };
+  }
+
+  return { trips, driver_hour_stats };
+};
+
 module.exports = {
   getAllDrivers,
   updateDriver,
   getAllVendors,
   getLeaveRequests,
-  decideLeaveRequest
+  decideLeaveRequest,
+  getWeeklyTripMatrix
 };

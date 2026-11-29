@@ -111,93 +111,107 @@ const validateSingleDriverEligibility = async ({
     }
   }
 
-  // Ca làm việc APPROVED bao trùm chuyến (BR-16)
+  // Kiểm tra nghỉ phép (On Leave) & Giới hạn giờ làm việc BLLĐ 2019 (10h/ngày, 48h/tuần)
   const startVn = new Date(tripStart.getTime() + 7 * 3600 * 1000);
   const tripVnStr = startVn.toISOString().split("T")[0];
   const tripUtcStr = tripStart.toISOString().split("T")[0];
   const targetDates = [...new Set([tripVnStr, tripUtcStr])];
   const targetDateObjs = targetDates.map((d) => new Date(`${d}T00:00:00.000Z`));
 
-  const shifts = await prisma.driver_shifts.findMany({
-    where: { driver_id: bigDriverId, date: { in: targetDateObjs } },
-    select: { id: true, date: true, status: true, start_time: true, end_time: true },
-  });
+  const [shiftsOnDay, approvedLeaves] = await Promise.all([
+    prisma.driver_shifts.findMany({
+      where: { driver_id: bigDriverId, date: { in: targetDateObjs } },
+      select: { id: true, status: true },
+    }),
+    leaveModel.getLeaveRequests({ driverProfileId: Number(targetDriverId), status: "APPROVED" }),
+  ]);
 
-  const approvedShifts = (shifts || []).filter(
-    (s) => String(s.status || "").toUpperCase() === "APPROVED",
+  const hasShiftOnLeave = (shiftsOnDay || []).some((s) =>
+    ["ON_LEAVE", "ON LEAVE"].includes(String(s.status || "").trim().toUpperCase()),
+  );
+  const hasApprovedLeaveOnDate = (approvedLeaves || []).some(
+    (lv) => Array.isArray(lv.leave_dates) && lv.leave_dates.includes(tripVnStr),
   );
 
-  const toVnMinutes = (d) => {
-    const dt = new Date(d);
-    const vn = new Date(dt.getTime() + 7 * 3600 * 1000);
-    return vn.getUTCHours() * 60 + vn.getUTCMinutes();
-  };
-
-  const tripStartMins = toVnMinutes(tripStart);
-  const tripEndMins = toVnMinutes(tripEnd);
-
-  const coveringShift = approvedShifts.find((s) => {
-    if (!s.start_time || !s.end_time) return true;
-    const shiftStartMins = toVnMinutes(s.start_time);
-    const shiftEndMins = toVnMinutes(s.end_time);
-    if (shiftEndMins < shiftStartMins) return true;
-    return shiftStartMins <= tripStartMins && shiftEndMins >= tripEndMins;
-  });
-
-  if (!coveringShift) {
+  if (hasShiftOnLeave || hasApprovedLeaveOnDate) {
     const err = new Error(
-      `${label} ${driverDisplay} chưa có Ca làm việc được duyệt (Approved Shift) bao trùm thời gian chạy chuyến!`,
+      `${label} ${driverDisplay} đã được duyệt nghỉ phép vào ngày ${tripVnStr}, không thể phân công chuyến!`,
     );
     err.statusCode = 400;
     throw err;
   }
 
-  // Cảnh báo giờ làm việc không chặn theo Bộ luật Lao động 2019 (BR-32 / MSG67): 10h/ngày, 48h/tuần, 12h/ngày gồm OT
-  try {
-    const dayStart = new Date(`${tripVnStr}T00:00:00.000Z`);
-    const dayOfWeek = dayStart.getUTCDay() === 0 ? 7 : dayStart.getUTCDay();
-    const weekMonday = new Date(dayStart.getTime() - (dayOfWeek - 1) * 86400000);
-    const weekSunday = new Date(weekMonday.getTime() + 6 * 86400000);
+  // Tính tổng giờ chạy trong ngày & trong tuần (Thứ 2 - Chủ Nhật giờ VN) từ các chuyến không bị hủy
+  const dayStart = new Date(`${tripVnStr}T00:00:00.000Z`);
+  const dayOfWeek = dayStart.getUTCDay() === 0 ? 7 : dayStart.getUTCDay();
+  const weekMonday = new Date(dayStart.getTime() - (dayOfWeek - 1) * 86400000);
+  const weekMondayStr = weekMonday.toISOString().split("T")[0];
+  const weekSundayStr = new Date(weekMonday.getTime() + 6 * 86400000).toISOString().split("T")[0];
+  const weekStartUtc = new Date(`${weekMondayStr}T00:00:00+07:00`);
+  const weekEndUtc = new Date(`${weekSundayStr}T23:59:59.999+07:00`);
 
-    const weekShifts = await prisma.driver_shifts.findMany({
-      where: {
-        driver_id: bigDriverId,
-        date: { gte: weekMonday, lte: weekSunday },
-        status: { in: ["Approved", "APPROVED"] },
+  const weekTripRows = await prisma.trip_drivers.findMany({
+    where: {
+      driver_id: bigDriverId,
+      released_time: null,
+      trips: {
+        status: { notIn: ["Cancelled", "CANCELLED"] },
+        planned_start: { gte: weekStartUtc, lte: weekEndUtc },
       },
-      select: { date: true, start_time: true, end_time: true },
-    });
+    },
+    select: {
+      trips: {
+        select: {
+          planned_start: true,
+          planned_duration: true,
+        },
+      },
+    },
+  });
 
-    const shiftHours = (s) => {
-      if (!s.start_time || !s.end_time) return 10;
-      const diff = (new Date(s.end_time).getTime() - new Date(s.start_time).getTime()) / 3600000;
-      return diff > 0 ? diff : 10;
-    };
-
-    const tripHours = durationMins / 60;
-    const sameDayHours = (weekShifts || [])
-      .filter((s) => new Date(s.date).toISOString().split("T")[0] === tripVnStr)
-      .reduce((acc, s) => acc + shiftHours(s), 0) + tripHours;
-    const weekHours = (weekShifts || []).reduce((acc, s) => acc + shiftHours(s), 0) + tripHours;
-
-    if (sameDayHours > 12) {
-      warnings.push({
-        code: "MSG67",
-        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (12 giờ/ngày gồm làm thêm).`,
-      });
-    } else if (sameDayHours > 10) {
-      warnings.push({
-        code: "MSG67",
-        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (10 giờ/ngày).`,
-      });
-    } else if (weekHours > 48) {
-      warnings.push({
-        code: "MSG67",
-        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (48 giờ/tuần).`,
-      });
+  let dailyMinutes = 0;
+  let weeklyMinutes = 0;
+  for (const row of weekTripRows || []) {
+    const tr = row.trips;
+    if (!tr || !tr.planned_start) continue;
+    const trMins = Number(tr.planned_duration) > 0 ? Number(tr.planned_duration) : 60;
+    weeklyMinutes += trMins;
+    const trVnStr = new Date(new Date(tr.planned_start).getTime() + 7 * 3600 * 1000)
+      .toISOString()
+      .split("T")[0];
+    if (trVnStr === tripVnStr) {
+      dailyMinutes += trMins;
     }
-  } catch {
-    // Không chặn tạo chuyến nếu thống kê giờ làm tuần gặp lỗi phụ
+  }
+
+  if (dailyMinutes + durationMins > 600) {
+    const err = new Error(
+      `${label} ${driverDisplay} đã có ${Math.round((dailyMinutes / 60) * 10) / 10} giờ chạy trong ngày ${tripVnStr}, cộng thêm chuyến này sẽ vượt giới hạn 10 giờ/ngày (BLLĐ 2019).`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG67";
+    throw err;
+  }
+
+  if (weeklyMinutes + durationMins > 2880) {
+    const err = new Error(
+      `${label} ${driverDisplay} đã có ${Math.round((weeklyMinutes / 60) * 10) / 10} giờ chạy trong tuần, cộng thêm chuyến này sẽ vượt giới hạn 48 giờ/tuần (BLLĐ 2019).`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG67";
+    throw err;
+  }
+
+  if (dailyMinutes + durationMins >= 390) {
+    warnings.push({
+      code: "MSG67",
+      message: `${label} ${driverDisplay} sắp chạm ngưỡng giới hạn giờ lái trong ngày (${Math.round(((dailyMinutes + durationMins) / 60) * 10) / 10}/10 giờ).`,
+    });
+  } else if (weeklyMinutes + durationMins >= 2310) {
+    warnings.push({
+      code: "MSG67",
+      message: `${label} ${driverDisplay} sắp chạm ngưỡng giới hạn giờ lái trong tuần (${Math.round(((weeklyMinutes + durationMins) / 60) * 10) / 10}/48 giờ).`,
+    });
   }
 };
 

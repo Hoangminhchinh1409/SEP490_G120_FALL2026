@@ -411,10 +411,10 @@ export default function ShiftRegistrationPage() {
           <div className="min-w-0 flex-1">
             <h1 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 leading-snug">
               <Calendar size={18} className="text-blue-400 shrink-0" />
-              <span className="truncate">Ca làm việc</span>
+              <span className="truncate">Báo nghỉ &amp; Lịch chạy</span>
             </h1>
             <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-              Chọn cố định 1 ca cả tuần (T2 – CN) • Hạn chót 22:00 CN
+              Tài xế mặc định sẵn sàng nhận chuyến • Gửi đơn báo nghỉ khi có việc đột xuất
             </p>
           </div>
           <Button
@@ -442,7 +442,7 @@ export default function ShiftRegistrationPage() {
             <AlertTriangle size={16} className="text-amber-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-amber-200 truncate">
-                Báo nghỉ đột xuất
+                Báo nghỉ đột xuất / Xin nghỉ phép
               </div>
               <div className="text-[10px] text-amber-300/80 truncate">
                 Gửi Quản lý duyệt &amp; Điều phối viên đổi tài xế các chuyến
@@ -455,33 +455,6 @@ export default function ShiftRegistrationPage() {
           </span>
         </button>
       </div>
-
-      <ShiftRegistrationFormSection
-        currentMonday={currentMonday}
-        nextMonday={nextMonday}
-        selectedMonday={selectedMonday}
-        setSelectedMonday={setSelectedMonday}
-        weekEnd={weekEnd}
-        isCurrentWeek={isCurrentWeek}
-        isNextWeek={isNextWeek}
-        isPastWeek={isPastWeek}
-        isPastSundayDeadline={isPastSundayDeadline}
-        activeWeekShifts={activeWeekShifts}
-        rejectedWeekShifts={rejectedWeekShifts}
-        loading={loading}
-        hasAutoAssigned={hasAutoAssigned}
-        hasApproved={hasApproved}
-        hasPendingRequested={hasPendingRequested}
-        lockedShiftType={lockedShiftType}
-        cancelling={cancelling}
-        handleCancelWeek={handleCancelWeek}
-        selectedShiftType={selectedShiftType}
-        setSelectedShiftType={setSelectedShiftType}
-        note={note}
-        setNote={setNote}
-        submitting={submitting}
-        handleSubmitWeekShift={handleSubmitWeekShift}
-      />
 
       <ShiftRegistrationCalendar
         selectedMonday={selectedMonday}

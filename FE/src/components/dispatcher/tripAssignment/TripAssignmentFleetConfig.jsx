@@ -151,73 +151,121 @@ export default function TripAssignmentFleetConfig({
       )}
 
       {/* Chọn Tài xế 1 & Tài xế 2 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-gray-700 block">
-            Tài xế 1 *
-          </label>
-          <Select
-            className="w-full text-xs"
-            value={selectedDriver1}
-            onChange={setSelectedDriver1}
-            placeholder="Chọn tài xế 1"
-          >
-            {drivers.map(d => {
-              const drivenHours = Number(d.hours_driven ?? 0);
-              const rawSt = String(d.status || '').toUpperCase();
-              const isOnTrip = rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY' || rawSt === 'ON TRIP';
-              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING' || rawSt === 'INACTIVE';
-              const isAvailable = rawSt === 'AVAILABLE' || rawSt === 'ACTIVE';
-              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ / Ngưng' : (d.status || 'Không khả dụng')));
-              const isBlocked = !isAvailable || d.status === 'Chờ khám';
-              const exceedsWorkingCap = drivenHours >= 10;
+      {(() => {
+        const sortedDrivers = [...drivers].sort((a, b) => {
+          const score = (d) => {
+            const rawSt = String(d.status || '').toUpperCase();
+            const isAvail = (rawSt === 'AVAILABLE' || rawSt === 'ACTIVE') && !d.is_on_leave_today;
+            const dailyH = Number(d.daily_hours ?? d.shift_hours_today ?? d.hours_driven ?? 0);
+            const weeklyH = Number(d.weekly_hours ?? 0);
+            const isLimit = d.hour_limit_status === 'LIMIT_REACHED' || dailyH >= 10 || weeklyH >= 48;
+            if (!isAvail || isLimit) return 2;
+            if (d.hour_limit_status === 'WARNING' || dailyH >= 6.5 || weeklyH >= 38.5) return 1;
+            return 0;
+          };
+          return score(a) - score(b);
+        });
 
-              return (
-                <Option 
-                  key={d.id} 
-                  value={d.name}
-                  disabled={isBlocked}
-                >
-                  {d.name} · {statusLabel} · Đã làm {drivenHours}h {exceedsWorkingCap ? '(Cảnh báo vượt 10h/ngày - BR-32)' : ''}
-                </Option>
-              );
-            })}
-          </Select>
-        </div>
+        const buildDriverOptions = (isSecond) =>
+          sortedDrivers.map((d) => {
+            const dailyHours = Number(d.daily_hours ?? d.shift_hours_today ?? d.hours_driven ?? 0);
+            const weeklyHours = Number(d.weekly_hours ?? 0);
+            const limitStatus =
+              d.hour_limit_status ||
+              (dailyHours >= 10 || weeklyHours >= 48
+                ? 'LIMIT_REACHED'
+                : dailyHours >= 6.5 || weeklyHours >= 38.5
+                ? 'WARNING'
+                : 'OK');
+            const rawSt = String(d.status || '').toUpperCase();
+            const isOnTrip = rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY' || rawSt === 'ON TRIP';
+            const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING' || rawSt === 'INACTIVE' || d.is_on_leave_today;
+            const isAvailable = (rawSt === 'AVAILABLE' || rawSt === 'ACTIVE') && !d.is_on_leave_today;
+            const statusLabel = isAvailable
+              ? 'Sẵn sàng'
+              : isOnTrip
+              ? `Đang chạy (${d.current_trip || 'chuyến'})`
+              : isLeave
+              ? 'Nghỉ phép'
+              : d.status || 'Không khả dụng';
+            const isLimitReached = limitStatus === 'LIMIT_REACHED';
+            const isBlocked = !isAvailable || (isSecond && d.name === selectedDriver1) || d.status === 'Chờ khám' || isLimitReached;
 
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-gray-700 block">
-            Tài xế 2 {driverCount === 2 ? '*': '(chỉ khi chọn 2 tài xế)'}
-          </label>
-          <Select
-            className="w-full text-xs"
-            value={selectedDriver2}
-            onChange={setSelectedDriver2}
-            placeholder={driverCount === 2 ? "Chọn tài xế 2": "Không áp dụng"}
-            disabled={driverCount === 1}
-          >
-            {drivers.map(d => {
-              const drivenHours = Number(d.hours_driven ?? 0);
-              const rawSt = String(d.status || '').toUpperCase();
-              const isOnTrip = rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY' || rawSt === 'ON TRIP';
-              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING' || rawSt === 'INACTIVE';
-              const isAvailable = rawSt === 'AVAILABLE' || rawSt === 'ACTIVE';
-              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ / Ngưng' : (d.status || 'Không khả dụng')));
-              const isBlocked = !isAvailable || d.name === selectedDriver1 || d.status === 'Chờ khám';
+            const shortLabel = `${d.name} (${dailyHours}/10h · ${weeklyHours}/48h)`;
 
-              return (
-                <Option 
-                  key={d.id} 
-                  value={d.name}
-                  disabled={isBlocked}
-                >
-                  {d.name} · {statusLabel} · Đã làm {drivenHours}h
-                </Option>
-              );
-            })}
-          </Select>
-        </div>
-      </div>
+            return (
+              <Option key={d.id} value={d.name} label={shortLabel} disabled={isBlocked}>
+                <div className="py-0.5 leading-tight">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`font-semibold text-xs ${isBlocked ? 'text-gray-400' : 'text-gray-900'}`}>
+                      {d.name}
+                    </span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                        isLimitReached
+                          ? 'bg-red-50 text-red-600'
+                          : isOnTrip
+                          ? 'bg-blue-50 text-blue-600'
+                          : isLeave
+                          ? 'bg-gray-100 text-gray-500'
+                          : limitStatus === 'WARNING'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isLimitReached ? '🚫 Chạm trần' : statusLabel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-gray-500 font-mono mt-0.5 flex items-center justify-between gap-2">
+                    <span>Ngày: {dailyHours}/10h · Tuần: {weeklyHours}/48h</span>
+                    {limitStatus === 'WARNING' && !isBlocked && (
+                      <span className="text-amber-600 font-sans font-semibold">⚠️ Sắp chạm trần</span>
+                    )}
+                  </div>
+                </div>
+              </Option>
+            );
+          });
+
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700 block">
+                Tài xế 1 *
+              </label>
+              <Select
+                className="w-full text-xs"
+                value={selectedDriver1}
+                onChange={setSelectedDriver1}
+                placeholder="Chọn tài xế 1"
+                optionLabelProp="label"
+                popupMatchSelectWidth={false}
+                styles={{ popup: { root: { minWidth: 320 } } }}
+              >
+                {buildDriverOptions(false)}
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700 block">
+                Tài xế 2 {driverCount === 2 ? '*' : '(chỉ khi chọn 2 tài xế)'}
+              </label>
+              <Select
+                className="w-full text-xs"
+                value={selectedDriver2}
+                onChange={setSelectedDriver2}
+                placeholder={driverCount === 2 ? 'Chọn tài xế 2' : 'Không áp dụng'}
+                disabled={driverCount === 1}
+                optionLabelProp="label"
+                popupMatchSelectWidth={false}
+                styles={{ popup: { root: { minWidth: 320 } } }}
+              >
+                {buildDriverOptions(true)}
+              </Select>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

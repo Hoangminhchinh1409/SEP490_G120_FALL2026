@@ -32,6 +32,9 @@ export default function ShiftCalendarMatrixSection({
   loading,
   filteredDrivers,
   shifts,
+  weeklyTrips = [],
+  driverHourStats = {},
+  leaveRequests = [],
   isReadOnly,
   onSelectShift,
   onCreateShift
@@ -41,13 +44,13 @@ export default function ShiftCalendarMatrixSection({
       {/* 2. STATS OVERVIEW CARDS */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-2xs">
-          <div className="text-xs font-semibold text-on-surface-variant">Ca đã phân công</div>
+          <div className="text-xs font-semibold text-on-surface-variant">Chuyến đã phân công</div>
           <div className="text-2xl font-black text-emerald-600 mt-1">{stats.totalScheduled}</div>
-          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">Ca đã duyệt tuần này</div>
+          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">Tổng chuyến trong tuần</div>
         </div>
 
         <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-2xs">
-          <div className="text-xs font-semibold text-on-surface-variant">Ca chờ phê duyệt</div>
+          <div className="text-xs font-semibold text-on-surface-variant">Đơn báo nghỉ chờ duyệt</div>
           <div className="text-2xl font-black text-amber-500 mt-1 flex items-center gap-1.5">
             {stats.totalPending}
             {stats.totalPending > 0 && (
@@ -58,9 +61,9 @@ export default function ShiftCalendarMatrixSection({
         </div>
 
         <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-2xs">
-          <div className="text-xs font-semibold text-on-surface-variant">Tài xế trực tuần</div>
+          <div className="text-xs font-semibold text-on-surface-variant">Tài xế chạy tuần</div>
           <div className="text-2xl font-black text-primary mt-1">{stats.activeDriversCount}</div>
-          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">Đã có ca phân công</div>
+          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">Đã có chuyến phân công</div>
         </div>
 
         <div className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/30 shadow-2xs">
@@ -68,7 +71,7 @@ export default function ShiftCalendarMatrixSection({
           <div className={`text-2xl font-black mt-1 ${stats.overLimitCount > 0 ? "text-error" : "text-on-surface"}`}>
             {stats.overLimitCount}
           </div>
-          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">&gt; 10 giờ/ngày theo luật</div>
+          <div className="text-[11px] text-on-surface-variant/80 mt-0.5">Sắp chạm / vượt 10h ngày · 48h tuần</div>
         </div>
       </div>
 
@@ -134,27 +137,30 @@ export default function ShiftCalendarMatrixSection({
         </div>
       </div>
 
-      {/* 4. BẢNG 1: MA TRẬN LỊCH PHÂN CA TUẦN */}
+      {/* 4. BẢNG 1: MA TRẬN CHUYẾN XE & NGHỈ PHÉP TUẦN */}
       <div className="bg-surface-container-lowest rounded-3xl shadow-sm p-5 border border-outline-variant/30 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-extrabold text-primary">
-              Ma trận ca trực tuần (Tài xế × 7 ngày)
+              Ma trận chuyến xe &amp; nghỉ phép tuần (Tài xế × 7 ngày)
             </h2>
             <span className="text-xs text-on-surface-variant">
               ({filteredDrivers.length} tài xế)
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="flex items-center gap-1 text-emerald-700">
-              <span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Đã duyệt
+              <span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Đang/Đã xếp chuyến
             </span>
             <span className="flex items-center gap-1 text-amber-700">
-              <span className="w-3 h-3 rounded bg-amber-500 inline-block" /> ⏳ Chờ duyệt
+              <span className="w-3 h-3 rounded bg-amber-500 inline-block" /> ⚠️ Sắp chạm trần (≥6.5h/ngày hoặc ≥38.5h/tuần)
             </span>
             <span className="flex items-center gap-1 text-red-600">
-              <span className="w-3 h-3 rounded bg-red-400 inline-block" /> ⚠️ &gt;10h
+              <span className="w-3 h-3 rounded bg-red-500 inline-block" /> 🚫 Đã chạm trần (10h/ngày hoặc 48h/tuần)
+            </span>
+            <span className="flex items-center gap-1 text-slate-600">
+              <span className="w-3 h-3 rounded bg-slate-400 inline-block" /> Nghỉ phép
             </span>
           </div>
         </div>
@@ -190,7 +196,16 @@ export default function ShiftCalendarMatrixSection({
               </thead>
               <tbody className="divide-y divide-surface-container text-xs">
                 {filteredDrivers.map((drv) => {
-                  const driverShifts = shifts.filter((s) => Number(s.driver_id) === Number(drv.id));
+                  const drvTrips = (weeklyTrips || []).filter((t) => Number(t.driver_id) === Number(drv.id));
+                  const drvLeaves = (leaveRequests || []).filter(
+                    (lr) => Number(lr.driver_id) === Number(drv.id) && ["APPROVED", "PENDING"].includes(String(lr.status || "").toUpperCase())
+                  );
+                  const hourStat = driverHourStats?.[drv.id] || {
+                    weekly_hours: drv.weekly_hours || 0,
+                    daily_hours_by_date: {},
+                    hour_limit_status: drv.hour_limit_status || "OK"
+                  };
+                  const limitStatus = hourStat.hour_limit_status || "OK";
 
                   return (
                     <tr key={drv.id} className="hover:bg-surface-container-low/30 transition-colors">
@@ -206,17 +221,33 @@ export default function ShiftCalendarMatrixSection({
                               <span>Hạng {drv.license_class}</span>
                               {drv.phone && <span>· {drv.phone}</span>}
                             </div>
+                            <div className="mt-1 flex items-center gap-1">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  limitStatus === "LIMIT_REACHED"
+                                    ? "bg-red-100 text-red-700 border border-red-300"
+                                    : limitStatus === "WARNING"
+                                    ? "bg-amber-100 text-amber-800 border border-amber-300"
+                                    : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                }`}
+                              >
+                                {limitStatus === "LIMIT_REACHED" ? "🚫 " : limitStatus === "WARNING" ? "⚠️ " : ""}
+                                {hourStat.weekly_hours || 0}/48h tuần
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
 
                       {/* 7 Cột các ngày trong tuần */}
                       {weekDays.map((d) => {
-                        const dayShifts = driverShifts.filter((s) => s.date === d.dateStr);
-                        const totalHoursOnDay = dayShifts
-                          .filter((s) => s.status === "Approved")
-                          .reduce((sum, s) => sum + (s.duration_hours || 0), 0);
-                        const isDayOverLimit = totalHoursOnDay > 10;
+                        const dayTrips = drvTrips.filter((t) => t.date === d.dateStr);
+                        const dayLeave = drvLeaves.find(
+                          (lr) => Array.isArray(lr.leave_dates) && lr.leave_dates.includes(d.dateStr)
+                        );
+                        const dayHours = hourStat.daily_hours_by_date?.[d.dateStr] || 0;
+                        const isDayLimit = dayHours >= 10;
+                        const isDayWarn = !isDayLimit && dayHours >= 6.5;
 
                         return (
                           <td
@@ -225,59 +256,67 @@ export default function ShiftCalendarMatrixSection({
                               d.isToday ? "bg-primary/5" : ""
                             }`}
                           >
-                            <div className="min-h-[64px] flex flex-col justify-between gap-1">
-                              {/* Danh sách các ca trực trong ngày */}
-                              <div className="space-y-1.5">
-                                {dayShifts.map((sh) => {
-                                  const isPending = sh.status === "Requested";
-                                  const isRejected = sh.status === "Rejected";
-                                  const isShiftOver = sh.duration_hours > 10;
-
-                                  return (
-                                    <div
-                                      key={sh.id}
-                                      onClick={() => onSelectShift(sh)}
-                                      className={`p-1.5 rounded-xl border text-[11px] font-mono cursor-pointer transition-all hover:scale-[1.02] shadow-2xs ${
-                                        isRejected
-                                          ? "bg-slate-100 border-slate-300 text-slate-400 line-through"
-                                          : isPending
-                                          ? "bg-amber-50 border-amber-300 text-amber-900"
-                                          : isShiftOver || isDayOverLimit
-                                          ? "bg-amber-100 border-amber-400 text-amber-950 font-bold"
-                                          : "bg-emerald-50 border-emerald-300 text-emerald-900 font-medium"
-                                      }`}
-                                      title="Bấm để xem chi tiết hoặc thao tác"
-                                    >
-                                      <div className="flex items-center justify-between gap-1 leading-tight">
-                                        <span className="truncate">
-                                          {isPending ? "⏳ " : ""}
-                                          {dayjs(sh.start_time).format("HH:mm")}–{dayjs(sh.end_time).format("HH:mm")}
-                                        </span>
-                                        <span className="text-[10px] opacity-80">
-                                          {sh.duration_hours}h
-                                        </span>
-                                      </div>
-
-                                      {isShiftOver && (
-                                        <div className="text-[9px] text-amber-800 font-sans mt-0.5 flex items-center gap-0.5">
-                                          <AlertTriangle size={10} /> &gt;10h
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-
-                              {/* Nút bấm thêm ca nhanh */}
-                              {!isReadOnly && (
-                                <button
-                                  type="button"
-                                  onClick={() => onCreateShift(drv.id, d.dayMoment)}
-                                  className="w-full py-1 text-center text-on-surface-variant/40 hover:text-primary hover:bg-surface-container rounded-lg transition-all text-xs cursor-pointer border border-dashed border-transparent hover:border-primary/40 mt-1"
-                                  title={`Xếp thêm ca cho ${drv.name} ngày ${d.displayDate}`}
+                            <div className="min-h-[64px] flex flex-col justify-between gap-1.5">
+                              {dayLeave && (
+                                <div
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                                    dayLeave.status === "APPROVED"
+                                      ? "bg-slate-100 border-slate-300 text-slate-700"
+                                      : "bg-amber-50 border-amber-300 text-amber-800"
+                                  }`}
+                                  title={dayLeave.reason || "Đơn xin nghỉ"}
                                 >
-                                  + Thêm ca
-                                </button>
+                                  {dayLeave.status === "APPROVED" ? "🛌 Nghỉ phép" : "⏳ Chờ duyệt nghỉ"}
+                                </div>
+                              )}
+
+                              {dayTrips.length > 0 ? (
+                                <div className="space-y-1.5">
+                                  {dayTrips.map((tr) => {
+                                    const isDone = ["Completed", "COMPLETED"].includes(tr.status);
+                                    return (
+                                      <div
+                                        key={tr.trip_id}
+                                        className={`p-1.5 rounded-xl border text-[11px] font-mono shadow-2xs ${
+                                          isDone
+                                            ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                                            : "bg-blue-50 border-blue-200 text-blue-950"
+                                        }`}
+                                        title={`${tr.trip_code}${tr.route_summary ? ` (${tr.route_summary})` : ""} - ${tr.status}`}
+                                      >
+                                        <div className="flex items-center justify-between gap-1 font-bold leading-tight">
+                                          <span className="truncate">{tr.trip_code}</span>
+                                          <span className="text-[10px] opacity-80">{tr.start_time_vn}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between text-[10px] mt-0.5 text-on-surface-variant font-sans">
+                                          <span>{tr.planned_distance > 0 ? `${tr.planned_distance} km` : "—"}</span>
+                                          <span>{Math.round((tr.planned_duration / 60) * 10) / 10}h</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                !dayLeave && (
+                                  <div className="text-[10px] text-on-surface-variant/50 text-center py-3">
+                                    Sẵn sàng
+                                  </div>
+                                )
+                              )}
+
+                              {dayHours > 0 && (
+                                <div
+                                  className={`text-[10px] font-bold text-right px-1 rounded ${
+                                    isDayLimit
+                                      ? "text-red-700 bg-red-50"
+                                      : isDayWarn
+                                      ? "text-amber-700 bg-amber-50"
+                                      : "text-on-surface-variant"
+                                  }`}
+                                >
+                                  {isDayLimit ? "🚫 " : isDayWarn ? "⚠️ " : ""}
+                                  {dayHours}/10h
+                                </div>
                               )}
                             </div>
                           </td>
@@ -291,14 +330,10 @@ export default function ShiftCalendarMatrixSection({
           </div>
         )}
 
-        {/* Chú thích chân trang chuẩn  */}
+        {/* Chú thích chân trang chuẩn */}
         <div className="pt-2 text-xs text-on-surface-variant border-t border-surface-container/60">
           <div>
-            {isReadOnly ? (
-              <span>💡 <strong>Hướng dẫn:</strong> Bạn đang ở chế độ xem chéo (Chỉ xem). Bấm vào ca đã có để xem chi tiết lịch trực của tài xế.</span>
-            ) : (
-              <span>💡 <strong>Hướng dẫn:</strong> Bấm vào một ô hoặc nút <strong>&ldquo;+ Thêm ca&rdquo;</strong> để xếp ca trực mới (ca do Quản lý tạo tự động có hiệu lực). Bấm vào ca đã có để xem chi tiết, chỉnh sửa hoặc xóa ca.</span>
-            )}
+            <span>💡 <strong>Hướng dẫn:</strong> Tài xế mặc định sẵn sàng nhận chuyến trừ khi có đơn nghỉ phép được duyệt hoặc chạm ngưỡng giới hạn giờ lái (10h/ngày · 48h/tuần).</span>
           </div>
         </div>
       </div>

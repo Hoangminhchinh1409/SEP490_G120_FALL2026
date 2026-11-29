@@ -5,7 +5,8 @@ const {
   updateDriver,
   getAllVendors,
   getLeaveRequests,
-  decideLeaveRequest
+  decideLeaveRequest,
+  getWeeklyTripMatrix
 } = require('./fleet/fleetDriverVendorService');
 const {
   addDaysStrGMT7,
@@ -510,4 +511,5 @@ module.exports = {
   switchDriverWeekShiftType,
   getLeaveRequests,
   decideLeaveRequest,
+  getWeeklyTripMatrix,
 };

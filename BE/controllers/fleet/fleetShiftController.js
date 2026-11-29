@@ -8,10 +8,15 @@ const { sendSafeError } = require('./fleetValidationHelper');
 const getShifts = async (req, res) => {
   try {
     const { from, to, status, driver_id } = req.query;
-    const shifts = await fleetService.getShifts({ from, to, status, driver_id });
+    const [shifts, tripMatrix] = await Promise.all([
+      fleetService.getShifts({ from, to, status, driver_id }),
+      fleetService.getWeeklyTripMatrix({ from, to, driver_id })
+    ]);
     return res.json({
       total: shifts.length,
-      shifts
+      shifts,
+      trips: tripMatrix?.trips || [],
+      driver_hour_stats: tripMatrix?.driver_hour_stats || {}
     });
   } catch (error) {
     return sendSafeError(res, error, 'Lỗi khi lấy danh sách ca làm việc', 'getShifts');

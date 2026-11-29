@@ -44,6 +44,8 @@ export default function DriverShiftsPage({ readOnly = false }) {
 
   // Data states
   const [shifts, setShifts] = useState([]);
+  const [weeklyTrips, setWeeklyTrips] = useState([]);
+  const [driverHourStats, setDriverHourStats] = useState({});
   const [drivers, setDrivers] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [leaveDecisionModal, setLeaveDecisionModal] = useState({
@@ -217,6 +219,8 @@ export default function DriverShiftsPage({ readOnly = false }) {
       ]);
 
       setShifts(shiftsRes?.shifts || []);
+      setWeeklyTrips(shiftsRes?.trips || []);
+      setDriverHourStats(shiftsRes?.driver_hour_stats || {});
       setDrivers(driversRes || []);
       setLeaveRequests(Array.isArray(leaveRes) ? leaveRes : []);
     } catch (err) {
@@ -250,18 +254,20 @@ export default function DriverShiftsPage({ readOnly = false }) {
 
   // Thống kê tổng hợp tuần
   const stats = useMemo(() => {
-    const totalScheduled = shifts.filter((s) => s.status === "Approved").length;
-    const totalPending = pendingShifts.length;
-    const overLimitShifts = shifts.filter((s) => s.duration_hours > 10);
-    const activeDriverIds = new Set(shifts.filter((s) => s.status === "Approved").map((s) => s.driver_id));
+    const totalScheduled = weeklyTrips.length;
+    const totalPending = pendingLeaveCount;
+    const warningOrLimitCount = Object.values(driverHourStats || {}).filter(
+      (st) => st.hour_limit_status === "WARNING" || st.hour_limit_status === "LIMIT_REACHED"
+    ).length;
+    const activeDriverIds = new Set(weeklyTrips.map((t) => t.driver_id));
 
     return {
       totalScheduled,
       totalPending,
-      overLimitCount: overLimitShifts.length,
+      overLimitCount: warningOrLimitCount,
       activeDriversCount: activeDriverIds.size
     };
-  }, [shifts, pendingShifts]);
+  }, [weeklyTrips, pendingLeaveCount, driverHourStats]);
 
   const weeklyOverview = useMemo(() => {
     const rows = [];
@@ -452,26 +458,16 @@ export default function DriverShiftsPage({ readOnly = false }) {
             </div>
             <div>
               <h1 className="text-xl font-black text-primary tracking-tight">
-                Lịch Phân Ca &amp; Phê Duyệt Ca Trực
+                Lịch Chuyến Xe &amp; Nghỉ Phép Tài Xế
               </h1>
               <p className="text-xs text-on-surface-variant">
-                Quản lý xếp lịch làm việc tài xế theo tuần, phê duyệt ca đăng ký và kiểm soát giới hạn giờ lái
+                Theo dõi các chuyến được điều phối theo tuần, duyệt đơn báo nghỉ đột xuất và kiểm soát giới hạn giờ lái (10h/ngày · 48h/tuần)
               </p>
             </div>
           </div>
         </div>
 
         <div className="flex items-center flex-wrap gap-2.5">
-          {!isReadOnly && (
-            <Button
-              type="primary"
-              icon={<Plus size={16} />}
-              onClick={() => handleOpenCreateShift()}
-              className="bg-primary hover:bg-primary/90 font-bold rounded-xl h-10 shadow-sm"
-            >
-              Xếp ca mới
-            </Button>
-          )}
           <Button
             icon={<RotateCcw size={15} />}
             onClick={loadData}
@@ -480,24 +476,6 @@ export default function DriverShiftsPage({ readOnly = false }) {
           >
             Làm mới
           </Button>
-          {!isReadOnly && (
-            <>
-              <Button
-                onClick={handleAutoAssignNextWeek}
-                loading={autoAssigning}
-                className="rounded-xl h-10 font-semibold border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100"
-              >
-                Tự động xếp lịch tuần tới
-              </Button>
-              <Button
-                onClick={handleSendReminders21h}
-                loading={sendingReminders}
-                className="rounded-xl h-10 font-semibold border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100"
-              >
-                Gửi nhắc 21h
-              </Button>
-            </>
-          )}
         </div>
       </div>
 
@@ -517,6 +495,9 @@ export default function DriverShiftsPage({ readOnly = false }) {
         loading={loading}
         filteredDrivers={filteredDrivers}
         shifts={shifts}
+        weeklyTrips={weeklyTrips}
+        driverHourStats={driverHourStats}
+        leaveRequests={leaveRequests}
         isReadOnly={isReadOnly}
         onSelectShift={(sh) => setDetailModal({ open: true, shift: sh })}
         onCreateShift={handleOpenCreateShift}
@@ -527,13 +508,9 @@ export default function DriverShiftsPage({ readOnly = false }) {
         pendingLeaveCount={pendingLeaveCount}
         isReadOnly={isReadOnly}
         onOpenLeaveDecision={handleOpenLeaveDecision}
-        weeklyOverview={weeklyOverview}
-        weeklyBusyKey={weeklyBusyKey}
-        onSwitchDriverWeek={handleSwitchDriverWeek}
-        onApproveDriverWeek={handleApproveDriverWeek}
-        pendingShifts={pendingShifts}
-        onApproveShift={handleApproveShift}
-        onOpenRejectModal={handleOpenRejectModal}
+        filteredDrivers={filteredDrivers}
+        weeklyTrips={weeklyTrips}
+        driverHourStats={driverHourStats}
       />
 
       <ShiftApprovalModals

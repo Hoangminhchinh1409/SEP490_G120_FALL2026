@@ -107,9 +107,15 @@ export default function ManagerDriversTab({
             <Tag color="cyan" className="font-bold">
               Tổng chuyến: {driverSummary.total_completed_trips}
             </Tag>
+            <Tag color="green" className="font-bold">
+              Tổng km: {(driverSummary.total_distance_km || 0).toLocaleString('vi-VN')} km
+            </Tag>
+            <Tag color="gold" className="font-bold">
+              Quỹ công chuyến: {(driverSummary.total_estimated_pay || 0).toLocaleString('vi-VN')} đ
+            </Tag>
           </div>
           <p className="text-xs text-on-surface-variant mt-1">
-            Giờ lái tính từ GPS xe. Bấm tên tài xế để xem danh sách chuyến xe được phân công.
+            Tổng hợp số chuyến, tổng quãng đường (km) và ước tính tiền công theo chuyến/km. Bấm tên tài xế để xem chi tiết.
           </p>
         </div>
 
@@ -151,6 +157,8 @@ export default function ManagerDriversTab({
               <tr className="bg-surface-container-low text-on-surface-variant uppercase text-[11px] font-extrabold tracking-wider border-b border-surface-container">
                 <th className="py-3 px-4">Tài xế</th>
                 <th className="py-3 px-4 text-center">Số chuyến</th>
+                <th className="py-3 px-4 text-center">Tổng km</th>
+                <th className="py-3 px-4 text-right">Ước tính công</th>
                 <th className="py-3 px-4 text-center">Đúng giờ</th>
                 <th className="py-3 px-4 text-center">Giờ lái (GPS)</th>
                 <th className="py-3 px-4 text-center">Chạm giới hạn lái</th>
@@ -188,6 +196,14 @@ export default function ManagerDriversTab({
 
                   <td className="py-3.5 px-4 text-center font-bold text-primary">
                     {d.completed_trips}
+                  </td>
+
+                  <td className="py-3.5 px-4 text-center font-mono font-bold text-emerald-700">
+                    {(d.total_distance_km || 0).toLocaleString('vi-VN')} km
+                  </td>
+
+                  <td className="py-3.5 px-4 text-right font-mono font-bold text-amber-700">
+                    {(d.estimated_trip_pay || 0).toLocaleString('vi-VN')} đ
                   </td>
 
                   <td className="py-3.5 px-4 text-center font-mono font-bold text-secondary">

@@ -208,37 +208,45 @@ export default function FleetManagement() {
       )
     },
     {
-      title: 'Thời gian lái xe trong ca',
+      title: 'Giới hạn giờ lái (Ngày / Tuần)',
       key: 'shift_hours',
       width: '24%',
       render: (_, r) => {
-        if (r.shift_hours_today == null || r.max_shift_hours == null) {
-          return <span className="text-xs text-gray-400 italic">Chưa có dữ liệu ca trực</span>;
-        }
-        const shiftToday = Number(r.shift_hours_today);
-        const maxShift = Number(r.max_shift_hours);
-        const percent = Math.min(100, Math.round((shiftToday / maxShift) * 100));
-        const isNearLimit = percent >= 85;
+        const dailyHours = Number(r.daily_hours ?? r.shift_hours_today ?? 0);
+        const maxDaily = Number(r.max_daily_hours ?? r.max_shift_hours ?? 10);
+        const weeklyHours = Number(r.weekly_hours ?? 0);
+        const maxWeekly = Number(r.max_weekly_hours ?? 48);
+        const percent = Math.min(100, Math.round((dailyHours / maxDaily) * 100));
+        const limitStatus = r.hour_limit_status || (dailyHours >= maxDaily || weeklyHours >= maxWeekly ? 'LIMIT_REACHED' : (dailyHours >= 6.5 || weeklyHours >= 38.5 ? 'WARNING' : 'OK'));
+        const isLimit = limitStatus === 'LIMIT_REACHED';
+        const isWarn = limitStatus === 'WARNING';
+
         return (
           <div className="text-xs space-y-1">
             <div className="flex justify-between items-center text-[11px]">
-              <span className="text-gray-500 flex items-center gap-1">
-                <Clock size={11} className={isNearLimit ? "text-amber-500" : "text-gray-400"} />
-                Đã lái: <b className="font-mono text-gray-800">{shiftToday}h</b> / {maxShift}h
-              </span>
-              <span className={`font-mono font-bold ${isNearLimit ? 'text-amber-600' : 'text-indigo-600'}`}>
-                {percent}%
+              <span className="text-gray-600 flex items-center gap-1">
+                <Clock size={11} className={isLimit ? "text-red-500" : isWarn ? "text-amber-500" : "text-emerald-600"} />
+                Ngày: <b className="font-mono text-gray-800">{dailyHours}h</b>/{maxDaily}h · Tuần: <b className="font-mono text-gray-800">{weeklyHours}h</b>/{maxWeekly}h
               </span>
             </div>
             <Progress 
               percent={percent} 
               size="small" 
-              status={isNearLimit ? 'exception' : 'active'}
-              strokeColor={isNearLimit ? '#fa8c16' : '#7367f0'} 
+              showInfo={false}
+              status={isLimit ? 'exception' : isWarn ? 'active' : 'normal'}
+              strokeColor={isLimit ? '#ef4444' : isWarn ? '#f59e0b' : '#10b981'} 
             />
-            {isNearLimit && (
-              <span className="text-[10px] text-amber-600 font-medium block">
-                Cảnh báo: Cần bố trí nghỉ ngơi hoặc đổi tài xế phụ
+            {isLimit ? (
+              <span className="text-[10px] text-red-600 font-bold block">
+                🚫 Đã chạm trần giờ lái — Khóa gán chuyến mới
+              </span>
+            ) : isWarn ? (
+              <span className="text-[10px] text-amber-600 font-semibold block">
+                ⚠️ Sắp chạm ngưỡng giới hạn giờ lái
+              </span>
+            ) : (
+              <span className="text-[10px] text-emerald-600 font-medium block">
+                🟢 Còn hạn mức nhận chuyến
               </span>
             )}
           </div>
