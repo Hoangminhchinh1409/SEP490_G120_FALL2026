@@ -487,7 +487,7 @@ const createDirectOrder = async (req, res) => {
           receiver_name: String(receiver_name).trim(),
           receiver_phone: cleanReceiverPhone,
           agreed_price: BigInt(parsedPrice),
-          status: "CONFIRMED",
+          status: "DRAFT",
           source: req.body.source || "Direct",
           responsible_dispatcher_id: BigInt(directDispatcherId),
           created_by: BigInt(directDispatcherId),

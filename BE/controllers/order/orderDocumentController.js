@@ -97,9 +97,13 @@ const updateAgreedPrice = async (req, res) => {
       currentOrder.source === 'HOMEPAGE'
     );
 
+    if (!numPrice || numPrice <= 0) {
+      return res.status(400).json({ message: 'Vui lòng nhập giá cước thỏa thuận lớn hơn 0 VNĐ trước khi gửi báo giá cho khách hàng.' });
+    }
+
     let emailResult = null;
     let confirmUrl = null;
-    if (targetEmail) {
+    if (targetEmail && numPrice > 0) {
       const token = (currentOrder.tracking_token || currentOrder.order_code || '').trim();
       const frontendBaseUrl = resolveFrontendBaseUrl(req);
       confirmUrl = `${frontendBaseUrl}/customer/order-confirmation/${token}`;
