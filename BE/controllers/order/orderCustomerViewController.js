@@ -3,6 +3,10 @@ const { serializePrisma } = require("../../utils/prismaHelper");
 const { parseOrderMeta } = require("../../services/orderHelperService");
 const claimService = require("../../services/claimService");
 const {
+  verifyPublicCaptcha,
+  buildPublicInvoiceSummary,
+} = require("./orderPublicInvoiceController");
+const {
   orderRelationInclude,
   mapOrderWithRelations,
   INCIDENT_TYPE_LABELS,
@@ -501,11 +505,19 @@ const publicQuickLookupOrder = async (req, res) => {
   try {
     const rawCode = String(req.body?.order_code || "").trim().toUpperCase();
     const rawContact = String(req.body?.contact || "").trim();
+    const { captcha_code, captcha_token } = req.body || {};
 
     if (!rawCode || !rawContact) {
       return res.status(400).json({
         message: "Vui lòng nhập đầy đủ Mã đơn hàng và SĐT hoặc Email khách hàng.",
         code: "MSG01",
+      });
+    }
+
+    if (!verifyPublicCaptcha(captcha_code, captcha_token)) {
+      return res.status(400).json({
+        message:
+          "Mã xác thực (Captcha) không chính xác hoặc đã hết hạn. Vui lòng thử lại.",
       });
     }
 
@@ -518,11 +530,20 @@ const publicQuickLookupOrder = async (req, res) => {
         order_type: true,
         is_closed: true,
         receiver_phone: true,
+        agreed_price: true,
         updated_at: true,
         created_at: true,
         vendor_id: true,
         vendor_tracking_code: true,
-        customers: { select: { phone: true, email: true } },
+        customers: {
+          select: {
+            phone: true,
+            email: true,
+            company_name: true,
+            tax_code: true,
+            registered_address: true,
+          },
+        },
         vendors: { select: { company_name: true } },
         order_status_history: {
           orderBy: { changed_at: "asc" },
@@ -570,6 +591,10 @@ const publicQuickLookupOrder = async (req, res) => {
       });
     }
 
+    const customerPhone = String(rawOrder.customers?.phone || "").replace(/[^0-9]/g, "");
+    const isCustomerContact =
+      emailMatched || (phoneMatched && customerPhone && customerPhone === contactDigits);
+
     const milestones = (rawOrder.order_status_history || []).map((h) => ({
       status: h.status,
       time: h.changed_at,
@@ -587,6 +612,10 @@ const publicQuickLookupOrder = async (req, res) => {
         milestones,
         updated_at: rawOrder.updated_at || rawOrder.created_at,
       },
+      // Hóa đơn (giá cước, MST) chỉ trả cho khách đặt hàng, không trả khi khớp SĐT người nhận
+      invoice: isCustomerContact
+        ? buildPublicInvoiceSummary(rawOrder, meta, rawOrder.customers)
+        : null,
     });
   } catch (err) {
     console.error("publicQuickLookupOrder Error:", err);

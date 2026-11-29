@@ -87,6 +87,55 @@ const buildInvoiceFilePayload = (order, meta, customer) => {
   };
 };
 
+const isInvoiceIssued = (meta) => {
+  const inv = meta?.invoice || {};
+  const invNum = meta?.invoice_number || inv.invoice_number;
+  const issued =
+    meta?.invoice_status === "ISSUED_TO_ACCOUNTING" ||
+    inv.status === "ISSUED_TO_ACCOUNTING";
+  return Boolean(issued && invNum);
+};
+
+// Kiểm tra captcha công khai (dùng chung cho tra cứu đơn hàng & hóa đơn trên Trang chủ)
+const verifyPublicCaptcha = (captchaCode, captchaToken) => {
+  const verified = verifyPublicToken(captchaToken, "INVOICE_CAPTCHA");
+  return Boolean(
+    verified && String(captchaCode || "").trim().toUpperCase() === verified.code
+  );
+};
+
+// Dựng thông tin hóa đơn công khai + token tải file (null nếu đơn chưa phát hành hóa đơn)
+const buildPublicInvoiceSummary = (order, meta, customer) => {
+  if (!isInvoiceIssued(meta)) return null;
+  const payload = buildInvoiceFilePayload(order, meta, customer);
+  const downloadToken = signPublicToken(
+    {
+      purpose: "INVOICE_DOWNLOAD",
+      order_id: String(order.id),
+      invoice_number: payload.invoiceNumber,
+    },
+    15 * 60 * 1000
+  );
+  return {
+    invoice_number: payload.invoiceNumber,
+    order_code: payload.orderCode,
+    status: "ISSUED_TO_ACCOUNTING",
+    status_label: "Đã phát hành / Bàn giao kế toán",
+    issued_at: payload.issuedAt,
+    issued_by: payload.issuedBy,
+    customer_name: payload.customer.company_name,
+    tax_code: payload.customer.tax_code,
+    registered_address: payload.customer.registered_address,
+    subtotal_amount: payload.subtotalAmount,
+    vat_rate: payload.vatRate,
+    vat_amount: payload.vatAmount,
+    total_amount: payload.totalAmount,
+    authorized_bank: payload.authorizedBank,
+    notes: payload.notes,
+    download_token: downloadToken,
+  };
+};
+
 // 5.1. KHÁCH HÀNG: TẠO MÃ CAPTCHA TRA CỨU HÓA ĐƠN (PUBLIC)
 const getPublicInvoiceCaptcha = async (req, res) => {
   try {
@@ -129,11 +178,7 @@ const lookupPublicInvoice = async (req, res) => {
       });
     }
 
-    const verifiedCaptcha = verifyPublicToken(captcha_token, "INVOICE_CAPTCHA");
-    if (
-      !verifiedCaptcha ||
-      String(captcha_code).trim().toUpperCase() !== verifiedCaptcha.code
-    ) {
+    if (!verifyPublicCaptcha(captcha_code, captcha_token)) {
       return res.status(400).json({
         message:
           "Mã xác thực (Captcha) không chính xác hoặc đã hết hạn. Vui lòng thử lại.",
@@ -204,11 +249,8 @@ const lookupPublicInvoice = async (req, res) => {
       const meta = parseOrderMeta(order);
       const inv = meta?.invoice || {};
       const invNum = meta?.invoice_number || inv.invoice_number;
-      const isIssued =
-        meta?.invoice_status === "ISSUED_TO_ACCOUNTING" ||
-        inv.status === "ISSUED_TO_ACCOUNTING";
 
-      if (!isIssued || !invNum) continue;
+      if (!isInvoiceIssued(meta)) continue;
       if (normalizeInvoiceCode(invNum) !== targetInvoice) continue;
 
       const issuedDate = new Date(
@@ -232,35 +274,8 @@ const lookupPublicInvoice = async (req, res) => {
       });
     }
 
-    const payload = buildInvoiceFilePayload(matchedOrder, matchedMeta, customer);
-    const downloadToken = signPublicToken(
-      {
-        purpose: "INVOICE_DOWNLOAD",
-        order_id: String(matchedOrder.id),
-        invoice_number: payload.invoiceNumber,
-      },
-      15 * 60 * 1000
-    );
-
     return res.json({
-      invoice: {
-        invoice_number: payload.invoiceNumber,
-        order_code: payload.orderCode,
-        status: "ISSUED_TO_ACCOUNTING",
-        status_label: "Đã phát hành / Bàn giao kế toán",
-        issued_at: payload.issuedAt,
-        issued_by: payload.issuedBy,
-        customer_name: payload.customer.company_name,
-        tax_code: payload.customer.tax_code,
-        registered_address: payload.customer.registered_address,
-        subtotal_amount: payload.subtotalAmount,
-        vat_rate: payload.vatRate,
-        vat_amount: payload.vatAmount,
-        total_amount: payload.totalAmount,
-        authorized_bank: payload.authorizedBank,
-        notes: payload.notes,
-        download_token: downloadToken,
-      },
+      invoice: buildPublicInvoiceSummary(matchedOrder, matchedMeta, customer),
     });
   } catch (err) {
     console.error("lookupPublicInvoice Error:", err);
@@ -352,6 +367,8 @@ const downloadPublicInvoiceFile = async (req, res) => {
 };
 
 module.exports = {
+  verifyPublicCaptcha,
+  buildPublicInvoiceSummary,
   getPublicInvoiceCaptcha,
   lookupPublicInvoice,
   downloadPublicInvoiceFile,

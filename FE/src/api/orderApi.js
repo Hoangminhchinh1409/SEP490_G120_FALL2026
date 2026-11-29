@@ -196,14 +196,15 @@ export const orderApi = {
     }
   },
 
-  // 9b. Khách hàng: Tra cứu nhanh đơn hàng 2FA tại Trang chủ (Mã đơn + SĐT/Email - BR-24)
-  publicQuickLookupOrder: async ({ order_code, contact }) => {
+  // 9b. Khách hàng: Tra cứu đơn hàng 2FA + Captcha tại Trang chủ (Mã đơn + SĐT/Email - BR-24)
+  // Trả về { order, invoice } — invoice = null nếu đơn chưa phát hành hóa đơn
+  publicQuickLookupOrder: async ({ order_code, contact, captcha_code, captcha_token }) => {
     try {
       const data = await fetchWithoutAuth('/orders/public-quick-lookup', {
         method: 'POST',
-        body: JSON.stringify({ order_code, contact })
+        body: JSON.stringify({ order_code, contact, captcha_code, captcha_token })
       });
-      return data.order;
+      return { order: data.order, invoice: data.invoice || null };
     } catch (error) {
       console.error('orderApi.publicQuickLookupOrder Error:', error);
       throw error;

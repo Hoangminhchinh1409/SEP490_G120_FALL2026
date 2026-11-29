@@ -18,6 +18,7 @@ const {
   validateDirectOrderInput,
   buildDirectOrderCargoRows,
 } = require("./orderCreationHelper");
+const { sendConsultationReceivedEmail } = require("../../services/emailService");
 
 // 2. KHÁCH HÀNG GỬI YÊU CẦU TƯ VẤN TỪ HOMEPAGE
 const createConsultationOrder = async (req, res) => {
@@ -291,11 +292,38 @@ const createConsultationOrder = async (req, res) => {
 
     const createdOrder = serializePrisma(createdOrderRaw);
 
+    // 4. Gửi email xác nhận đã nhận yêu cầu (lỗi email không làm hỏng việc tạo đơn)
+    let confirmationEmailSent = false;
+    try {
+      const cargoSummary = (validatedItems || [])
+        .map((it) => {
+          const qty = it.package_count || it.quantity || 1;
+          return `${it.cargo_name} (${qty} ${it.package_unit || "Kiện"})`;
+        })
+        .join(", ");
+      const emailResult = await sendConsultationReceivedEmail({
+        customerEmail: cleanCustomerEmail,
+        customerName: cleanCustomerName,
+        orderCode: createdOrder.order_code,
+        shippingDirection: normalizedDirection,
+        pickupAddress: finalPickupAddress,
+        deliveryAddress: finalDeliveryAddress,
+        cargoSummary,
+        totalWeightKg: totalActualWeight,
+        customerPhone: cleanCustomerPhone,
+      });
+      confirmationEmailSent = Boolean(emailResult?.success);
+    } catch (emailErr) {
+      console.error("createConsultationOrder email warning:", emailErr);
+    }
+
     return res.status(201).json({
       message: "Đăng ký tư vấn thành công!",
       order: {
         id: createdOrder.id,
         order_id: createdOrder.order_code,
+        customer_email: cleanCustomerEmail,
+        confirmation_email_sent: confirmationEmailSent,
         customer_phone: cleanCustomerPhone,
         customer_tax_code: cleanTaxCode,
         customs_service_required: isCustomsRequired,

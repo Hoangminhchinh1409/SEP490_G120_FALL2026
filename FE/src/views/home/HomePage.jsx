@@ -1,7 +1,6 @@
 "use client";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { API_URL } from "@/src/api/apiConfig";
-import { orderApi } from "@/src/api/orderApi";
 import ConsultationBookingModal from "@/src/components/home/ConsultationBookingModal";
 import {
   SECTION_IDS,
@@ -19,17 +18,6 @@ export default function HomePage() {
   const [blogs, setBlogs] = useState([]);
   const [blogsLoading, setBlogsLoading] = useState(true);
 
-  const [invoiceCode, setInvoiceCode] = useState("");
-  const [taxCode, setTaxCode] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [captchaInput, setCaptchaInput] = useState("");
-  const [captchaCode, setCaptchaCode] = useState("");
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaLoading, setCaptchaLoading] = useState(false);
-  const [invoiceLoading, setInvoiceLoading] = useState(false);
-  const [invoiceResult, setInvoiceResult] = useState(null);
-  const [invoiceNotice, setInvoiceNotice] = useState(null);
   const [activeSection, setActiveSection] = useState("");
   const scrollRafRef = useRef(null);
 
@@ -148,98 +136,6 @@ export default function HomePage() {
     };
   }, [cancelScrollAnimation]);
 
-  const loadCaptcha = useCallback(async () => {
-    setCaptchaLoading(true);
-    try {
-      const data = await orderApi.getPublicInvoiceCaptcha();
-      setCaptchaCode(data?.captcha_code || "");
-      setCaptchaToken(data?.captcha_token || "");
-    } catch {
-      setCaptchaCode("");
-      setCaptchaToken("");
-    } finally {
-      setCaptchaLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    const initCaptcha = async () => {
-      try {
-        const data = await orderApi.getPublicInvoiceCaptcha();
-        if (mounted) {
-          setCaptchaCode(data?.captcha_code || "");
-          setCaptchaToken(data?.captcha_token || "");
-        }
-      } catch {
-        if (mounted) {
-          setCaptchaCode("");
-          setCaptchaToken("");
-        }
-      }
-    };
-    initCaptcha();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const handleRefreshCaptcha = () => {
-    setCaptchaInput("");
-    loadCaptcha();
-  };
-
-  const handleInvoiceSearch = async (e) => {
-    e.preventDefault();
-    if (!invoiceCode.trim() || !taxCode.trim()) {
-      setInvoiceResult(null);
-      setInvoiceNotice({
-        type: "error",
-        message:
-          "Vui lòng nhập đầy đủ mã tra cứu / số hóa đơn và mã số thuế bên mua.",
-      });
-      return;
-    }
-    if (!captchaInput.trim() || !captchaToken) {
-      setInvoiceResult(null);
-      setInvoiceNotice({
-        type: "error",
-        message:
-          "Vui lòng nhập mã xác thực (Captcha) hoặc bấm làm mới mã xác thực.",
-      });
-      return;
-    }
-
-    setInvoiceLoading(true);
-    setInvoiceNotice(null);
-    try {
-      const data = await orderApi.lookupPublicInvoice({
-        invoice_number: invoiceCode.trim(),
-        tax_code: taxCode.trim(),
-        from_date: fromDate || undefined,
-        to_date: toDate || undefined,
-        captcha_code: captchaInput.trim(),
-        captcha_token: captchaToken,
-      });
-      setInvoiceResult(data?.invoice || null);
-      setInvoiceNotice(null);
-      setCaptchaInput("");
-      loadCaptcha();
-    } catch (err) {
-      setInvoiceResult(null);
-      setInvoiceNotice({
-        type: "error",
-        message:
-          err?.message ||
-          "Không thể tra cứu hóa đơn lúc này. Vui lòng thử lại sau.",
-      });
-      setCaptchaInput("");
-      loadCaptcha();
-    } finally {
-      setInvoiceLoading(false);
-    }
-  };
-
   useEffect(() => {
     let mounted = true;
     const fetchLatestBlogs = async () => {
@@ -282,24 +178,7 @@ export default function HomePage() {
         <div className="flex flex-col w-full">
           <HomeHeroSection
             onOpenConsultation={handleOpenConsultation}
-            scrollToSection={scrollToSection}
-            invoiceCode={invoiceCode}
-            setInvoiceCode={setInvoiceCode}
-            taxCode={taxCode}
-            setTaxCode={setTaxCode}
-            fromDate={fromDate}
-            setFromDate={setFromDate}
-            toDate={toDate}
-            setToDate={setToDate}
-            captchaInput={captchaInput}
-            setCaptchaInput={setCaptchaInput}
-            captchaCode={captchaCode}
-            captchaLoading={captchaLoading}
-            invoiceLoading={invoiceLoading}
-            invoiceResult={invoiceResult}
-            invoiceNotice={invoiceNotice}
-            handleRefreshCaptcha={handleRefreshCaptcha}
-            handleInvoiceSearch={handleInvoiceSearch}
+            scrollToSection={scrollToSection}
           />
 
           <HomeServicesSection />

@@ -568,7 +568,101 @@ const sendOrderCancellationEmail = async ({
   }
 };
 
+/**
+ * Gửi email xác nhận ĐÃ NHẬN yêu cầu vận chuyển ngay sau khi khách gửi form tư vấn trên Trang chủ
+ */
+const sendConsultationReceivedEmail = async ({
+  customerEmail,
+  customerName,
+  orderCode,
+  shippingDirection,
+  pickupAddress,
+  deliveryAddress,
+  cargoSummary,
+  totalWeightKg,
+  customerPhone
+}) => {
+  const mailTransporter = await getTransporter();
+  const safe = (v) => escapeHtml(String(v ?? ''));
+  const directionLabel =
+    shippingDirection === 'EXPORT' ? 'Hàng xuất (Export)' : 'Hàng nhập (Import)';
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 0; color: #1e293b; }
+        .container { max-width: 620px; margin: 20px auto; background: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+        .header { background: linear-gradient(135deg, #4f46e5 0%, #7367f0 100%); padding: 28px 24px; text-align: center; color: #ffffff; }
+        .header h1 { margin: 0; font-size: 22px; font-weight: 700; }
+        .content { padding: 28px; }
+        .info-table { width: 100%; border-collapse: collapse; margin: 18px 0; font-size: 13px; }
+        .info-table td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .info-table td.label { color: #64748b; width: 38%; }
+        .info-table td.value { font-weight: 600; color: #0f172a; }
+        .note-box { background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 12px; padding: 14px 16px; color: #3730a3; font-size: 13px; line-height: 1.6; }
+        .footer { background: #f8fafc; padding: 18px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <h1>ĐÃ NHẬN YÊU CẦU VẬN CHUYỂN</h1>
+          <p>Mã đơn hàng #${safe(orderCode)}</p>
+        </div>
+        <div class="content">
+          <p style="font-size: 14px; line-height: 1.6;">
+            Kính gửi Quý khách <b>${safe(customerName || 'Quý khách')}</b>,<br/>
+            NEXLOG đã nhận được yêu cầu vận chuyển của Quý khách. Thông tin tóm tắt:
+          </p>
+
+          <table class="info-table">
+            <tr><td class="label">Mã đơn hàng</td><td class="value">#${safe(orderCode)}</td></tr>
+            <tr><td class="label">Chiều vận chuyển</td><td class="value">${safe(directionLabel)}</td></tr>
+            <tr><td class="label">Điểm lấy hàng</td><td class="value">${safe(pickupAddress)}</td></tr>
+            <tr><td class="label">Điểm giao hàng</td><td class="value">${safe(deliveryAddress)}</td></tr>
+            <tr><td class="label">Hàng hóa</td><td class="value">${safe(cargoSummary || 'Chưa xác định')}</td></tr>
+            ${totalWeightKg ? `<tr><td class="label">Tổng trọng lượng</td><td class="value">${safe(totalWeightKg)} kg</td></tr>` : ''}
+          </table>
+
+          <div class="note-box">
+            Điều phối viên NEXLOG sẽ liên hệ Quý khách qua số điện thoại <b>${safe(customerPhone)}</b> để tư vấn lộ trình và báo giá cước.
+            Sau khi chốt giá, Quý khách sẽ nhận được email xác nhận kèm đường link bảo mật để theo dõi đơn hàng.
+          </div>
+
+          <p style="font-size: 12px; color: #94a3b8; margin-top: 18px;">
+            Vui lòng giữ lại mã đơn hàng để tra cứu nhanh trên Trang chủ NEXLOG (Mã đơn + SĐT/Email).
+          </p>
+        </div>
+        <div class="footer">
+          <p>NEXLOG Logistics - Hotline Điều phối: 1900 6868</p>
+          <p>Email này được gửi tự động, vui lòng không trả lời.</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  try {
+    const fromAddress = process.env.SMTP_FROM || `NEXLOG Logistics <${process.env.SMTP_USER || 'no-reply@nexlog.vn'}>`;
+    const info = await mailTransporter.sendMail({
+      from: fromAddress,
+      to: customerEmail,
+      subject: `[NEXLOG] Đã nhận yêu cầu vận chuyển - Đơn hàng #${orderCode}`,
+      html: htmlContent
+    });
+    console.log('[EmailService] Consultation received email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('[EmailService] Error sending consultation received email:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 module.exports = {
+  sendConsultationReceivedEmail,
   sendOrderPriceConfirmationEmail,
   sendDocumentRejectionEmail,
   sendContractSigningEmail,

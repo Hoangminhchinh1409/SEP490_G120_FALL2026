@@ -7,6 +7,7 @@ const orderCreationHelper = require('../controllers/order/orderCreationHelper');
 const orderHelperService = require('../services/orderHelperService');
 const emailService = require('../services/emailService');
 const orderCustomerViewController = require('../controllers/order/orderCustomerViewController');
+const orderPublicInvoiceController = require('../controllers/order/orderPublicInvoiceController');
 const orderWorkflowController = require('../controllers/order/orderWorkflowController');
 const orderDocumentController = require('../controllers/order/orderDocumentController');
 const driverTripExecutionService = require('../services/driver/driverTripExecutionService');
@@ -131,20 +132,35 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
       order_notes: []
     }));
 
+    const captchaRes = makeRes();
+    await orderPublicInvoiceController.getPublicInvoiceCaptcha({}, captchaRes);
+    const captcha = {
+      captcha_code: captchaRes.body.captcha_code,
+      captcha_token: captchaRes.body.captcha_token,
+    };
+
+    const noCaptchaRes = makeRes();
+    await orderCustomerViewController.publicQuickLookupOrder(
+      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', captcha_code: 'XXXXXX', captcha_token: captcha.captcha_token } },
+      noCaptchaRes
+    );
+    assert.equal(noCaptchaRes.statusCode, 400);
+
     const badRes = makeRes();
     await orderCustomerViewController.publicQuickLookupOrder(
-      { body: { order_code: 'NEX-9999', contact: '0900000000' } },
+      { body: { order_code: 'NEX-9999', contact: '0900000000', ...captcha } },
       badRes
     );
     assert.equal(badRes.statusCode, 404);
 
     const goodRes = makeRes();
     await orderCustomerViewController.publicQuickLookupOrder(
-      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn' } },
+      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', ...captcha } },
       goodRes
     );
     assert.equal(goodRes.statusCode, 200);
     assert.equal(goodRes.body.order.order_code, 'NEX-9999');
+    assert.equal(goodRes.body.invoice, null);
   });
 
   it('Wave 1: BR-05 blocks overwriting APPROVED document and returns MSG60 on reject', async () => {

@@ -1,4 +1,5 @@
 const {
+  sendConsultationReceivedEmail,
   sendOrderPriceConfirmationEmail,
   sendDocumentRejectionEmail,
   sendContractSigningEmail,
@@ -15,6 +16,7 @@ const {
 } = require('./email/emailClaimTemplates');
 
 module.exports = {
+  sendConsultationReceivedEmail,
   sendOrderPriceConfirmationEmail,
   sendDocumentRejectionEmail,
   sendContractSigningEmail,

@@ -468,6 +468,15 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 <p className="bg-indigo-50 p-3 rounded-lg text-indigo-900 text-xs">
                   Yêu cầu của bạn đã được chuyển tới Điều phối viên NEXLOG. Chúng tôi sẽ liên hệ lại qua SĐT <b>{submittedOrder.customer_phone}</b> để tư vấn lộ trình và chốt giá cước trong ít phút!
                 </p>
+                {submittedOrder.confirmation_email_sent ? (
+                  <p className="text-xs text-emerald-700">
+                    Đã gửi email xác nhận tới <b>{submittedOrder.customer_email}</b>. Vui lòng kiểm tra cả hộp thư Spam/Quảng cáo.
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-700">
+                    Chưa gửi được email xác nhận. Yêu cầu của bạn vẫn đã được ghi nhận, vui lòng lưu lại mã đơn hàng bên dưới.
+                  </p>
+                )}
                 <p className="text-xs text-gray-400">
                   Mã đơn hàng: <b className="font-mono text-indigo-600">{submittedOrder.order_id}</b>
                 </p>
