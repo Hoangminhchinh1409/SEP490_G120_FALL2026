@@ -76,13 +76,13 @@ const requireAuth = async (req, res, next) => {
             });
         }
 
-        // Kiểm tra chế độ bảo trì hệ thống (Report 4 / MSG86)
+        // Kiểm tra chế độ bảo trì hệ thống (BR-34, MSG56)
         if (dbRoleId !== 1) {
             const maintenance = await isMaintenanceActive();
             if (maintenance) {
                 return res.status(403).json({
                     message: "Hệ thống đang bảo trì. Vui lòng quay lại sau.",
-                    code: "MSG86"
+                    code: "MSG56"
                 });
             }
         }

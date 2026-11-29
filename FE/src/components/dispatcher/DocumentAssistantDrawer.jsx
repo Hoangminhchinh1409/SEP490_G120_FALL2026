@@ -13,6 +13,19 @@ const CARGO_TYPE_LABELS = {
   PERISHABLE: 'Hàng thực phẩm / Bảo quản lạnh'
 };
 
+const extractProvinceLabel = (address = '') => {
+  const raw = String(address || '').trim();
+  if (!raw) return '';
+  if (/kho\s*als/i.test(raw) || /nội bài|noi bai/i.test(raw)) return 'Hà Nội (Kho ALS / Nội Bài)';
+  const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return '';
+  const last = parts[parts.length - 1];
+  if (/^(việt nam|vietnam|vn)$/i.test(last) && parts.length >= 2) {
+    return parts[parts.length - 2];
+  }
+  return last;
+};
+
 const buildAggregatedCargoDescription = (order, cargoItems, currentCargo) => {
   const rawItems =
     Array.isArray(cargoItems) && cargoItems.length > 0
@@ -23,8 +36,8 @@ const buildAggregatedCargoDescription = (order, cargoItems, currentCargo) => {
 
   const validItems = rawItems.filter((it) => it && String(it.cargo_name || it.name || '').trim());
 
-  const pickup = order?.pickup_address || order?.pickup || '';
-  const dropoff = order?.delivery_address || order?.dropoff || '';
+  const pickupProvince = extractProvinceLabel(order?.pickup_address || order?.pickup || '');
+  const dropoffProvince = extractProvinceLabel(order?.delivery_address || order?.dropoff || '');
   const directionLabel =
     order?.shipping_direction === 'EXPORT' || order?.order_type === 'Export'
       ? 'Xuất khẩu'
@@ -53,20 +66,20 @@ const buildAggregatedCargoDescription = (order, cargoItems, currentCargo) => {
     const summaryWeight = Number(order?.weight || order?.actual_weight_kg || totalWeight || 0);
     const summaryCount = Number(order?.package_count || totalCount || validItems.length);
     const routeLine =
-      pickup || dropoff
-        ? `\nLộ trình (${directionLabel}): ${pickup || 'Kho ALS'} → ${dropoff || 'Kho khách hàng'}`
+      pickupProvince || dropoffProvince
+        ? `\nTuyến tỉnh/thành (${directionLabel}): ${pickupProvince || 'Kho ALS'} → ${dropoffProvince || 'Tỉnh giao hàng'}`
         : `\nLoại hình: Hàng ${directionLabel}`;
 
     return `Tổng hợp lô hàng (${validItems.length} mặt hàng, tổng ${summaryCount} kiện, tổng KL: ${summaryWeight} kg):\n${itemLines.join('\n')}${routeLine}`;
   }
 
   if (order && (order.cargo_name || currentCargo)) {
-    return `${order.cargo_name || currentCargo || 'Hàng hóa'} (${order.cargo_type || 'GENERAL'}), SL: ${order.package_count || 1} ${order.package_unit || 'kiện'}, nặng ${order.weight || order.actual_weight_kg || 0} kg, lộ trình từ ${pickup || 'Nội Bài'} đi ${dropoff || 'kho khách hàng'}`;
+    return `${order.cargo_name || currentCargo || 'Hàng hóa'} (${order.cargo_type || 'GENERAL'}), SL: ${order.package_count || 1} ${order.package_unit || 'kiện'}, nặng ${order.weight || order.actual_weight_kg || 0} kg, tuyến tỉnh từ ${pickupProvince || 'Hà Nội'} đi ${dropoffProvince || 'tỉnh nhận hàng'}`;
   }
 
   return (
     currentCargo ||
-    'Lô hàng linh kiện viễn thông và thiết bị quang nhập khẩu từ Hàn Quốc về Nội Bài giao nhà máy tại KCN Tiên Sơn Bắc Ninh'
+    'Lô hàng linh kiện viễn thông và thiết bị quang nhập khẩu tuyến Nội Bài - Bắc Ninh'
   );
 };
 

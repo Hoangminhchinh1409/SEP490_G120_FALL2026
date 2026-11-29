@@ -61,34 +61,39 @@ const login = async (req, res) => {
         });
 
     } catch (error) {
-        if (error.code === "MSG05") {
-            return res.status(401).json({
-                message: "Sai tên đăng nhập hoặc mật khẩu. Vui lòng thử lại.",
-                code: "MSG05"
-            });
-        }
-
-        if (error.code === "MSG06") {
-            return res.status(401).json({
-                message: "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản lý hoặc Quản trị viên.",
-                code: "MSG06"
-            });
-        }
-
-        if (error.code === "MSG86") {
-            return res.status(503).json({
-                message: "Hệ thống đang bảo trì. Vui lòng quay lại sau.",
-                code: "MSG86"
+        if (error.statusCode === 400 || error.code === "INVALID_IDENTIFIER") {
+            return res.status(400).json({
+                message: "Username/email and password are required",
+                code: "MSG01"
             });
         }
 
         if (
-            error.statusCode === 400 ||
-            error.code === "INVALID_IDENTIFIER" ||
-            error.code === "INVALID_CREDENTIALS"
+            error.code === "INVALID_CREDENTIALS" ||
+            error.code === "MSG04" ||
+            error.code === "MSG05"
         ) {
-            return res.status(400).json({
-                message: "Invalid username/email or password"
+            return res.status(401).json({
+                message: "Sai tên đăng nhập hoặc mật khẩu. Vui lòng thử lại.",
+                code: "MSG04"
+            });
+        }
+
+        if (error.code === "ACCOUNT_INACTIVE" || error.code === "MSG06") {
+            return res.status(403).json({
+                message: "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản lý hoặc Quản trị viên.",
+                code: "MSG05"
+            });
+        }
+
+        if (
+            error.code === "MAINTENANCE_MODE" ||
+            error.code === "MSG56" ||
+            error.code === "MSG86"
+        ) {
+            return res.status(503).json({
+                message: "Hệ thống đang bảo trì. Vui lòng quay lại sau.",
+                code: "MSG56"
             });
         }
 

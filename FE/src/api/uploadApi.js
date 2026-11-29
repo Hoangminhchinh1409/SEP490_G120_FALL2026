@@ -24,7 +24,7 @@ export const uploadApi = {
    * Tải trực tiếp File hoặc Data URI lên Cloudinary thông qua API Back-end (/api/uploads/direct)
    * Có fallback fetch không gắn header auth nếu là cổng khách hàng công khai.
    */
-  uploadToCloudinary: async (fileOrDataUrl, folder = 'nexlog/uploads', { requireAuthCookie = true } = {}) => {
+  uploadToCloudinary: async (fileOrDataUrl, folder = 'nexlog/uploads', { requireAuthCookie = true, trackingToken = null } = {}) => {
     const filePayload =
       typeof fileOrDataUrl === 'string'
         ? fileOrDataUrl
@@ -50,10 +50,19 @@ export const uploadApi = {
       };
     }
 
+    const headers = { 'Content-Type': 'application/json' };
+    if (trackingToken) {
+      headers['X-Tracking-Token'] = trackingToken;
+    }
+
     const response = await fetch(`${API_URL}/uploads/direct`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file: filePayload, folder })
+      headers,
+      body: JSON.stringify({
+        file: filePayload,
+        folder,
+        ...(trackingToken ? { tracking_token: trackingToken } : {})
+      })
     });
     const resJson = await response.json().catch(() => ({}));
     if (!response.ok) {

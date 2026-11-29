@@ -1,9 +1,41 @@
+const prisma = require("../config/prisma");
+
 const CANDIDATE_MODELS = [
   "gemini-3.6-flash",
   "gemini-flash-lite-latest",
   "gemini-3.8-flash",
   "gemini-3.5-flash",
 ];
+
+/**
+ * Loại bỏ thông tin nhạy cảm / PII trước khi gửi sang AI bên ngoài (BR-06)
+ */
+const sanitizePiiForAi = (text = "") => {
+  return String(text || "")
+    // Email
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[EMAIL]")
+    // Số điện thoại VN (+84 / 0xxxxxxxxx có hoặc không dấu chấm/gạch)
+    .replace(/(?:\+?84|0)(?:[\s.\-]*\d){8,10}/g, "[PHONE]")
+    // Mã số thuế / CCCD 10-13 chữ số
+    .replace(/\b\d{10}(?:-\d{3})?\b/g, "[TAX_ID]")
+    .replace(/\b\d{12,13}\b/g, "[ID]")
+    // Số nhà + tên đường chi tiết trước dấu phẩy
+    .replace(/\b(?:số|so|lô|lo|ngõ|ngo|hẻm|hem|ngách|ngach|tổ|to)\s+[\w\d\/-]+(?:\s+[^,\n]{1,40})?/gi, "[ADDRESS]")
+    .trim();
+};
+
+const isDocumentAssistantEnabledInDb = async () => {
+  try {
+    const setting = await prisma.system_settings.findUnique({
+      where: { key: "document_assistant_enabled" },
+      select: { value: true },
+    });
+    if (!setting) return true;
+    return String(setting.value).toLowerCase() !== "false" && setting.value !== false;
+  } catch {
+    return true;
+  }
+};
 
 const isGeminiEnabled = () => {
   if (String(process.env.GEMINI_ENABLED || "").toLowerCase() === "false") {
@@ -119,9 +151,12 @@ const extractProvinceOnly = (address = "") => {
  */
 const analyzeCustomsDocuments = async (payload = {}) => {
   const { cargoDesc = "", order = {} } = payload;
+  const safeCargoDesc = sanitizePiiForAi(cargoDesc);
+  const safeCargoName = sanitizePiiForAi(order.cargo_name || "");
+  const dbAiEnabled = await isDocumentAssistantEnabledInDb();
 
-  if (!isGeminiEnabled()) {
-    const text = `${cargoDesc} ${order.cargo_name || ""} ${order.cargo_type || ""}`.toLowerCase();
+  if (!dbAiEnabled || !isGeminiEnabled()) {
+    const text = `${safeCargoDesc} ${safeCargoName} ${order.cargo_type || ""}`.toLowerCase();
     let categoryKey = "GENERAL";
     let categoryName = "1. Hàng thông thường (Tiêu dùng, linh kiện điện tử mới, thời trang...)";
     let hsCodeSuggestion = "Chương 84 / 85 - Máy móc, thiết bị điện tử & hàng tiêu dùng thông thường";
@@ -186,8 +221,8 @@ const analyzeCustomsDocuments = async (payload = {}) => {
   const prompt = `Bạn là Chuyên gia Thủ tục Hải quan & Logistics Xuất Nhập Khẩu tại Việt Nam (Hệ thống NEXLOG).
 Hãy phân tích thông tin lô hàng dưới đây và trả về kết quả JSON chuẩn xác để tư vấn bộ chứng từ cần nộp:
 
-- Mô tả lô hàng: "${cargoDesc}"
-- Tên hàng trong đơn: "${order.cargo_name || ""}"
+- Mô tả lô hàng: "${safeCargoDesc}"
+- Tên hàng trong đơn: "${safeCargoName}"
 - Loại hàng: "${order.cargo_type || ""}"
 - Số lượng / Quy cách: "${order.package_count || ""} ${order.package_unit || ""}"
 - Trọng lượng: "${order.weight || order.actual_weight_kg || ""} kg"
@@ -219,4 +254,5 @@ Yêu cầu trả về đúng định dạng JSON với cấu trúc sau:
 module.exports = {
   callGeminiGenerateContent,
   analyzeCustomsDocuments,
+  sanitizePiiForAi,
 };
