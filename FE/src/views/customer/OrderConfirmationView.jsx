@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { orderApi } from '../../../src/api/orderApi';
 import { getVehicleSpecByKey } from '../../../src/data/dispatcherPresets';
+import Footer from '@/src/components/common/Footer';
 
 export default function OrderConfirmationView() {
   const params = useParams();
@@ -136,8 +137,9 @@ export default function OrderConfirmationView() {
   const isVehicleAdjustedByDispatcher = customerVehicleSpec?.key !== proposedVehicleSpec?.key;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50/50 via-slate-50 to-slate-100 py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50/50 via-slate-50 to-slate-100 flex flex-col">
+      <div className="flex-1 py-10 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto space-y-6">
         
         {/* Header Branding */}
         <div className="text-center space-y-2">
@@ -434,6 +436,8 @@ export default function OrderConfirmationView() {
 
         </div>
       </div>
+      </div>
+      <Footer variant="full" />
     </div>
   );
 }

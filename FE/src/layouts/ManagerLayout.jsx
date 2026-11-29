@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../providers/AuthProvider';
+import Footer from '../components/common/Footer';
 
 export default function ManagerLayout({ children }) {
   const pathname = usePathname();
@@ -49,6 +50,8 @@ export default function ManagerLayout({ children }) {
     }
     return pathname?.startsWith(href);
   };
+
+  const isMapPage = Boolean(pathname?.includes('/tracking'));
 
   const handleLogout = async () => {
     if (logout) {
@@ -213,6 +216,7 @@ export default function ManagerLayout({ children }) {
         <main className="w-full pt-16 bg-background flex-1 px-space-lg py-space-lg">
           {children}
         </main>
+        {!isMapPage && <Footer variant="compact" />}
       </div>
     </div>
   );

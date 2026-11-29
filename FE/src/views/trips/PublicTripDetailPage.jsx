@@ -21,6 +21,7 @@ import {
   Navigation
 } from 'lucide-react';
 import { fetchWithoutAuth } from '../../api/apiClient';
+import Footer from '@/src/components/common/Footer';
 
 // Dynamic import Route Map để không bị lỗi SSR trên Next.js
 const InnerRouteMap = dynamic(
@@ -451,9 +452,7 @@ export default function PublicTripDetailPage() {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400 mt-auto">
-        <p>© 2026 NEXLOG Smart Logistics OS • Hệ thống Quản trị & Điều phối Vận tải Hàng không ALS</p>
-      </footer>
+      <Footer variant="full" />
     </div>
   );
 }

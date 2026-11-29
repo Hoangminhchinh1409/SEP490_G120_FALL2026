@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Users, FileText, Settings, LogOut, Menu, X, Bell, Search, UserRound } from 'lucide-react';
 import { useAuth } from '../../providers/AuthProvider';
+import Footer from '../common/Footer';
 
 export default function DashboardLayout({
   children,
@@ -357,10 +358,21 @@ export default function DashboardLayout({
         </header>
 
         {/* Nội dung trang: giữ nguyên 100% dữ liệu và component bên trong */}
-        <main className={`flex-1 overflow-y-auto ${isMapPage ? 'p-0' : 'p-6 lg:p-8'}`}>
-          <div className={`${isMapPage ? 'w-full h-full' : 'max-w-[1600px] mx-auto w-full space-y-6'}`}>
-            {children}
-          </div>
+        <main className={`flex-1 overflow-y-auto ${isMapPage ? 'p-0' : 'flex flex-col'}`}>
+          {isMapPage ? (
+            <div className="w-full h-full">
+              {children}
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 p-6 lg:p-8">
+                <div className="max-w-[1600px] mx-auto w-full space-y-6">
+                  {children}
+                </div>
+              </div>
+              <Footer variant="compact" />
+            </>
+          )}
         </main>
       </div>
     </div>

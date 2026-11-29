@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2 } from "lucide-react";
+import Footer, { FOOTER_BRAND } from "../common/Footer";
 
 export default function AuthSplitLayout({ children }) {
   return (
@@ -59,7 +60,7 @@ export default function AuthSplitLayout({ children }) {
             </div>
 
             <div className="relative z-10 text-sm text-blue-200/80 font-semibold tracking-wide">
-              © {new Date().getFullYear()} NEXLOG SYSTEM.
+              {FOOTER_BRAND.copyright}
             </div>
           </div>
 
@@ -68,6 +69,7 @@ export default function AuthSplitLayout({ children }) {
           </div>
         </div>
       </main>
+      <Footer variant="compact" />
     </div>
   );
 }

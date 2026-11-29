@@ -20,6 +20,7 @@ import { uploadApi } from '../../../src/api/uploadApi';
 import { getRecommendedDocsByCargo } from '../../../src/data/dispatcherPresets';
 import ContractSigningSection from './components/ContractSigningSection';
 import ContractPreviewModal from './components/ContractPreviewModal';
+import Footer from '@/src/components/common/Footer';
 
 export default function OrderDocumentsView() {
   const params = useParams();
@@ -411,7 +412,7 @@ export default function OrderDocumentsView() {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50/50 via-slate-50 to-slate-100 py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50/50 via-slate-50 to-slate-100 flex flex-col">
       {/* Hidden File Input */}
       <input 
         type="file" 
@@ -421,7 +422,8 @@ export default function OrderDocumentsView() {
         accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
       />
 
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex-1 py-10 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto space-y-6">
         
         {/* Navigation & Header */}
         <div className="flex items-center justify-between">
@@ -605,7 +607,9 @@ export default function OrderDocumentsView() {
           order={order}
         />
 
+        </div>
       </div>
+      <Footer variant="full" />
     </div>
   );
 }

@@ -190,7 +190,10 @@ export default function HomePage() {
         </div>
       </main>
 
-      <HomeFooterSection onOpenConsultation={handleOpenConsultation} />
+      <HomeFooterSection
+        onOpenConsultation={handleOpenConsultation}
+        scrollToSection={scrollToSection}
+      />
 
       {isConsultationOpen && (
         <ConsultationBookingModal
