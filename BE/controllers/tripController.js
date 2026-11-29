@@ -212,11 +212,23 @@ const optimizeMultiStopRoute = async (req, res) => {
       });
     }
 
+    let truckTimeFactor = 1.0;
+    try {
+      const factorSetting = await prisma.system_settings.findUnique({
+        where: { key: 'truck_time_factor' },
+        select: { value: true }
+      });
+      if (factorSetting?.value && !Number.isNaN(Number(factorSetting.value))) {
+        truckTimeFactor = Math.max(1.0, Math.min(3.0, Number(factorSetting.value)));
+      }
+    } catch (_) {}
+
     const optimizationResult = vrptwService.solveVRPTW({
       stops,
       startTime,
       truckPayloadKg: Number(truckPayloadKg) || 2500,
-      avoidTruckBan: avoidTruckBan !== false
+      avoidTruckBan: avoidTruckBan !== false,
+      truckTimeFactor
     });
 
     return res.json({

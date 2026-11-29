@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import { Form, InputNumber, Input, Button, Switch, Divider, message, Card, Popconfirm, Alert } from 'antd';
-import { Save, Settings, ShieldAlert, Database, Clock, Truck, ShieldCheck, Scale, AlertTriangle } from 'lucide-react';
+import { Save, Settings, ShieldAlert, Database, Clock, Truck, ShieldCheck, Scale, AlertTriangle, Sliders } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 
 export default function SettingsPage() {
@@ -19,7 +19,7 @@ export default function SettingsPage() {
         if (Array.isArray(settingsList)) {
           settingsList.forEach(s => {
             let val = s.value;
-            if (/^\d+$/.test(val)) val = Number(val);
+            if (/^\d+(\.\d+)?$/.test(val)) val = Number(val);
             else if (val === 'true') val = true;
             else if (val === 'false') val = false;
             settingsMap[s.key] = val;
@@ -41,7 +41,13 @@ export default function SettingsPage() {
           document_retention_days: settingsMap.document_retention_days || 730,
           gps_track_retention_days: settingsMap.gps_track_retention_days || 90,
           file_size_limit_mb: settingsMap.file_size_limit_mb || 10,
-          password_reset_expiry_minutes: settingsMap.password_reset_expiry_minutes || 30
+          password_reset_expiry_minutes: settingsMap.password_reset_expiry_minutes || 30,
+          truck_time_factor: settingsMap.truck_time_factor || 1.2,
+          geofence_radius_meters: settingsMap.geofence_radius_meters || 500,
+          phone_clock_limit_minutes: settingsMap.phone_clock_limit_minutes || 5,
+          job_driver_check_interval_seconds: settingsMap.job_driver_check_interval_seconds || 30,
+          job_sla_interval_seconds: settingsMap.job_sla_interval_seconds || 60,
+          job_claim_autoclose_days: settingsMap.job_claim_autoclose_days || 7
         };
         form.setFieldsValue(initialVals);
         setInitialSettings(initialVals);
@@ -242,6 +248,63 @@ export default function SettingsPage() {
 
           <Form.Item name="password_reset_expiry_minutes" label="Thời hạn hiệu lực link đặt lại mật khẩu (phút)">
             <InputNumber min={5} max={120} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+        </div>
+
+        {/* KHỐI 5: THUẬT TOÁN ĐIỀU PHỐI & TÁC VỤ NỀN */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
+          <div className="flex items-center gap-2 text-cyan-700 font-bold text-base border-b border-slate-100 pb-3">
+            <Sliders size={20} /> Điều phối Lộ trình &amp; Tác vụ Tự động
+          </div>
+
+          <Form.Item
+            name="truck_time_factor"
+            label="Hệ số thời gian xe tải theo giao thông"
+            extra="Hệ số nhân thêm thời gian dự kiến chạy xe khi tính lộ trình (1.0 – 3.0, mặc định 1.2 = +20% thời gian)."
+          >
+            <InputNumber min={1.0} max={3.0} step={0.05} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="geofence_radius_meters"
+            label="Bán kính định vị điểm dừng (mét)"
+            extra="Phạm vi hợp lệ quanh điểm lấy/giao hàng khi tài xế bấm xác nhận (50 – 5.000 m, mặc định 500 m)."
+          >
+            <InputNumber min={50} max={5000} step={50} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="phone_clock_limit_minutes"
+            label="Giới hạn lệch giờ điện thoại tài xế (phút)"
+            extra="Ngưỡng chênh lệch tối đa giữa đồng hồ điện thoại và máy chủ khi đồng bộ ngoại tuyến (mặc định 5 phút)."
+          >
+            <InputNumber min={1} max={60} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Divider />
+
+          <Form.Item
+            name="job_driver_check_interval_seconds"
+            label="Chu kỳ kiểm tra ca &amp; giờ lái tài xế (giây)"
+            extra="Tần suất tự động kiểm tra giờ lái liên tục &amp; lịch ca làm việc của tài xế (10 – 3.600 giây, mặc định 30 giây)."
+          >
+            <InputNumber min={10} max={3600} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="job_sla_interval_seconds"
+            label="Chu kỳ quét đơn chờ quá lâu &amp; khiếu nại quá hạn (giây)"
+            extra="Tần suất tự động gắn cờ đơn chờ xử lý quá lâu và kiểm tra khiếu nại quá hạn xác nhận (10 – 3.600 giây, mặc định 60 giây)."
+          >
+            <InputNumber min={10} max={3600} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="job_claim_autoclose_days"
+            label="Thời hạn tự động đóng hồ sơ bồi thường đã chi trả (ngày)"
+            extra="Sau số ngày này kể từ khi chi trả nếu khách không phản hồi, hệ thống tự động đóng hồ sơ bồi thường (mặc định 7 ngày)."
+          >
+            <InputNumber min={1} max={90} className="w-36 h-10 rounded-lg" />
           </Form.Item>
         </div>
 

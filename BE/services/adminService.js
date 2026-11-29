@@ -527,6 +527,30 @@ const VALID_SETTING_SPECS = {
     maintenance_mode: {
         validate: (v) => String(v) === "true" || String(v) === "false" || typeof v === "boolean",
         error: "maintenance_mode must be a boolean ('true' or 'false')"
+    },
+    truck_time_factor: {
+        validate: (v) => !Number.isNaN(Number(v)) && Number(v) >= 1.0 && Number(v) <= 3.0,
+        error: "truck_time_factor must be a number between 1.0 and 3.0"
+    },
+    geofence_radius_meters: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 50 && Number(v) <= 5000,
+        error: "geofence_radius_meters must be an integer between 50 and 5000 meters"
+    },
+    phone_clock_limit_minutes: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 60,
+        error: "phone_clock_limit_minutes must be an integer between 1 and 60 minutes"
+    },
+    job_driver_check_interval_seconds: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 10 && Number(v) <= 3600,
+        error: "job_driver_check_interval_seconds must be an integer between 10 and 3600 seconds"
+    },
+    job_sla_interval_seconds: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 10 && Number(v) <= 3600,
+        error: "job_sla_interval_seconds must be an integer between 10 and 3600 seconds"
+    },
+    job_claim_autoclose_days: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 90,
+        error: "job_claim_autoclose_days must be an integer between 1 and 90 days"
     }
 };
 

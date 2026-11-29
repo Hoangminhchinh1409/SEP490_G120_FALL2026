@@ -345,10 +345,11 @@ const runJob07_AutoAssignNextWeekShifts = async () => {
   }
 };
 
-// JOB-08: Tự động đóng Claim đã thanh toán quá 7 ngày chưa có phản hồi khách hàng (BF-04)
+// JOB-08: Tự động đóng Claim đã thanh toán quá N ngày chưa có phản hồi khách hàng (BF-04)
 const runJob08_AutoClosePaidClaims = async (options = {}) => {
   try {
-    const res = await claimService.autoCloseOverduePaidClaims(options);
+    const autoCloseDays = options.autoCloseDays ?? await readNumericSetting('job_claim_autoclose_days', 7);
+    const res = await claimService.autoCloseOverduePaidClaims({ ...options, autoCloseDays });
     if (res?.closedCount > 0) {
       console.log(`[JOB-08] Đã tự động đóng ${res.closedCount} hồ sơ bồi thường quá hạn 7 ngày (AUTO_7_DAYS).`);
     }
@@ -469,26 +470,43 @@ const initManagerJobs = () => {
   queueAdapter.enqueue('job:auto-assign-shifts');
   queueAdapter.enqueue('job:auto-close-paid-claims');
 
-  // Định kỳ (tối ưu tốc độ chạy nền cho demo/vận hành thời gian thực):
-  // JOB-01: Mỗi 24 giờ
-  setInterval(() => {
-    queueAdapter.enqueue('job:retention-cleanup');
-  }, 24 * 60 * 60 * 1000);
+  // Định kỳ (đọc chu kỳ từ system_settings, fallback về giá trị mặc định):
+  const scheduleConfigurableIntervals = async () => {
+    const [slaSec, driverCheckSec] = await Promise.all([
+      readNumericSetting('job_sla_interval_seconds', 60),
+      readNumericSetting('job_driver_check_interval_seconds', 30)
+    ]);
+    const slaMs = Math.max(10, slaSec) * 1000;
+    const driverCheckMs = Math.max(10, driverCheckSec) * 1000;
 
-  // JOB-08: Mỗi 1 phút quét các Claim đã chi trả quá 7 ngày chưa có phản hồi
-  setInterval(() => {
-    queueAdapter.enqueue('job:auto-close-paid-claims');
-  }, 60 * 1000);
+    // JOB-01: Mỗi 24 giờ
+    setInterval(() => {
+      queueAdapter.enqueue('job:retention-cleanup');
+    }, 24 * 60 * 60 * 1000);
 
-  // JOB-03: Mỗi 1 phút quét đơn hàng chờ quá lâu
-  setInterval(() => {
-    queueAdapter.enqueue('job:flag-overdue-orders');
-  }, 60 * 1000);
+    // JOB-08: Quét các Claim đã chi trả quá hạn chưa có phản hồi
+    setInterval(() => {
+      queueAdapter.enqueue('job:auto-close-paid-claims');
+    }, slaMs);
 
-  // JOB-02: Mỗi 30 giây kiểm tra thời gian lái xe liên tục & ca làm việc
-  setInterval(() => {
-    queueAdapter.enqueue('job:check-driver-shift');
-  }, 30 * 1000);
+    // JOB-03: Quét đơn hàng chờ quá lâu
+    setInterval(() => {
+      queueAdapter.enqueue('job:flag-overdue-orders');
+    }, slaMs);
+
+    // JOB-02: Kiểm tra thời gian lái xe liên tục & ca làm việc
+    setInterval(() => {
+      queueAdapter.enqueue('job:check-driver-shift');
+    }, driverCheckMs);
+
+    // JOB-07: Quét reminder và phân ca
+    setInterval(() => {
+      queueAdapter.enqueue('job:auto-assign-shifts');
+    }, driverCheckMs);
+  };
+  scheduleConfigurableIntervals().catch((err) => {
+    console.warn('[ManagerJobs] scheduleConfigurableIntervals warning:', err.message);
+  });
 
   // JOB-06: Hằng ngày lúc 06:00 GMT+7 (có Advisory Lock)
   const scheduleDaily0600Job06 = () => {

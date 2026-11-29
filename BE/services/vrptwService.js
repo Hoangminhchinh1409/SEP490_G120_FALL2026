@@ -93,9 +93,10 @@ const haversineDistanceKm = (lat1, lon1, lat2, lon2) => {
 /**
  * Ước tính thời gian xe tải di chuyển (phút) dựa trên cự ly và mật độ giao thông đô thị
  */
-const estimateDrivingMinutes = (distKm, isRushHour = false) => {
+const estimateDrivingMinutes = (distKm, isRushHour = false, truckTimeFactor = 1.0) => {
   const avgSpeedKmh = isRushHour ? 22 : 36;
-  return Math.max(10, Math.round((distKm / avgSpeedKmh) * 60));
+  const factor = Number(truckTimeFactor) >= 1.0 ? Number(truckTimeFactor) : 1.0;
+  return Math.max(10, Math.round((distKm / avgSpeedKmh) * 60 * factor));
 };
 
 /**
@@ -105,12 +106,14 @@ const estimateDrivingMinutes = (distKm, isRushHour = false) => {
  * @param {string|Date} options.startTime - Giờ xuất phát (e.g. "07:30" hoặc Date)
  * @param {number} options.truckPayloadKg - Tải trọng xe tải (kg)
  * @param {boolean} options.avoidTruckBan - Có né giờ cấm tải Hà Nội không
+ * @param {number} options.truckTimeFactor - Hệ số điều chỉnh thời gian giao thông / xe tải (từ system_settings)
  */
 const solveVRPTW = ({
   stops = [],
   startTime = '07:30',
   truckPayloadKg = 2500,
-  avoidTruckBan = true
+  avoidTruckBan = true,
+  truckTimeFactor = 1.0
 }) => {
   const nonRestStops = Array.isArray(stops)
     ? stops.filter((s) => String(s?.type || s?.stop_type || '').toUpperCase() !== 'REST')
@@ -223,7 +226,7 @@ const solveVRPTW = ({
       const dist = haversineDistanceKm(currentLat, currentLng, pCoords.lat, pCoords.lng);
       const isRush = (currentMinutes >= 6 * 60 && currentMinutes <= 9 * 60) ||
                      (currentMinutes >= 16 * 60 + 30 && currentMinutes <= 19 * 60 + 30);
-      const driveMins = estimateDrivingMinutes(dist, isRush);
+      const driveMins = estimateDrivingMinutes(dist, isRush, truckTimeFactor);
       const arrivalMins = currentMinutes + driveMins;
       continuousDrivingMinutes += driveMins;
       totalDistKm += dist;
@@ -269,7 +272,7 @@ const solveVRPTW = ({
       
       const isRush = (currentMinutes >= 6 * 60 && currentMinutes <= 9 * 60) || 
                      (currentMinutes >= 16 * 60 + 30 && currentMinutes <= 19 * 60 + 30);
-      const driveMins = estimateDrivingMinutes(dist, isRush);
+      const driveMins = estimateDrivingMinutes(dist, isRush, truckTimeFactor);
       const arrivalMins = currentMinutes + driveMins;
 
       // 1. Phạt vi phạm Time Windows
