@@ -357,11 +357,74 @@ export default function DriverDashboardModals({
                   </div>
                 </div>
               ) : activeStopTarget?.order?.order_type === 'Export' ? (
-                <div>
-                  <p className="text-blue-400 font-bold mb-2">
-                    Đơn hàng Xuất Khẩu: Chụp ảnh cắt chì &amp; ảnh dỡ hàng vào Kho ALS
+                <div className="space-y-2">
+                  <p className="text-blue-400 font-bold mb-1">
+                    Đơn hàng Xuất Khẩu: Chụp ảnh dỡ hàng vào Kho ALS &amp; biên bản POD
                   </p>
                   <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-bold text-slate-200 block mb-1">
+                        Ảnh dỡ hàng (*)
+                      </label>
+                      <Upload
+                        {...buildPhotoUploadProps({
+                          value: unloadedCargoPhotoUrl,
+                          setter: setUnloadedCargoPhotoUrl,
+                          folder: 'nexlog/driver/delivery',
+                          name: 'unloaded.jpg',
+                          uid: '-1',
+                          messageApi: message
+                        })}
+                      >
+                        {!unloadedCargoPhotoUrl && (
+                          <div className="flex flex-col items-center text-slate-400">
+                            <Camera size={16} />
+                            <span className="text-[10px]">Dỡ hàng</span>
+                          </div>
+                        )}
+                      </Upload>
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-200 block mb-1">
+                        Ảnh biên bản POD (*)
+                      </label>
+                      <Upload
+                        {...buildPhotoUploadProps({
+                          value: podPhotoUrl,
+                          setter: setPodPhotoUrl,
+                          folder: 'nexlog/driver/delivery',
+                          name: 'pod.jpg',
+                          uid: '-2',
+                          messageApi: message
+                        })}
+                      >
+                        {!podPhotoUrl && (
+                          <div className="flex flex-col items-center text-slate-400">
+                            <Camera size={16} />
+                            <span className="text-[10px]">Chụp POD</span>
+                          </div>
+                        )}
+                      </Upload>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-200 block mb-1">
+                      Người tiếp nhận kho ALS (Tùy chọn)
+                    </label>
+                    <Input
+                      value={receiverName}
+                      onChange={(e) => setReceiverName(e.target.value)}
+                      placeholder="VD: Thủ kho ALS Nội Bài"
+                      className="py-1.5"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-emerald-400 font-bold mb-1">
+                    Đơn hàng Nhập Khẩu: Bắt buộc đủ 3 ảnh (Cắt chì, Dỡ hàng, POD ký nhận)
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="font-bold text-slate-200 block mb-1">
                         Ảnh cắt chì (*)
@@ -406,30 +469,29 @@ export default function DriverDashboardModals({
                         )}
                       </Upload>
                     </div>
+                    <div>
+                      <label className="font-bold text-slate-200 block mb-1">
+                        Ảnh POD (*)
+                      </label>
+                      <Upload
+                        {...buildPhotoUploadProps({
+                          value: podPhotoUrl,
+                          setter: setPodPhotoUrl,
+                          folder: 'nexlog/driver/delivery',
+                          name: 'pod.jpg',
+                          uid: '-3',
+                          messageApi: message
+                        })}
+                      >
+                        {!podPhotoUrl && (
+                          <div className="flex flex-col items-center text-slate-400">
+                            <Camera size={16} />
+                            <span className="text-[10px]">Chụp POD</span>
+                          </div>
+                        )}
+                      </Upload>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="font-bold text-slate-200 block mb-1">
-                    Ảnh biên bản POD có ký nhận (*)
-                  </label>
-                  <Upload
-                    {...buildPhotoUploadProps({
-                      value: podPhotoUrl,
-                      setter: setPodPhotoUrl,
-                      folder: 'nexlog/driver/delivery',
-                      name: 'pod.jpg',
-                      uid: '-1',
-                      messageApi: message
-                    })}
-                  >
-                    {!podPhotoUrl && (
-                      <div className="flex flex-col items-center text-slate-400">
-                        <Camera size={16} />
-                        <span className="text-[10px]">Chụp POD</span>
-                      </div>
-                    )}
-                  </Upload>
                   <div>
                     <label className="font-bold text-slate-200 block mb-1 mt-2">
                       Họ tên người nhận hàng (*)
@@ -489,7 +551,7 @@ export default function DriverDashboardModals({
       >
         <div className="space-y-3 py-2 text-xs">
           <p className="text-slate-400">
-            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng sẽ được chuyển sang <b>Delivered (Exception)</b> và gửi cảnh báo cho Điều phối viên.
+            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng giữ nguyên trạng thái <b>IN_TRANSIT</b> và gửi cảnh báo (<b>MSG47</b>) để Điều phối viên điều xe về Kho ALS.
           </p>
 
           <div>
@@ -560,9 +622,9 @@ export default function DriverDashboardModals({
               onChange={setFeeType} 
               className="w-full"
             >
-              <Select.Option value="Bốc xếp thêm">Bốc xếp thêm</Select.Option>
-              <Select.Option value="Nâng hạ">Nâng hạ</Select.Option>
-              <Select.Option value="Trả kho thay khách">Trả kho thay khách</Select.Option>
+              <Select.Option value="SURCHARGE">SURCHARGE — Phụ phí bốc xếp / nâng hạ / phát sinh</Select.Option>
+              <Select.Option value="WAITING">WAITING — Phí chờ đợi quá giờ miễn phí</Select.Option>
+              <Select.Option value="COLLECTION_ON_BEHALF">COLLECTION_ON_BEHALF — Trả kho / chi hộ khách</Select.Option>
             </Select>
           </div>
 

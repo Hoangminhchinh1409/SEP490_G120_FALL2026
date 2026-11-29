@@ -2,7 +2,12 @@
 "use client";
 import React, { useState, useEffect, useCallback } from "react";
 import { CloudOff, Cloud, RefreshCw } from "lucide-react";
-import { getPendingCount, clearOfflineQueue, getPendingActions } from "../../../utils/offlineQueue";
+import {
+  getPendingCount,
+  clearOfflineQueue,
+  removeActionsByClientIds,
+  getPendingActions,
+} from "../../../utils/offlineQueue";
 import { driverApi } from "../../../api/driverApi";
 import { App } from "antd";
 
@@ -37,9 +42,23 @@ export default function OfflineSyncStatus({ onSyncCompleted }) {
     setSyncing(true);
     try {
       const res = await driverApi.syncOffline(actions);
-      await clearOfflineQueue();
-      await refreshCount();
-      message.success(`Đã đồng bộ thành công ${res.syncedCount || actions.length} hành động lên máy chủ!`);
+      const failedCount = Number(res?.failedCount || 0);
+      if (failedCount > 0) {
+        const succeededIds = Array.isArray(res?.results)
+          ? res.results.filter((r) => r.status === "SUCCESS").map((r) => r.actionId)
+          : [];
+        if (succeededIds.length > 0) {
+          await removeActionsByClientIds(succeededIds);
+        }
+        await refreshCount();
+        message.warning(
+          `Đã đồng bộ ${res?.syncedCount || 0} thao tác; còn ${failedCount} thao tác lỗi được giữ lại để kiểm tra.`
+        );
+      } else {
+        await clearOfflineQueue();
+        await refreshCount();
+        message.success(`Đã đồng bộ thành công ${res?.syncedCount || actions.length} hành động lên máy chủ!`);
+      }
       if (onSyncCompleted) onSyncCompleted();
     } catch (err) {
       console.error("Sync failed:", err);

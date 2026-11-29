@@ -129,11 +129,14 @@ export default function TripAssignmentFleetConfig({
       </div>
 
       {/* Cảnh báo quá tải hoặc ca chạy dài */}
-      {chargeableWeight > selectedTruckSpec.maxPayloadKg && (
+      {(Number(actualWeight) || 0) > selectedTruckSpec.maxPayloadKg && (
         <div className="p-2.5 bg-red-50 border border-red-300 rounded text-[11px] text-red-900 flex items-center gap-1.5">
           <AlertTriangle size={14} className="text-red-600 shrink-0" />
           <span>
-            Cảnh báo quá tải: Khối lượng hàng (<b>{chargeableWeight.toLocaleString()} kg</b>) vượt tải trọng xe đang chọn (<b>{selectedTruckSpec.maxPayloadKg.toLocaleString()} kg</b>). Đề xuất chọn <b>{vehicleAnalysis?.recommendedVehicle?.label}</b>!
+            Cảnh báo quá tải (BR-12 / MSG34): Khối lượng thực tế (<b>{(Number(actualWeight) || 0).toLocaleString()} kg</b>) vượt tải trọng xe đang chọn (<b>{selectedTruckSpec.maxPayloadKg.toLocaleString()} kg</b>).
+            {vehicleAnalysis?.recommendedSpec?.label ? (
+              <> Đề xuất chọn <b>{vehicleAnalysis.recommendedSpec.label}</b>!</>
+            ) : null}
           </span>
         </div>
       )}
@@ -142,7 +145,7 @@ export default function TripAssignmentFleetConfig({
         <div className="p-2.5 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-900 flex items-center gap-1.5">
           <AlertTriangle size={14} className="text-amber-600 shrink-0" />
           <span>
-            Chỉ còn đủ thời gian chuyển &gt; 8 giờ: <b>Thời gian chạy dự kiến {totalTripHours.toFixed(1)} giờ – đề xuất 2 tài xế</b>
+            <b>MSG43:</b> Thời gian chạy dự kiến <b>{totalTripHours.toFixed(1)} giờ</b> (&gt; 8 giờ) – đề xuất bố trí 2 tài xế.
           </span>
         </div>
       )}
@@ -160,13 +163,14 @@ export default function TripAssignmentFleetConfig({
             placeholder="Chọn tài xế 1"
           >
             {drivers.map(d => {
-              const drivenHours = Number(d.hours_driven ?? d.shift_hours_today ?? 2.0);
+              const drivenHours = Number(d.hours_driven ?? 0);
               const rawSt = String(d.status || '').toUpperCase();
               const isOnTrip = rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY' || rawSt === 'ON TRIP';
-              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING';
+              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING' || rawSt === 'INACTIVE';
               const isAvailable = rawSt === 'AVAILABLE' || rawSt === 'ACTIVE';
-              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ' : (d.status || 'Không khả dụng')));
-              const isBlocked = !isAvailable || d.status === 'Chờ khám' || drivenHours >= 9;
+              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ / Ngưng' : (d.status || 'Không khả dụng')));
+              const isBlocked = !isAvailable || d.status === 'Chờ khám';
+              const exceedsWorkingCap = drivenHours >= 10;
 
               return (
                 <Option 
@@ -174,7 +178,7 @@ export default function TripAssignmentFleetConfig({
                   value={d.name}
                   disabled={isBlocked}
                 >
-                  {d.name} · {statusLabel} · Đã lái {drivenHours}h {drivenHours >= 9 ? '(Vượt trần giờ lái)' : ''}
+                  {d.name} · {statusLabel} · Đã làm {drivenHours}h {exceedsWorkingCap ? '(Cảnh báo vượt 10h/ngày - BR-32)' : ''}
                 </Option>
               );
             })}
@@ -193,13 +197,13 @@ export default function TripAssignmentFleetConfig({
             disabled={driverCount === 1}
           >
             {drivers.map(d => {
-              const drivenHours = Number(d.hours_driven ?? d.shift_hours_today ?? 2.0);
+              const drivenHours = Number(d.hours_driven ?? 0);
               const rawSt = String(d.status || '').toUpperCase();
               const isOnTrip = rawSt === 'ON_TRIP' || rawSt === 'ON_DUTY' || rawSt === 'ON TRIP';
-              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING';
+              const isLeave = rawSt === 'LEAVE' || rawSt === 'RESTING' || rawSt === 'INACTIVE';
               const isAvailable = rawSt === 'AVAILABLE' || rawSt === 'ACTIVE';
-              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ' : (d.status || 'Không khả dụng')));
-              const isBlocked = !isAvailable || d.name === selectedDriver1 || d.status === 'Chờ khám' || drivenHours >= 9;
+              const statusLabel = isAvailable ? 'Sẵn sàng' : (isOnTrip ? 'Đang chạy chuyến' : (isLeave ? 'Đang nghỉ / Ngưng' : (d.status || 'Không khả dụng')));
+              const isBlocked = !isAvailable || d.name === selectedDriver1 || d.status === 'Chờ khám';
 
               return (
                 <Option 
@@ -207,7 +211,7 @@ export default function TripAssignmentFleetConfig({
                   value={d.name}
                   disabled={isBlocked}
                 >
-                  {d.name} · {statusLabel} · Đã lái {drivenHours}h
+                  {d.name} · {statusLabel} · Đã làm {drivenHours}h
                 </Option>
               );
             })}

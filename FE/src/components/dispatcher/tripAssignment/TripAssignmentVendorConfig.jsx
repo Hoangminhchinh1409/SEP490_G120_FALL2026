@@ -26,14 +26,14 @@ export default function TripAssignmentVendorConfig({
             className="w-full text-xs"
             value={selectedVendor}
             onChange={setSelectedVendor}
+            placeholder="Chọn nhà xe đã được Quản lý duyệt (BR-19)"
           >
-            <Option value="Công ty TNHH Vận tải & Tiếp vận Hà Nội (Hanoitrans)">Công ty TNHH Vận tải & Tiếp vận Hà Nội (Hanoitrans)</Option>
-            <Option value="Công ty Cổ phần Giao nhận Á Châu (Asia Logistics)">Công ty Cổ phần Giao nhận Á Châu (Asia Logistics)</Option>
-            <Option value="Vận tải Hải Long">Vận tải Hải Long</Option>
             {(vendors || [])
-              .filter(v => v.name && !v.name.includes('Hanoitrans') && !v.name.includes('Asia Logistics'))
-              .map(v => (
-                <Option key={v.id} value={v.name}>{v.name}</Option>
+              .filter((v) => String(v.approval_status || v.status || '').toUpperCase() === 'APPROVED')
+              .map((v) => (
+                <Option key={v.id} value={v.company_name || v.name}>
+                  {v.company_name || v.name}
+                </Option>
               ))}
           </Select>
         </div>
@@ -43,8 +43,9 @@ export default function TripAssignmentVendorConfig({
           <Input
             className="text-xs font-mono"
             value={vendorTrackingCode}
+            maxLength={50}
             onChange={e => setVendorTrackingCode?.(e.target.value)}
-            placeholder="VD: 3PL-HN-882910"
+            placeholder="VD: 3PL-HN-882910 (tối đa 50 ký tự)"
           />
         </div>
 

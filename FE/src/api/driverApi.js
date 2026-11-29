@@ -1,5 +1,10 @@
 import { fetchWithAuth } from "./apiClient";
-import { enqueueAction, getPendingActions, clearOfflineQueue } from "../utils/offlineQueue";
+import {
+  enqueueAction,
+  getPendingActions,
+  clearOfflineQueue,
+  removeActionsByClientIds,
+} from "../utils/offlineQueue";
 
 // ==========================================
 // 1. OFFLINE STORAGE QUEUE
@@ -216,7 +221,16 @@ export const driverApi = {
         method: "POST",
         body: JSON.stringify({ actions: pendingActions })
       });
-      await clearOfflineActions();
+      if (Number(res?.failedCount || 0) > 0) {
+        const succeededIds = Array.isArray(res?.results)
+          ? res.results.filter((r) => r.status === "SUCCESS").map((r) => r.actionId)
+          : [];
+        if (succeededIds.length > 0) {
+          await removeActionsByClientIds(succeededIds);
+        }
+      } else {
+        await clearOfflineActions();
+      }
       return res;
     } catch (err) {
       console.error("Error flushing offline queue:", err);

@@ -45,7 +45,7 @@ export function useDriverWorkflowActions({
   const [refusalNote, setRefusalNote] = useState("");
 
   // Form Inputs for Extra Fee (BR-30)
-  const [feeType, setFeeType] = useState("Bốc xếp thêm");
+  const [feeType, setFeeType] = useState("SURCHARGE");
   const [feeAmount, setFeeAmount] = useState(200000);
   const [feeReason, setFeeReason] = useState("");
   const [feePhotoUrl, setFeePhotoUrl] = useState("");
@@ -234,7 +234,7 @@ export function useDriverWorkflowActions({
           message.warning(
             `Thời gian chờ ${res.waitingMinutes}p vượt hạn mức (${res.freeWaitingMinutes}p). Gợi ý phụ phí chờ: ${res.suggestedWaitingFee.toLocaleString("vi-VN")} đ`,
           );
-          setFeeType("Bốc xếp thêm");
+          setFeeType("WAITING");
           setFeeAmount(res.suggestedWaitingFee);
           setFeeReason(
             `Phí chờ bốc dỡ quá hạn ${res.waitingMinutes} phút tại điểm dừng #${currentStop?.sequence || ""}`,
@@ -392,9 +392,6 @@ export function useDriverWorkflowActions({
           activeStopTarget.id,
           payload,
         );
-        await driverApi.recordStopEvent(targetTrip.id, activeStopTarget.id, {
-          eventType: "Loading Done",
-        });
         message.success("Ghi nhận lấy hàng và niêm chì thành công!");
         await fetchDashboardData();
       }
@@ -422,15 +419,21 @@ export function useDriverWorkflowActions({
         return;
       }
     } else if (isExport) {
-      if (!cutSealPhotoUrl || !unloadedCargoPhotoUrl) {
+      if (!unloadedCargoPhotoUrl?.trim() || !podPhotoUrl?.trim()) {
         message.error(
-          "Hàng xuất khẩu bắt buộc chụp ảnh cắt chì và ảnh dỡ hàng",
+          "Hàng Xuất khẩu bắt buộc chụp ảnh dỡ hàng vào kho và biên bản bàn giao (POD)",
         );
         return;
       }
     } else {
-      if (!podPhotoUrl || !podPhotoUrl.trim()) {
-        message.error("Hãy chụp biên bản giao nhận đã ký (POD)");
+      if (
+        !cutSealPhotoUrl?.trim() ||
+        !unloadedCargoPhotoUrl?.trim() ||
+        !podPhotoUrl?.trim()
+      ) {
+        message.error(
+          "Hàng Nhập khẩu bắt buộc chụp đủ 3 ảnh: cắt chì, hàng đã dỡ và biên bản POD có chữ ký",
+        );
         return;
       }
     }

@@ -9,6 +9,198 @@ const getAllTrips = async () => {
   return (trips || []).map((t) => formatTrip(t));
 };
 
+const validateSingleDriverEligibility = async ({
+  targetDriverId,
+  label = "Tài xế",
+  resolvedPlannedStart,
+  parsedDuration,
+  truckRow,
+  warnings = [],
+}) => {
+  const tripStart = resolvedPlannedStart;
+  const durationMins = Number(parsedDuration) > 0 ? Number(parsedDuration) : 60;
+  const tripEnd = new Date(tripStart.getTime() + durationMins * 60000);
+  const bigDriverId = BigInt(Number(targetDriverId));
+
+  const driverProfile = await prisma.driver_profiles.findUnique({
+    where: { id: bigDriverId },
+    select: {
+      id: true,
+      status: true,
+      license_class: true,
+      license_expiry: true,
+      users: { select: { status: true, full_name: true } },
+    },
+  });
+  if (!driverProfile) {
+    const err = new Error(`Không tìm thấy hồ sơ ${label.toLowerCase()} ID ${targetDriverId}.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const driverDisplay = driverProfile.users?.full_name || `#${targetDriverId}`;
+  const drvStatusUpper = String(driverProfile.status || "").trim().toUpperCase();
+  const userStatusUpper = String(driverProfile.users?.status || "ACTIVE").trim().toUpperCase();
+  if (!["ACTIVE", "AVAILABLE"].includes(drvStatusUpper) || userStatusUpper !== "ACTIVE") {
+    const err = new Error(
+      `${label} ${driverDisplay} hiện không ở trạng thái sẵn sàng (status: ${driverProfile.status}).`,
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Không trùng chuyến đang mở (BR-16 / MSG26)
+  const activeDriverTrip = await prisma.trip_drivers.findFirst({
+    where: {
+      driver_id: bigDriverId,
+      released_time: null,
+      trips: {
+        status: {
+          in: [
+            "Assigned",
+            "Accepted",
+            "In Progress",
+            "In Transit",
+            "Loading Started",
+            "Loading Done",
+          ],
+        },
+      },
+    },
+    include: {
+      trips: { select: { trip_code: true, status: true } },
+    },
+  });
+  if (activeDriverTrip) {
+    const err = new Error(
+      `${label} ${driverDisplay} hiện đang có chuyến ${activeDriverTrip.trips?.trip_code || ""} chưa hoàn thành (trạng thái: ${activeDriverTrip.trips?.status}), không thể gán chuyến mới!`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG26";
+    throw err;
+  }
+
+  // Hạn GPLX (BR-16 / MSG35)
+  if (driverProfile.license_expiry) {
+    const tripDayStr = new Date(tripStart.getTime() + 7 * 3600 * 1000).toISOString().split("T")[0];
+    const expDayStr = new Date(driverProfile.license_expiry).toISOString().split("T")[0];
+    if (expDayStr < tripDayStr) {
+      const err = new Error(
+        `Giấy phép lái xe của ${label.toLowerCase()} ${driverDisplay} đã hết hạn (${expDayStr}), không thể điều phối chuyến.`,
+      );
+      err.statusCode = 400;
+      err.code = "MSG35";
+      throw err;
+    }
+  }
+
+  // Hạng GPLX phù hợp loại xe (BR-16 / MSG35)
+  if (truckRow?.required_license_class) {
+    const LICENSE_RANK = { B2: 1, C: 2, D: 3, E: 4, FC: 5 };
+    const drvClass = String(driverProfile.license_class || "").trim().toUpperCase();
+    const reqClass = String(truckRow.required_license_class || "").trim().toUpperCase();
+    const drvRank = LICENSE_RANK[drvClass] || 0;
+    const reqRank = LICENSE_RANK[reqClass] || 0;
+    if (reqRank > 0 && drvRank < reqRank) {
+      const err = new Error(
+        `${label} ${driverDisplay} có bằng lái hạng ${drvClass || "N/A"} không đủ điều kiện lái xe ${truckRow.plate_number} (yêu cầu hạng ${reqClass}).`,
+      );
+      err.statusCode = 400;
+      err.code = "MSG35";
+      throw err;
+    }
+  }
+
+  // Ca làm việc APPROVED bao trùm chuyến (BR-16)
+  const startVn = new Date(tripStart.getTime() + 7 * 3600 * 1000);
+  const tripVnStr = startVn.toISOString().split("T")[0];
+  const tripUtcStr = tripStart.toISOString().split("T")[0];
+  const targetDates = [...new Set([tripVnStr, tripUtcStr])];
+  const targetDateObjs = targetDates.map((d) => new Date(`${d}T00:00:00.000Z`));
+
+  const shifts = await prisma.driver_shifts.findMany({
+    where: { driver_id: bigDriverId, date: { in: targetDateObjs } },
+    select: { id: true, date: true, status: true, start_time: true, end_time: true },
+  });
+
+  const approvedShifts = (shifts || []).filter(
+    (s) => String(s.status || "").toUpperCase() === "APPROVED",
+  );
+
+  const toVnMinutes = (d) => {
+    const dt = new Date(d);
+    const vn = new Date(dt.getTime() + 7 * 3600 * 1000);
+    return vn.getUTCHours() * 60 + vn.getUTCMinutes();
+  };
+
+  const tripStartMins = toVnMinutes(tripStart);
+  const tripEndMins = toVnMinutes(tripEnd);
+
+  const coveringShift = approvedShifts.find((s) => {
+    if (!s.start_time || !s.end_time) return true;
+    const shiftStartMins = toVnMinutes(s.start_time);
+    const shiftEndMins = toVnMinutes(s.end_time);
+    if (shiftEndMins < shiftStartMins) return true;
+    return shiftStartMins <= tripStartMins && shiftEndMins >= tripEndMins;
+  });
+
+  if (!coveringShift) {
+    const err = new Error(
+      `${label} ${driverDisplay} chưa có Ca làm việc được duyệt (Approved Shift) bao trùm thời gian chạy chuyến!`,
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Cảnh báo giờ làm việc không chặn theo Bộ luật Lao động 2019 (BR-32 / MSG67): 10h/ngày, 48h/tuần, 12h/ngày gồm OT
+  try {
+    const dayStart = new Date(`${tripVnStr}T00:00:00.000Z`);
+    const dayOfWeek = dayStart.getUTCDay() === 0 ? 7 : dayStart.getUTCDay();
+    const weekMonday = new Date(dayStart.getTime() - (dayOfWeek - 1) * 86400000);
+    const weekSunday = new Date(weekMonday.getTime() + 6 * 86400000);
+
+    const weekShifts = await prisma.driver_shifts.findMany({
+      where: {
+        driver_id: bigDriverId,
+        date: { gte: weekMonday, lte: weekSunday },
+        status: { in: ["Approved", "APPROVED"] },
+      },
+      select: { date: true, start_time: true, end_time: true },
+    });
+
+    const shiftHours = (s) => {
+      if (!s.start_time || !s.end_time) return 10;
+      const diff = (new Date(s.end_time).getTime() - new Date(s.start_time).getTime()) / 3600000;
+      return diff > 0 ? diff : 10;
+    };
+
+    const tripHours = durationMins / 60;
+    const sameDayHours = (weekShifts || [])
+      .filter((s) => new Date(s.date).toISOString().split("T")[0] === tripVnStr)
+      .reduce((acc, s) => acc + shiftHours(s), 0) + tripHours;
+    const weekHours = (weekShifts || []).reduce((acc, s) => acc + shiftHours(s), 0) + tripHours;
+
+    if (sameDayHours > 12) {
+      warnings.push({
+        code: "MSG67",
+        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (12 giờ/ngày gồm làm thêm).`,
+      });
+    } else if (sameDayHours > 10) {
+      warnings.push({
+        code: "MSG67",
+        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (10 giờ/ngày).`,
+      });
+    } else if (weekHours > 48) {
+      warnings.push({
+        code: "MSG67",
+        message: `Tài xế ${driverDisplay} sẽ vượt giới hạn giờ làm việc (48 giờ/tuần).`,
+      });
+    }
+  } catch {
+    // Không chặn tạo chuyến nếu thống kê giờ làm tuần gặp lỗi phụ
+  }
+};
+
 const createTrip = async (payload, userId = 1) => {
   const {
     order_id,
@@ -96,23 +288,46 @@ const createTrip = async (payload, userId = 1) => {
     allocation_type || transport_mode || "INTERNAL",
   ).toUpperCase();
   if (mode === "VENDOR" || Boolean(vendor_tracking_code)) {
-    if (!vendor_tracking_code || !String(vendor_tracking_code).trim()) {
+    const cleanTrackingCode = vendor_tracking_code ? String(vendor_tracking_code).trim() : "";
+    if (!cleanTrackingCode) {
       const err = new Error(
         "Vui lòng nhập mã vận đơn đối tác (vendor_tracking_code)",
       );
       err.statusCode = 400;
+      err.code = "MSG01";
+      throw err;
+    }
+    if (cleanTrackingCode.length > 50) {
+      const err = new Error("Mã vận đơn đối tác tối đa 50 ký tự.");
+      err.statusCode = 400;
+      err.code = "MSG02";
       throw err;
     }
     const matchedVendor = await tripModel.findVendorByNameOrId(
       vendor_id || vendor_name,
     );
-    if (resolvedOrderId) {
+    if (!matchedVendor) {
+      const err = new Error("Không tìm thấy nhà xe đối tác hợp lệ (BR-19).");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (String(matchedVendor.approval_status || "").trim().toUpperCase() !== "APPROVED") {
+      const err = new Error(
+        `Nhà xe "${matchedVendor.company_name}" chưa được Quản lý phê duyệt (status: ${matchedVendor.approval_status || "Pending"}). Chỉ được giao đơn cho nhà xe APPROVED (BR-19).`,
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const handoverOrderIds = matchedOrders.map((o) => o.id);
+    if (handoverOrderIds.length > 0) {
       await tripModel.assignOrderToVendor({
         orderId: resolvedOrderId,
-        vendorId: matchedVendor?.id || null,
+        orderIds: handoverOrderIds,
+        vendorId: matchedVendor.id,
         vendorName:
-          vendor_name || matchedVendor?.company_name || "Nhà xe đối tác 3PL",
-        vendorTrackingCode: vendor_tracking_code,
+          matchedVendor.company_name || vendor_name || "Nhà xe đối tác 3PL",
+        vendorTrackingCode: cleanTrackingCode,
         vendorCost: vendor_cost,
         vendorVehicleCount: vendor_vehicles_count,
         userId,
@@ -120,14 +335,15 @@ const createTrip = async (payload, userId = 1) => {
     }
 
     return {
-      id: `3PL-${vendor_tracking_code || Date.now().toString().slice(-4)}`,
+      id: `3PL-${cleanTrackingCode || Date.now().toString().slice(-4)}`,
       raw_id: resolvedOrderId,
       allocation_type: "VENDOR",
       vendor_name:
-        vendor_name || matchedVendor?.company_name || "Nhà xe đối tác 3PL",
-      vendor_tracking_code,
+        matchedVendor.company_name || vendor_name || "Nhà xe đối tác 3PL",
+      vendor_tracking_code: cleanTrackingCode,
       status: "HANDED_OVER_VENDOR",
       order_id: resolvedOrderId,
+      order_ids: handoverOrderIds,
       order_code: matchedOrder?.order_code || order_code,
     };
   }
@@ -233,28 +449,28 @@ const createTrip = async (payload, userId = 1) => {
       }
     }
 
+    // BR-12: Tổng trọng lượng thực tế trên xe tuyệt đối không được vượt tải trọng cho phép (không dùng chargeable weight)
     const totalOrderWeight = matchedOrders.reduce((orderSum, ord) => {
       const cargosArr = Array.isArray(ord?.order_cargos)
         ? ord.order_cargos
         : ord?.order_cargos
           ? [ord.order_cargos]
           : [];
-      return orderSum + cargosArr.reduce(
-        (sum, c) =>
-          sum +
-          Math.max(
-            Number(c?.actual_weight_kg || 0),
-            Number(c?.chargeable_weight_kg || 0),
-          ),
-        0,
+      return (
+        orderSum +
+        cargosArr.reduce(
+          (sum, c) => sum + Number(c?.actual_weight_kg || 0),
+          0,
+        )
       );
     }, 0);
     const allowedPayload = Number(truckRow.allowed_payload || 0);
     if (allowedPayload > 0 && totalOrderWeight > allowedPayload) {
       const err = new Error(
-        `Tổng trọng lượng đơn hàng (${totalOrderWeight} kg) vượt quá tải trọng cho phép của xe ${truckRow.plate_number} (${allowedPayload} kg)!`,
+        `Tổng khối lượng thực tế (${totalOrderWeight} kg) vượt giới hạn ${allowedPayload} kg của xe ${truckRow.plate_number}. Hãy bỏ bớt đơn hoặc chọn xe khác.`,
       );
       err.statusCode = 400;
+      err.code = "MSG34";
       throw err;
     }
   }
@@ -322,161 +538,18 @@ const createTrip = async (payload, userId = 1) => {
     }
   }
 
-  // --- KIỂM TRA RÀNG BUỘC TÀI XẾ ---
+  const planningWarnings = [];
+
+  // --- KIỂM TRA RÀNG BUỘC TÀI XẾ (BR-16, BR-32) ---
   if (driverId) {
-    const tripStart = resolvedPlannedStart;
-    const durationMins = Number(planned_duration) > 0 ? Number(planned_duration) : 60;
-    const tripEnd = new Date(tripStart.getTime() + durationMins * 60000);
-    const bigDriverId = BigInt(Number(driverId));
-
-    // Kiểm tra trạng thái hồ sơ, hạn GPLX và hạng bằng lái phù hợp với xe
-    const driverProfile = await prisma.driver_profiles.findUnique({
-      where: { id: bigDriverId },
-      select: {
-        id: true,
-        status: true,
-        license_class: true,
-        license_expiry: true,
-        users: { select: { status: true, full_name: true } },
-      },
+    await validateSingleDriverEligibility({
+      targetDriverId: driverId,
+      label: "Tài xế 1",
+      resolvedPlannedStart,
+      parsedDuration: Number(planned_duration) > 0 ? Number(planned_duration) : 60,
+      truckRow,
+      warnings: planningWarnings,
     });
-    if (!driverProfile) {
-      const err = new Error(`Không tìm thấy hồ sơ tài xế ID ${driverId}.`);
-      err.statusCode = 400;
-      throw err;
-    }
-    const drvStatusUpper = String(driverProfile.status || "")
-      .trim()
-      .toUpperCase();
-    const userStatusUpper = String(driverProfile.users?.status || "ACTIVE")
-      .trim()
-      .toUpperCase();
-    if (
-      !["ACTIVE", "AVAILABLE"].includes(drvStatusUpper) ||
-      userStatusUpper !== "ACTIVE"
-    ) {
-      const err = new Error(
-        `Tài xế ${driverProfile.users?.full_name || `#${driverId}`} hiện không ở trạng thái sẵn sàng (status: ${driverProfile.status}).`,
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-    // Kiểm tra tài xế có đang chạy chuyến chưa hoàn thành không (BUG-SYS-12 / WF2-04)
-    const activeDriverTrip = await prisma.trip_drivers.findFirst({
-      where: {
-        driver_id: bigDriverId,
-        released_time: null,
-        trips: {
-          status: {
-            in: [
-              "Assigned",
-              "Accepted",
-              "In Progress",
-              "In Transit",
-              "Loading Started",
-              "Loading Done",
-            ],
-          },
-        },
-      },
-      include: {
-        trips: { select: { trip_code: true, status: true } },
-      },
-    });
-    if (activeDriverTrip) {
-      const err = new Error(
-        `Tài xế ${driverProfile.users?.full_name || `#${driverId}`} hiện đang có chuyến ${activeDriverTrip.trips?.trip_code || ""} chưa hoàn thành (trạng thái: ${activeDriverTrip.trips?.status}), không thể gán chuyến mới!`,
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    if (driverProfile.license_expiry) {
-      const tripDayStr = new Date(tripStart.getTime() + 7 * 3600 * 1000)
-        .toISOString()
-        .split("T")[0];
-      const expDayStr = new Date(driverProfile.license_expiry)
-        .toISOString()
-        .split("T")[0];
-      if (expDayStr < tripDayStr) {
-        const err = new Error(
-          `Giấy phép lái xe của tài xế đã hết hạn (${expDayStr}), không thể điều phối chuyến.`,
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-    }
-    if (truckRow?.required_license_class) {
-      const LICENSE_RANK = { B2: 1, C: 2, D: 3, E: 4, FC: 5 };
-      const drvClass = String(driverProfile.license_class || "")
-        .trim()
-        .toUpperCase();
-      const reqClass = String(truckRow.required_license_class || "")
-        .trim()
-        .toUpperCase();
-      const drvRank = LICENSE_RANK[drvClass] || 0;
-      const reqRank = LICENSE_RANK[reqClass] || 0;
-      if (reqRank > 0 && drvRank < reqRank) {
-        const err = new Error(
-          `Tài xế có bằng lái hạng ${drvClass || "N/A"} không đủ điều kiện lái xe ${truckRow.plate_number} (yêu cầu hạng ${reqClass}).`,
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-    }
-
-    const startVn = new Date(tripStart.getTime() + 7 * 3600 * 1000);
-    const tripVnStr = startVn.toISOString().split("T")[0];
-    const tripUtcStr = tripStart.toISOString().split("T")[0];
-    const targetDates = [...new Set([tripVnStr, tripUtcStr])];
-    const targetDateObjs = targetDates.map(
-      (d) => new Date(`${d}T00:00:00.000Z`),
-    );
-
-    const shifts = await prisma.driver_shifts.findMany({
-      where: {
-        driver_id: bigDriverId,
-        date: { in: targetDateObjs },
-      },
-      select: {
-        id: true,
-        date: true,
-        status: true,
-        start_time: true,
-        end_time: true,
-      },
-    });
-
-    const approvedShifts = (shifts || []).filter(
-      (s) => String(s.status || "").toUpperCase() === "APPROVED",
-    );
-
-    const toVnMinutes = (d) => {
-      const dt = new Date(d);
-      const vn = new Date(dt.getTime() + 7 * 3600 * 1000);
-      return vn.getUTCHours() * 60 + vn.getUTCMinutes();
-    };
-
-    const tripStartMins = toVnMinutes(tripStart);
-    const tripEndMins = toVnMinutes(tripEnd);
-
-    const coveringShift = approvedShifts.find((s) => {
-      if (!s.start_time || !s.end_time) return true;
-      const shiftStartMins = toVnMinutes(s.start_time);
-      const shiftEndMins = toVnMinutes(s.end_time);
-      // Nếu ca qua đêm (vd 22:00 - 06:00) thì coi như hợp lệ nếu không lệch hoàn toàn
-      if (shiftEndMins < shiftStartMins) return true;
-      // Kiểm tra ca bao trọn thời gian chuyến (cho phép sai số đầu/cuối 0 phút)
-      return shiftStartMins <= tripStartMins && shiftEndMins >= tripEndMins;
-    });
-
-    if (!coveringShift) {
-      const err = new Error(
-        `Tài xế được chọn chưa có Ca làm việc được duyệt (Approved Shift) bao trùm thời gian chạy chuyến!`,
-      );
-      err.statusCode = 400;
-      throw err;
-    }
   }
 
   let secondaryDriverId = driver2_id ? Number(driver2_id) : null;
@@ -490,38 +563,19 @@ const createTrip = async (payload, userId = 1) => {
   }
   if (secondaryDriverId) {
     if (Number(secondaryDriverId) === Number(driverId)) {
-      const err = new Error("Tài xế 2 phải khác tài xế 1.");
+      const err = new Error("Hãy chọn tài xế thứ hai khác tài xế thứ nhất.");
       err.statusCode = 400;
+      err.code = "MSG36";
       throw err;
     }
-    const activeDriver2Trip = await prisma.trip_drivers.findFirst({
-      where: {
-        driver_id: BigInt(Number(secondaryDriverId)),
-        released_time: null,
-        trips: {
-          status: {
-            in: [
-              "Assigned",
-              "Accepted",
-              "In Progress",
-              "In Transit",
-              "Loading Started",
-              "Loading Done",
-            ],
-          },
-        },
-      },
-      include: {
-        trips: { select: { trip_code: true, status: true } },
-      },
+    await validateSingleDriverEligibility({
+      targetDriverId: secondaryDriverId,
+      label: "Tài xế 2",
+      resolvedPlannedStart,
+      parsedDuration: Number(planned_duration) > 0 ? Number(planned_duration) : 60,
+      truckRow,
+      warnings: planningWarnings,
     });
-    if (activeDriver2Trip) {
-      const err = new Error(
-        `Tài xế phụ #${secondaryDriverId} hiện đang có chuyến ${activeDriver2Trip.trips?.trip_code || ""} chưa hoàn thành.`,
-      );
-      err.statusCode = 400;
-      throw err;
-    }
   }
 
   const randomNum = Math.floor(1000 + Math.random() * 9000);
@@ -543,13 +597,12 @@ const createTrip = async (payload, userId = 1) => {
     err.statusCode = 400;
     throw err;
   }
-  // BUG-SYS-13: Chuyến >= 8 giờ (480 phút) bắt buộc có 2 tài xế
-  if (parsedDuration >= 480 && !secondaryDriverId) {
-    const err = new Error(
-      "Chuyến đi có thời gian dự kiến từ 8 giờ (480 phút) trở lên bắt buộc phải phân công 2 tài xế.",
-    );
-    err.statusCode = 400;
-    throw err;
+  // BR-15 / MSG43: Chuyến vượt 8 giờ (480 phút) gợi ý mềm bố trí 2 tài xế (không chặn)
+  if (parsedDuration > 480 && !secondaryDriverId) {
+    planningWarnings.push({
+      code: "MSG43",
+      message: `Thời gian chạy dự kiến ${(parsedDuration / 60).toFixed(1)} giờ – đề xuất bố trí 2 tài xế.`,
+    });
   }
 
   // Hàm phân giải ETA của từng điểm dừng theo dữ liệu Dispatcher duyệt
@@ -617,6 +670,23 @@ const createTrip = async (payload, userId = 1) => {
         }
       }
 
+      const stopPlannedArrival = resolveStopPlannedArrival(s, i, rawStops.length);
+      if (s.receiving_hours && /^\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}$/.test(String(s.receiving_hours).trim())) {
+        const [fromStr, toStr] = String(s.receiving_hours).split("-").map((p) => p.trim());
+        const [fh, fm] = fromStr.split(":").map(Number);
+        const [th, tm] = toStr.split(":").map(Number);
+        const etaVn = new Date(stopPlannedArrival.getTime() + 7 * 3600 * 1000);
+        const etaMin = etaVn.getUTCHours() * 60 + etaVn.getUTCMinutes();
+        const fromMin = fh * 60 + fm;
+        const toMin = th * 60 + tm;
+        if (etaMin < fromMin || etaMin > toMin) {
+          planningWarnings.push({
+            code: "MSG54",
+            message: `${s.name || s.address || "Điểm dừng"} nhận hàng khung giờ ${s.receiving_hours}, xe dự kiến đến lúc ${String(etaVn.getUTCHours()).padStart(2, "0")}:${String(etaVn.getUTCMinutes()).padStart(2, "0")}. Hãy kiểm tra lại.`,
+          });
+        }
+      }
+
       resolvedStopsData.push({
         type:
           sType === "PICKUP"
@@ -625,8 +695,8 @@ const createTrip = async (payload, userId = 1) => {
               ? "Rest"
               : "Drop-off",
         location_id: locId || 1,
-        order_id: resolvedOrderId,
-        planned_arrival: resolveStopPlannedArrival(s, i, rawStops.length),
+        order_id: s.order_id ? Number(s.order_id) : resolvedOrderId,
+        planned_arrival: stopPlannedArrival,
         status: "Pending",
       });
     }
@@ -758,6 +828,7 @@ const createTrip = async (payload, userId = 1) => {
     plate: cleanPlate,
     driver_name: cleanDriverName,
     status: "Assigned",
+    warnings: planningWarnings,
     order_id: resolvedOrderId,
     order_code: matchedOrder?.order_code || order_code,
   };

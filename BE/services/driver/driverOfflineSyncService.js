@@ -80,7 +80,7 @@ const formatActionDescription = (type, payload = {}, tripId, stopId) => {
         const wk = payload?.week_start || date;
         const label =
           st === "MORNING"
-            ? "Ca Sáng (08:00 - 17:00)"
+            ? "Ca Sáng (08:00 - 18:00)"
             : "Ca Đêm (20:00 - 06:00 hôm sau)";
         return `Đăng ký ${label} cả tuần bắt đầu ${wk}`;
       }
@@ -237,6 +237,37 @@ const syncOfflineActions = async (userId, actions = []) => {
         read_time: null,
       },
     });
+
+    // BR-27 / MSG29: Khi có xung đột đồng bộ ngoại tuyến -> cảnh báo cho Điều phối viên
+    if (failedCount > 0 && prisma.users?.findMany) {
+      const dispatchers = await prisma.users
+        .findMany({
+          where: { role_id: 3n, status: "Active", deleted_at: null },
+          select: { id: true },
+        })
+        .catch(() => []);
+      const firstFailedTripId =
+        results.find((r) => r.status === "FAILED" && r.tripId)?.tripId || null;
+      const failedActionSummary = results
+        .filter((r) => r.status === "FAILED")
+        .map((r) => `${r.type}: ${r.error || "Xung đột"}`)
+        .slice(0, 3)
+        .join("; ");
+      for (const disp of dispatchers || []) {
+        await prisma.notifications
+          .create({
+            data: {
+              user_account_id: BigInt(disp.id),
+              target_type: "TRIP",
+              target_id: firstFailedTripId ? BigInt(firstFailedTripId) : null,
+              message: `[MSG29] Xung đột đồng bộ ngoại tuyến từ tài xế #${userId}: ${failedCount}/${totalCount} thao tác thất bại (${failedActionSummary}).`,
+              created_time: new Date(),
+              read_time: null,
+            },
+          })
+          .catch(() => {});
+      }
+    }
   } catch (notifErr) {
     console.warn(
       "Failed to insert offline sync notification:",

@@ -12,7 +12,6 @@ import {
   Ban,
 } from "lucide-react";
 import Link from "next/link";
-import { orderApi } from "../../../api/orderApi";
 import {
   isPickupStop,
   isReturnWarehouseStop,
@@ -25,8 +24,8 @@ export default function DriverWorkflowControlBox({
   currentStop,
   stops,
   actionLoading,
-  setActionLoading,
   setActiveStopTarget,
+  setAcceptModalOpen,
   setExtraFeeModalOpen,
   setSealModalOpen,
   setPodModalOpen,
@@ -38,9 +37,11 @@ export default function DriverWorkflowControlBox({
   fetchDashboardData,
   setSelectedTripId,
   setTripData,
-  message,
 }) {
   if (!trip) return null;
+
+  const isTripAssigned =
+    String(trip.status || "").trim().toUpperCase() === "ASSIGNED";
 
   return (
     <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3 mb-4 shadow-2xl">
@@ -101,8 +102,30 @@ export default function DriverWorkflowControlBox({
         )}
       </div>
 
-      {/* Auto vào thực hiện chuỗi 4 bước cho chuyến xe được điều phối */}
-      {trip.status !== "Completed" && currentStop && (
+      {/* UC-26 / BR-17: Bắt buộc xác nhận nhận chuyến khi ở trạng thái ASSIGNED (không từ chối trên app) */}
+      {isTripAssigned && (
+        <div className="p-3.5 bg-blue-950/60 border border-blue-500/40 rounded-xl space-y-2.5 mb-2">
+          <div className="text-xs font-bold text-blue-200 flex items-center gap-1.5">
+            <CheckCircle size={15} className="text-blue-400 shrink-0" />
+            <span>Chuyến xe mới được điều phối ({trip.trip_code})</span>
+          </div>
+          <p className="text-[11px] text-slate-300 m-0 leading-relaxed">
+            Vui lòng xác nhận nhận chuyến để mở chứng từ chuyến và bắt đầu thực hiện các điểm dừng (BR-17).
+          </p>
+          <Button
+            type="primary"
+            size="large"
+            loading={actionLoading}
+            onClick={() => setAcceptModalOpen?.(true)}
+            className="w-full bg-blue-600 hover:bg-blue-500 border-none font-bold rounded-xl h-auto py-2.5 shadow-lg shadow-blue-600/30 text-white"
+          >
+            Xác nhận nhận chuyến
+          </Button>
+        </div>
+      )}
+
+      {/* Chuỗi 4 bước chỉ mở sau khi tài xế đã nhận chuyến */}
+      {!isTripAssigned && trip.status !== "Completed" && currentStop && (
         <div className="space-y-3">
           <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-700 flex justify-between items-center">
             <div>
@@ -409,10 +432,10 @@ export default function DriverWorkflowControlBox({
                   <Ban className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-bold text-red-200 text-xs">
-                      Đã báo cáo Khách từ chối nhận hàng (Delivered - Exception)
+                      Đã báo cáo Khách từ chối nhận hàng (Chờ Điều phối viên xử lý)
                     </p>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      Hệ thống đã gửi cảnh báo tới Điều phối viên để chỉ định{" "}
+                      Hệ thống đã gửi cảnh báo <b>MSG47</b> tới Điều phối viên để chỉ định{" "}
                       <b>Kho ALS</b> nhận hàng hoàn trả. Khi Điều phối viên bấm{" "}
                       <b>&quot;Điều về kho ALS&quot;</b>, điểm dừng Kho ALS mới
                       sẽ xuất hiện ngay bên dưới để bạn hạ hàng và đóng đơn.
@@ -428,52 +451,6 @@ export default function DriverWorkflowControlBox({
                   >
                     Làm mới kiểm tra lộ trình
                   </Button>
-                  {(() => {
-                    const refusedStop = stops.find(
-                      (s) =>
-                        s.order_id &&
-                        String(s.order?.status || "")
-                          .toUpperCase()
-                          .replace(/[^A-Z0-9]+/g, "_") ===
-                          "DELIVERED_EXCEPTION" &&
-                        !s.order?.is_closed,
-                    );
-                    const targetOrderId =
-                      refusedStop?.order_id || currentStop?.order_id;
-                    if (!targetOrderId) return null;
-                    return (
-                      <Button
-                        loading={actionLoading}
-                        onClick={async () => {
-                          try {
-                            setActionLoading(true);
-                            const res = await orderApi.redirectToAlsWarehouse(
-                              targetOrderId,
-                              {
-                                warehouse_name:
-                                  "Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)",
-                                close_immediately: false,
-                              },
-                            );
-                            message.success(
-                              res.message ||
-                                "Đã nhận điểm dừng hoàn hàng về Kho ALS Nội Bài!",
-                            );
-                            await fetchDashboardData();
-                          } catch (e) {
-                            message.error(
-                              e.message || "Không thể nhận điểm hoàn kho ALS",
-                            );
-                          } finally {
-                            setActionLoading(false);
-                          }
-                        }}
-                        className="flex-1 !bg-amber-600 hover:!bg-amber-500 !text-white !border-none font-bold rounded-xl text-xs h-9"
-                      >
-                        Hoàn về Kho ALS Nội Bài ngay
-                      </Button>
-                    );
-                  })()}
                 </div>
               </div>
             )}

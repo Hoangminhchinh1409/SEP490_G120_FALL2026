@@ -324,9 +324,7 @@ const findVendorByNameOrId = async (vendorNameOrId) => {
   const byName = await prisma.vendors.findFirst({
     where: { company_name: { contains: strVal, mode: 'insensitive' } }
   });
-  if (byName) return serializePrisma(byName);
-  const firstVendor = await prisma.vendors.findFirst();
-  return serializePrisma(firstVendor);
+  return byName ? serializePrisma(byName) : null;
 };
 
 const createTripWithRelations = async ({
@@ -467,6 +465,7 @@ const createTripWithRelations = async ({
 
 const assignOrderToVendor = async ({
   orderId,
+  orderIds = [],
   vendorId,
   vendorName,
   vendorTrackingCode,
@@ -474,42 +473,50 @@ const assignOrderToVendor = async ({
   vendorVehicleCount,
   userId = 1
 }) => {
-  const bigOrderId = BigInt(Number(orderId));
+  const uniqueOrderIds = [...new Set(
+    (Array.isArray(orderIds) && orderIds.length > 0 ? orderIds : (orderId ? [orderId] : []))
+      .map((id) => Number(id))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  )];
   const actorId = BigInt(userId ? Number(userId) : 1);
   const now = new Date();
 
-  const updatedOrder = await prisma.$transaction(async (tx) => {
-    const order = await tx.orders.update({
-      where: { id: bigOrderId },
-      data: {
-        vendor_id: vendorId ? BigInt(Number(vendorId)) : null,
-        vendor_tracking_code: vendorTrackingCode ? String(vendorTrackingCode).slice(0, 50) : null,
-        status: 'HANDED_OVER_VENDOR',
-        is_closed: false,
-        updated_at: now
-      }
-    });
+  const updatedOrders = await prisma.$transaction(async (tx) => {
+    const results = [];
+    for (const oid of uniqueOrderIds) {
+      const bigOrderId = BigInt(oid);
+      const order = await tx.orders.update({
+        where: { id: bigOrderId },
+        data: {
+          vendor_id: vendorId ? BigInt(Number(vendorId)) : null,
+          vendor_tracking_code: vendorTrackingCode ? String(vendorTrackingCode).trim() : null,
+          status: 'HANDED_OVER_VENDOR',
+          is_closed: false,
+          updated_at: now
+        }
+      });
 
-    await tx.order_status_history.create({
-      data: {
-        order_id: bigOrderId,
-        status: 'HANDED_OVER_VENDOR',
-        changed_by: actorId
-      }
-    });
+      await tx.order_status_history.create({
+        data: {
+          order_id: bigOrderId,
+          status: 'HANDED_OVER_VENDOR',
+          changed_by: actorId
+        }
+      });
 
-    await tx.order_notes.create({
-      data: {
-        order_id: bigOrderId,
-        created_by: actorId,
-        content: `[Bàn giao Nhà xe 3PL]: ${vendorName || 'Đối tác'} - Mã vận đơn: ${vendorTrackingCode} - Số xe: ${vendorVehicleCount || 1} - Chi phí: ${vendorCost || 'Theo HĐ'}`.slice(0, 500)
-      }
-    });
-
-    return order;
+      await tx.order_notes.create({
+        data: {
+          order_id: bigOrderId,
+          created_by: actorId,
+          content: `[Bàn giao Nhà xe 3PL]: ${vendorName || 'Đối tác'} - Mã vận đơn: ${vendorTrackingCode} - Số xe: ${vendorVehicleCount || 1} - Chi phí: ${vendorCost || 'Theo HĐ'}`.slice(0, 500)
+        }
+      });
+      results.push(order);
+    }
+    return results;
   });
 
-  return serializePrisma(updatedOrder) || { id: Number(orderId) };
+  return serializePrisma(updatedOrders[0]) || { id: Number(orderId || uniqueOrderIds[0] || 0) };
 };
 
 const updateTripStatus = async (id, status, userId = 1) => {

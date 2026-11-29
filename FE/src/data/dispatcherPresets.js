@@ -588,7 +588,6 @@ export const getVehicleSpecByKey = (vehicleKey) => {
  */
 export const analyzeVehicleRecommendation = ({
   actualWeightKg = 0,
-  chargeableWeightKg = 0,
   length_cm = 0,
   width_cm = 0,
   height_cm = 0,
@@ -597,7 +596,8 @@ export const analyzeVehicleRecommendation = ({
   customerRequestedVehicle = 'TRUCK_2.5T',
   isCustomerContext = false
 }) => {
-  const effectiveWeight = Math.max(Number(actualWeightKg) || 0, Number(chargeableWeightKg) || 0);
+  // BR-12: Kiểm tra tải trọng xe sử dụng strictly trọng lượng thực tế (không dùng chargeable weight)
+  const effectiveWeight = Number(actualWeightKg) || 0;
   let maxL = Number(length_cm) || 0;
   let maxW = Number(width_cm) || 0;
   let maxH = Number(height_cm) || 0;

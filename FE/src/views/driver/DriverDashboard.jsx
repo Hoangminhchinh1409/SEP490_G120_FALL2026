@@ -249,6 +249,7 @@ export default function DriverDashboard() {
             actionLoading={actions.actionLoading}
             setActionLoading={actions.setActionLoading}
             setActiveStopTarget={actions.setActiveStopTarget}
+            setAcceptModalOpen={actions.setAcceptModalOpen}
             setExtraFeeModalOpen={actions.setExtraFeeModalOpen}
             setSealModalOpen={actions.setSealModalOpen}
             setPodModalOpen={actions.setPodModalOpen}

@@ -277,7 +277,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
     `nexlog/trips/${tripId}/refusal`,
   );
 
-  // 1. Cập nhật đơn hàng sang Delivered (Exception)
+  // 1. BR-22: Ghi nhận lý do & ảnh từ chối, giữ đơn ở trạng thái IN_TRANSIT chờ điều về kho ALS
   const fullReason =
     note && note.trim()
       ? `${reason.trim()} - Ghi chú: ${note.trim()}`
@@ -288,12 +288,12 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
     changedBy: userId,
   });
 
-  // 2. Cập nhật điểm dừng sang Done
+  // 2. Cập nhật điểm dừng sang Done (ghi nhận kết quả Refused trong event/payload)
   await driverModel.updateTripStop(stopId, {
     status: "Done",
   });
 
-  // 3. Ghi nhận sự kiện trip_events
+  // 3. Ghi nhận sự kiện trip_events (kèm result: 'Refused' & refusal_note)
   await driverModel.recordTripEvent({
     clientActionId: actionId,
     tripId,
@@ -305,16 +305,29 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
     longitude: phoneLng,
     payload: {
       orderId: stop.order_id,
+      result: "Refused",
       reason: fullReason,
       cargo_photo: resolvedCargoPhoto,
     },
   });
 
-  // 4. Tạo thông báo cho Điều phối viên
+  // 4. Tạo thông báo MSG47 cho Điều phối viên phụ trách và các Điều phối viên đang hoạt động
   const orderCode = stop.order?.order_code || stop.order_id;
+  const activeDispatchers = prisma.users?.findMany
+    ? await prisma.users
+        .findMany({
+          where: { role_id: 3n, status: "Active", deleted_at: null },
+          select: { id: true },
+        })
+        .catch(() => [])
+    : [];
   const targetDispatcherIds = [
     ...new Set(
-      [trip.created_by, stop.order?.responsible_dispatcher_id]
+      [
+        trip.created_by,
+        stop.order?.responsible_dispatcher_id,
+        ...(activeDispatchers || []).map((u) => u.id),
+      ]
         .map((id) => (id ? Number(id) : null))
         .filter(Boolean),
     ),
@@ -325,7 +338,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
         userAccountId: dispId,
         targetType: "ORDER",
         targetId: stop.order_id,
-        message: `Khách không nhận hàng của đơn ${orderCode}. Hãy điều tài xế về kho ALS.`,
+        message: `[MSG47] Khách không nhận hàng của đơn ${orderCode}. Hãy điều tài xế về kho ALS.`,
       })
       .catch(() => {});
   }
@@ -342,7 +355,8 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
 
   return {
     success: true,
-    message: "Đã ghi nhận khách không nhận hàng.",
+    code: "MSG47",
+    message: "Đã ghi nhận khách không nhận hàng và gửi cảnh báo MSG47 cho Điều phối viên.",
   };
 };
 
@@ -350,13 +364,28 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
 // 9. PROPOSE EXTRA FEE
 // ==========================================
 
+const CANONICAL_EXTRA_FEE_MAP = {
+  SURCHARGE: "SURCHARGE",
+  WAITING: "WAITING",
+  COLLECTION_ON_BEHALF: "COLLECTION_ON_BEHALF",
+  "Bốc xếp thêm": "SURCHARGE",
+  "Nâng hạ": "SURCHARGE",
+  "Trả kho thay khách": "COLLECTION_ON_BEHALF",
+};
+
 const proposeExtraFee = async (userId, tripId, feeData) => {
   const { order_id = null, fee_type, amount, reason, photo_url } = feeData;
 
-  const validTypes = ["Bốc xếp thêm", "Nâng hạ", "Trả kho thay khách"];
-  if (!fee_type || !validTypes.includes(fee_type)) {
+  const trimmedType = String(fee_type || "").trim();
+  const normalizedUpper = trimmedType.toUpperCase();
+  const canonicalFeeType =
+    CANONICAL_EXTRA_FEE_MAP[normalizedUpper] ||
+    CANONICAL_EXTRA_FEE_MAP[trimmedType] ||
+    null;
+
+  if (!canonicalFeeType) {
     const error = new Error(
-      `Loại phụ phí không hợp lệ. Chỉ chấp nhận: ${validTypes.join(", ")}`,
+      "Loại phụ phí không hợp lệ. Chỉ chấp nhận: SURCHARGE, WAITING, COLLECTION_ON_BEHALF (hoặc Bốc xếp thêm, Nâng hạ, Trả kho thay khách)",
     );
     error.statusCode = 400;
     throw error;
@@ -404,9 +433,11 @@ const proposeExtraFee = async (userId, tripId, feeData) => {
   const newFee = await driverModel.createProposedExtraFee({
     tripId,
     orderId: resolvedOrderId,
-    feeType: fee_type,
+    feeType: canonicalFeeType,
     amount: parsedAmount,
-    reason: reason.trim(),
+    reason: trimmedType !== canonicalFeeType
+      ? `[${trimmedType}] ${reason.trim()}`.slice(0, 255)
+      : reason.trim().slice(0, 255),
     photoUrl: resolvedFeePhoto,
     recordedBy: userId,
   });
