@@ -36,51 +36,55 @@ const ESCALATION_ELIGIBLE_TYPES = [
 ];
 
 const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onClaimCreated, isReadOnly = false }) => {
-  const [resolutionNote, setResolutionNote] = useState('');
-  const [escalationReason, setEscalationReason] = useState('');
-  const [cargoAffectedOnEscalate, setCargoAffectedOnEscalate] = useState(null);
-  const [selectedType, setSelectedType] = useState('OTHER');
-  const [mode, setMode] = useState('RESOLVE'); // 'RESOLVE' | 'REPLACE' | 'ESCALATE' | 'CREATE_CLAIM' | 'RECORD_CALL'
+  if (!open || !incident) return null;
+  return (
+    <IncidentDetailsModalContent
+      key={incident.raw_id || incident.id}
+      open={open}
+      incident={incident}
+      onCancel={onCancel}
+      onResolveSuccess={onResolveSuccess}
+      onClaimCreated={onClaimCreated}
+      isReadOnly={isReadOnly}
+    />
+  );
+};
+
+function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSuccess, onClaimCreated, isReadOnly = false }) {
+  const initialType = normalizeTypeCode(incident.raw_type || incident.type);
+  const initialFirstTripOrder = Array.isArray(incident.trip_orders) && incident.trip_orders.length > 0 ? incident.trip_orders[0] : null;
+  const hasPendingCallClaim = (Array.isArray(incident.claims) ? incident.claims : []).some(
+    (cl) => ['APPROVED', 'REJECTED'].includes(String(cl.status || '').toUpperCase()) && !cl.called_at
+  );
+
+  const [resolutionNote, setResolutionNote] = useState(incident.resolution_note || '');
+  const [escalationReason, setEscalationReason] = useState(
+    incident.escalation_reason ||
+      'Sự cố nghiêm trọng vượt thẩm quyền Điều phối viên, đề xuất Quản lý phê duyệt phương án xử lý / bồi thường.'
+  );
+  const [cargoAffectedOnEscalate, setCargoAffectedOnEscalate] = useState(
+    typeof incident.cargo_affected === 'boolean' ? incident.cargo_affected : null
+  );
+  const [selectedType, setSelectedType] = useState(initialType);
+  const [mode, setMode] = useState(hasPendingCallClaim ? 'RECORD_CALL' : 'RESOLVE'); // 'RESOLVE' | 'REPLACE' | 'ESCALATE' | 'CREATE_CLAIM' | 'RECORD_CALL'
   const [replacementTruck, setReplacementTruck] = useState(null);
   const [replacementDriver, setReplacementDriver] = useState(null);
+  const [newSealNumber, setNewSealNumber] = useState('');
   const [replacementReason, setReplacementReason] = useState('Hỏng xe giữa đường cần chuyển tải gấp');
-  const [claimOrderId, setClaimOrderId] = useState(null);
+  const [claimOrderId, setClaimOrderId] = useState(initialFirstTripOrder ? initialFirstTripOrder.id : null);
   const [claimType, setClaimType] = useState('Damage');
   const [claimAmount, setClaimAmount] = useState(0);
-  const [claimReason, setClaimReason] = useState('');
+  const [claimReason, setClaimReason] = useState(incident.description || '');
   const [customerInformed, setCustomerInformed] = useState(false);
   const [claimFileList, setClaimFileList] = useState([]);
-  const [callContactPhone, setCallContactPhone] = useState('');
+  const [callContactPhone, setCallContactPhone] = useState(initialFirstTripOrder?.contact_phone || '');
   const [callNote, setCallNote] = useState('');
   const [trucks, setTrucks] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!open || !incident) return undefined;
-
     let active = true;
-    const initType = normalizeTypeCode(incident.raw_type || incident.type);
-    const hasPendingCallClaim = (Array.isArray(incident.claims) ? incident.claims : []).some(
-      (cl) => ['APPROVED', 'REJECTED'].includes(String(cl.status || '').toUpperCase()) && !cl.called_at
-    );
-    setSelectedType(initType);
-    setMode(hasPendingCallClaim ? 'RECORD_CALL' : 'RESOLVE');
-    setCargoAffectedOnEscalate(typeof incident.cargo_affected === 'boolean' ? incident.cargo_affected : null);
-    setResolutionNote(incident.resolution_note || '');
-    setEscalationReason(incident.escalation_reason || 'Sự cố nghiêm trọng vượt thẩm quyền Điều phối viên, đề xuất Quản lý phê duyệt phương án xử lý / bồi thường.');
-    const firstTripOrder = Array.isArray(incident.trip_orders) && incident.trip_orders.length > 0 ? incident.trip_orders[0] : null;
-    setClaimOrderId(firstTripOrder ? firstTripOrder.id : null);
-    setClaimType('Damage');
-    setClaimAmount(0);
-    setClaimReason(incident.description || '');
-    setCustomerInformed(false);
-    setClaimFileList([]);
-    setCallContactPhone(firstTripOrder?.contact_phone || '');
-    setCallNote('');
-    setReplacementTruck(null);
-    setReplacementDriver(null);
-
     Promise.all([
       dispatcherApi.getTrucks().catch(() => []),
       dispatcherApi.getDrivers().catch(() => [])
@@ -105,9 +109,7 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
       setReplacementDriver(availableDrivers[0]?.name || null);
     });
     return () => { active = false; };
-  }, [open, incident]);
-
-  if (!open || !incident) return null;
+  }, [incident]);
 
   const isAlreadyResolved = incident.status === 'RESOLVED';
   const isDecisionLocked = ['RESOLVED', 'APPROVED', 'REJECTED', 'PAID'].includes(incident.status);
@@ -153,6 +155,7 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
         type: selectedType,
         new_truck: replacementTruck,
         new_driver: replacementDriver,
+        new_seal_number: newSealNumber.trim() || undefined,
         replacement_reason: replacementReason.trim()
       };
       await onResolveSuccess?.(incident.raw_id || incident.id, payload);
@@ -257,6 +260,30 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleEndTripTotalLoss = () => {
+    Modal.confirm({
+      title: 'Xác nhận kết thúc chuyến (Mất toàn bộ hàng)?',
+      content: 'Chuyến xe sẽ chuyển sang Hoàn thành, đơn hàng chuyển sang Giao hàng ngoại lệ (Delivered Exception), xe và tài xế sẽ được giải phóng.',
+      okText: 'Xác nhận kết thúc chuyến',
+      okType: 'danger',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        setSubmitting(true);
+        try {
+          await onResolveSuccess?.(incident.raw_id || incident.id, {
+            status: 'END_TRIP_TOTAL_LOSS',
+            resolution_note: resolutionNote.trim() || 'Kết thúc chuyến do mất toàn bộ hàng hóa.'
+          });
+          onCancel();
+        } catch (err) {
+          message.error(err.message || 'Lỗi khi kết thúc chuyến');
+        } finally {
+          setSubmitting(false);
+        }
+      }
+    });
   };
 
   const handleMarkResolved = async () => {
@@ -394,6 +421,16 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
         !isDecisionLocked && mode !== 'RESOLVE' && (
           <Button key="backResolve" onClick={() => setMode('RESOLVE')}>
             Xử lý tại chỗ
+          </Button>
+        ),
+        !isDecisionLocked && canEscalateToManager && mode === 'RESOLVE' && (
+          <Button
+            key="endTripTotalLoss"
+            danger
+            loading={submitting}
+            onClick={handleEndTripTotalLoss}
+          >
+            Kết thúc chuyến (Mất toàn bộ hàng)
           </Button>
         ),
         !isDecisionLocked && mode === 'RESOLVE' && (
@@ -588,6 +625,16 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
                   ))}
                 </Select>
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-gray-700 block mb-1">Số niêm phong chì mới khi chuyển tải (nếu có):</label>
+              <Input
+                className="text-xs font-mono"
+                value={newSealNumber}
+                onChange={e => setNewSealNumber(e.target.value)}
+                placeholder="VD: SEAL-2026-9988"
+              />
             </div>
 
             <div>

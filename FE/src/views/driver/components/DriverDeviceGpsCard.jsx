@@ -9,7 +9,7 @@ const LIVE_SEND_INTERVAL_MS = 4000;
 export default function DriverDeviceGpsCard({ trip, message }) {
   const [gpsData, setGpsData] = useState(null);
   const [syncInfo, setSyncInfo] = useState(null);
-  const [statusText, setStatusText] = useState("Sẵn sàng lấy tọa độ GPS thiết bị");
+  const [statusText, setStatusText] = useState("Đang tự động kết nối GPS thiết bị...");
   const [errorText, setErrorText] = useState("");
   const [fetching, setFetching] = useState(false);
   const [isLiveTracking, setIsLiveTracking] = useState(false);
@@ -17,6 +17,8 @@ export default function DriverDeviceGpsCard({ trip, message }) {
 
   const watchIdRef = useRef(null);
   const lastSentAtRef = useRef(0);
+  const userPausedRef = useRef(false);
+  const tripId = trip?.id || null;
 
   const formatPositionPayload = (position) => ({
     latitude: position.coords.latitude,
@@ -27,8 +29,6 @@ export default function DriverDeviceGpsCard({ trip, message }) {
     speed: position.coords.speed,
     timestamp: new Date(position.timestamp).toISOString(),
   });
-
-  const tripId = trip?.id || null;
 
   const pushPositionToServer = useCallback(
     async (data, { silent = false } = {}) => {
@@ -41,7 +41,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         setErrorText("");
         if (res?.synced_to_map) {
           setStatusText(
-            `Đã đồng bộ lên bản đồ điều phối${res.truck_plate ? ` (${res.truck_plate})` : ""}`,
+            `Đang tự động đồng bộ lên bản đồ điều phối${res.truck_plate ? ` (${res.truck_plate})` : ""}`,
           );
         } else {
           setStatusText("Đã ghi nhận GPS thiết bị (chưa có chuyến xe đang chạy)");
@@ -64,6 +64,92 @@ export default function DriverDeviceGpsCard({ trip, message }) {
     [tripId, message],
   );
 
+  const stopLiveTracking = useCallback(() => {
+    userPausedRef.current = true;
+    if (
+      watchIdRef.current !== null &&
+      typeof navigator !== "undefined" &&
+      navigator.geolocation
+    ) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    setIsLiveTracking(false);
+    setStatusText("Đã tạm dừng phát GPS tự động");
+  }, []);
+
+  const startLiveTracking = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setErrorText("Trình duyệt không hỗ trợ Geolocation.");
+      setStatusText("Thiết bị không hỗ trợ GPS");
+      return;
+    }
+
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+
+    setErrorText("");
+    setIsLiveTracking(true);
+    setStatusText("Đang tự động phát GPS liên tục mỗi 4 giây...");
+    lastSentAtRef.current = 0;
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (position) => {
+        const data = formatPositionPayload(position);
+        setGpsData(data);
+        const now = Date.now();
+        if (now - lastSentAtRef.current >= LIVE_SEND_INTERVAL_MS) {
+          lastSentAtRef.current = now;
+          await pushPositionToServer(data, { silent: true });
+        }
+      },
+      (error) => {
+        if (error?.code === 1) {
+          if (watchIdRef.current !== null) {
+            navigator.geolocation.clearWatch(watchIdRef.current);
+            watchIdRef.current = null;
+          }
+          setIsLiveTracking(false);
+          setStatusText("Cần cấp quyền Vị trí 1 lần trên trình duyệt để tự động phát GPS");
+          setErrorText(
+            "Trình duyệt đang chặn Vị trí (chính sách bảo mật iOS/Android yêu cầu bấm Cho phép 1 lần duy nhất cho nexlogvn.tech, các lần sau sẽ tự động cập nhật liên tục).",
+          );
+        } else {
+          setErrorText(`Lỗi GPS: ${error.message}`);
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 3000,
+      },
+    );
+  }, [pushPositionToServer]);
+
+  // Tự động kích hoạt phát GPS liên tục ngay khi mở App Tài xế (không ghi đè nếu tài xế đã bấm tạm dừng)
+  useEffect(() => {
+    if (userPausedRef.current) return undefined;
+    const initTimer = setTimeout(() => {
+      if (!userPausedRef.current) {
+        startLiveTracking();
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(initTimer);
+      if (
+        watchIdRef.current !== null &&
+        typeof navigator !== "undefined" &&
+        navigator.geolocation
+      ) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
+  }, [startLiveTracking]);
+
   const handleGetGpsOnce = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setErrorText("Trình duyệt không hỗ trợ Geolocation.");
@@ -80,10 +166,17 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         setGpsData(data);
         await pushPositionToServer(data, { silent: false });
         setFetching(false);
+        if (!isLiveTracking && !userPausedRef.current) {
+          startLiveTracking();
+        }
       },
       (error) => {
         setFetching(false);
-        setErrorText(`Lỗi GPS: ${error.message}`);
+        setErrorText(
+          error?.code === 1
+            ? "Bạn chưa cấp quyền Vị trí cho trình duyệt. Vui lòng bật Cho phép 1 lần trong Cài đặt trang web rồi tải lại."
+            : `Lỗi GPS: ${error.message}`,
+        );
         setStatusText("Không lấy được tọa độ GPS");
       },
       {
@@ -94,67 +187,14 @@ export default function DriverDeviceGpsCard({ trip, message }) {
     );
   };
 
-  const stopLiveTracking = useCallback(() => {
-    if (
-      watchIdRef.current !== null &&
-      typeof navigator !== "undefined" &&
-      navigator.geolocation
-    ) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-    setIsLiveTracking(false);
-    setStatusText("Đã dừng phát GPS liên tục");
-  }, []);
-
   const handleToggleLiveTracking = () => {
     if (isLiveTracking) {
       stopLiveTracking();
-      return;
+    } else {
+      userPausedRef.current = false;
+      startLiveTracking();
     }
-
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setErrorText("Trình duyệt không hỗ trợ Geolocation.");
-      return;
-    }
-
-    setErrorText("");
-    setIsLiveTracking(true);
-    setStatusText("Đang phát GPS trực tiếp lên bản đồ...");
-    lastSentAtRef.current = 0;
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      async (position) => {
-        const data = formatPositionPayload(position);
-        setGpsData(data);
-        const now = Date.now();
-        if (now - lastSentAtRef.current >= LIVE_SEND_INTERVAL_MS) {
-          lastSentAtRef.current = now;
-          await pushPositionToServer(data, { silent: true });
-        }
-      },
-      (error) => {
-        setErrorText(`Lỗi GPS: ${error.message}`);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0,
-      },
-    );
   };
-
-  useEffect(() => {
-    return () => {
-      if (
-        watchIdRef.current !== null &&
-        typeof navigator !== "undefined" &&
-        navigator.geolocation
-      ) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-    };
-  }, []);
 
   const speedKmh =
     gpsData?.speed !== null && gpsData?.speed !== undefined
@@ -180,7 +220,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-slate-900 m-0 leading-tight">
-              GPS Thiết bị thực tế (Live Demo)
+              GPS Thiết bị thực tế (Auto Live)
             </h3>
             <p className="text-[11px] text-slate-500 m-0 mt-0.5">{statusText}</p>
           </div>
@@ -201,7 +241,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-60 transition cursor-pointer"
         >
           <LocateFixed size={15} className={fetching ? "animate-spin" : ""} />
-          <span>{fetching ? "Đang lấy GPS..." : "Lấy vị trí ngay"}</span>
+          <span>{fetching ? "Đang lấy GPS..." : "Cập nhật ngay"}</span>
         </button>
 
         <button
@@ -214,7 +254,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           }`}
         >
           <Radio size={15} className={isLiveTracking ? "animate-pulse" : ""} />
-          <span>{isLiveTracking ? "Dừng phát GPS" : "Phát GPS trực tiếp"}</span>
+          <span>{isLiveTracking ? "Tạm dừng Auto GPS" : "Bật Auto GPS"}</span>
         </button>
       </div>
 
