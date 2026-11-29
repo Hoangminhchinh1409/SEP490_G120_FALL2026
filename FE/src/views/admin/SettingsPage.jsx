@@ -42,7 +42,6 @@ export default function SettingsPage() {
           gps_track_retention_days: settingsMap.gps_track_retention_days || 90,
           file_size_limit_mb: settingsMap.file_size_limit_mb || 10,
           password_reset_expiry_minutes: settingsMap.password_reset_expiry_minutes || 30,
-          truck_time_factor: settingsMap.truck_time_factor || 1.2,
           geofence_radius_meters: settingsMap.geofence_radius_meters || 500,
           phone_clock_limit_minutes: settingsMap.phone_clock_limit_minutes || 5,
           job_driver_check_interval_seconds: settingsMap.job_driver_check_interval_seconds || 30,
@@ -256,14 +255,6 @@ export default function SettingsPage() {
           <div className="flex items-center gap-2 text-cyan-700 font-bold text-base border-b border-slate-100 pb-3">
             <Sliders size={20} /> Điều phối Lộ trình &amp; Tác vụ Tự động
           </div>
-
-          <Form.Item
-            name="truck_time_factor"
-            label="Hệ số thời gian xe tải theo giao thông"
-            extra="Hệ số nhân thêm thời gian dự kiến chạy xe khi tính lộ trình (1.0 – 3.0, mặc định 1.2 = +20% thời gian)."
-          >
-            <InputNumber min={1.0} max={3.0} step={0.05} className="w-36 h-10 rounded-lg" />
-          </Form.Item>
 
           <Form.Item
             name="geofence_radius_meters"

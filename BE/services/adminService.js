@@ -528,10 +528,6 @@ const VALID_SETTING_SPECS = {
         validate: (v) => String(v) === "true" || String(v) === "false" || typeof v === "boolean",
         error: "maintenance_mode must be a boolean ('true' or 'false')"
     },
-    truck_time_factor: {
-        validate: (v) => !Number.isNaN(Number(v)) && Number(v) >= 1.0 && Number(v) <= 3.0,
-        error: "truck_time_factor must be a number between 1.0 and 3.0"
-    },
     geofence_radius_meters: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 50 && Number(v) <= 5000,
         error: "geofence_radius_meters must be an integer between 50 and 5000 meters"
