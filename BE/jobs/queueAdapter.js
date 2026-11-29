@@ -194,9 +194,7 @@ class BackgroundQueueAdapter extends EventEmitter {
       trip_id: point.trip_id,
       latitude: point.latitude,
       longitude: point.longitude,
-      speed_kmh: point.speed_kmh || 0,
       recorded_time: point.recorded_time || new Date().toISOString(),
-      created_at: new Date().toISOString(),
     });
 
     // Nếu buffer tích lũy quá 200 điểm, xả ngay lập tức
@@ -220,9 +218,7 @@ class BackgroundQueueAdapter extends EventEmitter {
           trip_id: BigInt(p.trip_id),
           latitude: p.latitude,
           longitude: p.longitude,
-          speed_kmh: p.speed_kmh || 0,
           recorded_time: p.recorded_time ? new Date(p.recorded_time) : new Date(),
-          created_at: p.created_at ? new Date(p.created_at) : new Date(),
         })),
       });
     } catch (err) {

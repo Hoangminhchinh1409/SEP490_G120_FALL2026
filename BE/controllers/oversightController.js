@@ -201,7 +201,7 @@ const getDriverPerformance = async (req, res) => {
 
 const getOrderWorkload = async (req, res) => {
   try {
-    const [dispatchersRaw, ordersRaw] = await Promise.all([
+    const [dispatchersRaw, ordersRaw, settingsRaw] = await Promise.all([
       prisma.users.findMany({
         where: {
           OR: [
@@ -218,6 +218,7 @@ const getOrderWorkload = async (req, res) => {
           order_code: true,
           order_type: true,
           status: true,
+          is_closed: true,
           document_status: true,
           responsible_dispatcher_id: true,
           agreed_price: true,
@@ -232,11 +233,27 @@ const getOrderWorkload = async (req, res) => {
           updated_at: true,
           users_orders_responsible_dispatcher_idTousers: {
             select: { id: true, username: true, full_name: true }
+          },
+          _count: {
+            select: { trip_stops: true }
           }
         },
         orderBy: { id: 'desc' }
+      }),
+      prisma.system_settings.findMany({
+        where: {
+          key: { in: ['waiting_too_long_hours', 'document_deadline_hours'] }
+        },
+        select: { key: true, value: true }
       })
     ]);
+
+    const settingsMap = {};
+    (settingsRaw || []).forEach((s) => {
+      settingsMap[s.key] = s.value;
+    });
+    const waitingHoursThreshold = Math.max(1, Number(settingsMap.waiting_too_long_hours) || 4);
+    const docDeadlineHours = Math.max(1, Number(settingsMap.document_deadline_hours) || 24);
 
     const dispatchersData = serializePrisma(dispatchersRaw || []);
     const ordersData = serializePrisma(ordersRaw || []).map((o) => ({
@@ -253,54 +270,62 @@ const getOrderWorkload = async (req, res) => {
       'CONFIRMED',
       'ACCEPTED',
       'PICKED_UP',
+      'HANDED_OVER_VENDOR',
       'DRAFT'
     ];
 
+    const closedStatuses = ['DELIVERED', 'COMPLETED', 'DELIVERED_EXCEPTION', 'CANCELLED', 'CLOSED'];
+
     const processedOrders = ordersData.map((o) => {
       const statusUpper = (o.status || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-      const createdAt = o.created_at ? new Date(o.created_at) : now;
-      const ageHours = Math.max(0, (now - createdAt) / (1000 * 60 * 60));
+      const isClosedOrder = Boolean(o.is_closed) || closedStatuses.includes(statusUpper);
 
-      let waitingTooLong = Boolean(o.waiting_too_long);
+      let statusEnteredAtRaw = o.updated_at || o.created_at;
+      if (statusUpper === 'DRAFT') {
+        statusEnteredAtRaw = o.created_at;
+      } else if (statusUpper === 'READY_FOR_PLANNING') {
+        statusEnteredAtRaw = o.ready_for_planning_at || o.updated_at || o.created_at;
+      }
+      const statusEnteredAt = statusEnteredAtRaw ? new Date(statusEnteredAtRaw) : now;
+      const ageHours = Math.max(0, (now - statusEnteredAt) / (1000 * 60 * 60));
+
+      let waitingTooLong = false;
       let lateRisk = Boolean(o.late_risk);
       let overdueDocs = false;
       let flagReason = '';
+      const hasTrip = Number(o._count?.trip_stops || 0) > 0;
 
-      if (statusUpper === 'DRAFT') {
-        if (ageHours > 4) {
-          waitingTooLong = true;
-          flagReason = 'Bản nháp quá 4h chưa xử lý';
-        }
-      } else if (statusUpper === 'CONFIRMED') {
-        if (ageHours > 2) {
-          waitingTooLong = true;
-          flagReason = 'Đã xác nhận nhưng chờ duyệt chứng từ lâu';
-        }
-        if (o.document_status !== 'APPROVED' && ageHours > 12) {
-          overdueDocs = true;
-          flagReason = flagReason ? `${flagReason} & Quá hạn chứng từ` : 'Quá hạn chứng từ';
-        }
-      } else if (statusUpper === 'READY_FOR_PLANNING') {
-        waitingTooLong = false;
-        overdueDocs = false;
-        lateRisk = false;
-        flagReason = 'Sẵn sàng xếp xe';
-        if (o.waiting_too_long) {
-          prisma.orders
-            .update({
-              where: { id: BigInt(o.id) },
-              data: { waiting_too_long: false }
-            })
-            .catch(() => {});
-        }
-      } else if (statusUpper === 'IN_TRANSIT') {
-        if (ageHours > 24 || o.late_risk) {
-          lateRisk = true;
-          flagReason = 'Nguy cơ trễ chuyến';
+      if (!isClosedOrder) {
+        if (statusUpper === 'DRAFT') {
+          if (ageHours > waitingHoursThreshold || o.waiting_too_long) {
+            waitingTooLong = true;
+            flagReason = `Bản nháp quá ${waitingHoursThreshold}h chưa xử lý`;
+          }
+        } else if (statusUpper === 'CONFIRMED') {
+          if (ageHours > waitingHoursThreshold || o.waiting_too_long) {
+            waitingTooLong = true;
+            flagReason = `Đã xác nhận quá ${waitingHoursThreshold}h chưa hoàn tất hồ sơ`;
+          }
+          if (String(o.document_status || '').toUpperCase() !== 'APPROVED' && ageHours > docDeadlineHours) {
+            overdueDocs = true;
+            flagReason = flagReason ? `${flagReason} & Quá hạn chứng từ (${docDeadlineHours}h)` : `Quá hạn nộp chứng từ (${docDeadlineHours}h)`;
+          }
+        } else if (statusUpper === 'READY_FOR_PLANNING') {
+          if (!hasTrip && (ageHours > waitingHoursThreshold || Boolean(o.waiting_too_long))) {
+            waitingTooLong = true;
+            flagReason = `Sẵn sàng xếp xe quá ${waitingHoursThreshold}h chưa có chuyến`;
+          } else {
+            flagReason = 'Sẵn sàng xếp xe';
+          }
+        } else if (statusUpper === 'IN_TRANSIT') {
+          if (ageHours > 24 || o.late_risk) {
+            lateRisk = true;
+            flagReason = 'Nguy cơ trễ chuyến';
+          }
         }
       }
 
-      const isFlagged = statusUpper === 'READY_FOR_PLANNING' ? false : (waitingTooLong || overdueDocs || lateRisk);
+      const isFlagged = !isClosedOrder && (waitingTooLong || overdueDocs || lateRisk);
       const hoursRounded = Math.round(ageHours);
       const timeInStatus = `${o.status || 'Đang xử lý'} ${hoursRounded > 0 ? `${hoursRounded}h` : `${Math.max(1, Math.round(ageHours * 60))}m`}`;
 
@@ -310,6 +335,7 @@ const getOrderWorkload = async (req, res) => {
         code: o.order_code,
         order_type: o.order_type || 'Export',
         status: o.status,
+        is_closed: isClosedOrder,
         document_status: o.document_status || 'PENDING',
         responsible_dispatcher_id: toNum(o.responsible_dispatcher_id),
         agreed_price: o.agreed_price,
@@ -323,7 +349,7 @@ const getOrderWorkload = async (req, res) => {
         flag_reason: flagReason,
         dispatcher_name: o.dispatcher?.full_name || o.dispatcher?.username || 'Chưa phân công',
         tracking_token: o.tracking_token,
-        is_active: activeNormalized.includes(statusUpper)
+        is_active: !isClosedOrder && activeNormalized.includes(statusUpper)
       };
     });
 
@@ -401,11 +427,25 @@ const reassignOrder = async (req, res) => {
 
     const curOrder = await prisma.orders.findUnique({
       where: { id: bigOrderId },
-      select: { id: true, order_code: true, responsible_dispatcher_id: true }
+      select: {
+        id: true,
+        order_code: true,
+        responsible_dispatcher_id: true,
+        status: true,
+        is_closed: true
+      }
     });
 
     if (!curOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng cần điều chuyển.' });
+    }
+
+    const curStatusUpper = String(curOrder.status || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    if (
+      curOrder.is_closed ||
+      ['DELIVERED', 'DELIVERED_EXCEPTION', 'CANCELLED', 'CLOSED'].includes(curStatusUpper)
+    ) {
+      return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể điều chuyển.' });
     }
 
     if (Number(curOrder.responsible_dispatcher_id) === targetDispatcherId) {
@@ -414,10 +454,22 @@ const reassignOrder = async (req, res) => {
 
     const targetDisp = await prisma.users.findUnique({
       where: { id: BigInt(targetDispatcherId) },
-      select: { id: true, full_name: true, username: true }
+      select: { id: true, full_name: true, username: true, role_id: true, status: true }
     });
 
-    const dispName = targetDisp?.full_name || targetDisp?.username || `ID #${targetDispatcherId}`;
+    if (!targetDisp) {
+      return res.status(404).json({ message: 'Không tìm thấy điều phối viên được chọn.' });
+    }
+
+    if (Number(targetDisp.role_id) !== 3) {
+      return res.status(400).json({ message: 'Người nhận đơn phải là Điều phối viên (Dispatcher).' });
+    }
+
+    if (String(targetDisp.status || '').toUpperCase() !== 'ACTIVE') {
+      return res.status(400).json({ message: 'Không thể điều chuyển đơn cho điều phối viên đang bị khóa.' });
+    }
+
+    const dispName = targetDisp.full_name || targetDisp.username || `ID #${targetDispatcherId}`;
 
     const updatedOrder = await prisma.orders.update({
       where: { id: bigOrderId },
@@ -449,8 +501,35 @@ const reassignOrder = async (req, res) => {
 
     const successMessage = `Đơn ${curOrder.order_code || curOrder.id} đã chuyển cho ${dispName} phụ trách.`;
 
+    try {
+      const notifTargets = [BigInt(targetDispatcherId)];
+      if (
+        curOrder.responsible_dispatcher_id &&
+        Number(curOrder.responsible_dispatcher_id) !== targetDispatcherId
+      ) {
+        notifTargets.push(BigInt(curOrder.responsible_dispatcher_id));
+      }
+      await Promise.all(
+        notifTargets.map((uid) =>
+          prisma.notifications.create({
+            data: {
+              user_account_id: uid,
+              target_type: 'ORDER',
+              target_id: bigOrderId,
+              message: successMessage,
+              created_time: new Date(),
+              read_time: null
+            }
+          })
+        )
+      );
+    } catch (notifErr) {
+      console.warn('notifications insert warning:', notifErr.message);
+    }
+
     return res.json({
       message: successMessage,
+      code: 'MSG21',
       order: serializePrisma(updatedOrder)
     });
   } catch (error) {

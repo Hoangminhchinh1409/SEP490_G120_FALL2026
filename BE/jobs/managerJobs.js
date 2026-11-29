@@ -1,26 +1,25 @@
 const fleetService = require("../services/fleetService");
 const claimService = require("../services/claimService");
+const cloudinaryService = require("../services/cloudinaryService");
 const prisma = require('../config/prisma');
 const queueAdapter = require('./queueAdapter');
+const { computeContinuousDrivingA7, computeTripDistancesA8 } = require('../utils/drivingMetricsHelper');
 
-/**
- * Background Jobs Phân hệ Quản lý (Manager Background Jobs)
- * Tích hợp Distributed Queue Adapter & PostgreSQL Advisory Lock (Improvement 3):
- * - Đảm bảo tải cho hàng nghìn xe truyền vị trí GPS không làm nghẽn Event Loop.
- * - Tránh race-condition khi chạy nhiều instance backend bằng pg_try_advisory_lock.
- * - JOB-01: File Retention - Bảo lưu chứng từ, dữ liệu GPS của các đơn/chuyến có khiếu nại chưa ĐÓNG (BF-04 Keep Trip Data).
- * - JOB-02: GPS & Shift Overtime Check - Cảnh báo 4h lái liên tục và cảnh báo hết ca khi chuyến chưa hoàn tất.
- * - JOB-03: Order Flagger - Tự động gắn cờ các đơn Draft quá hạn và đơn Confirmed chưa gán chuyến quá hạn.
- * - JOB-06: Auto-lock Expired Trucks - Tự động khóa xe hết hạn đăng kiểm sang Inactive.
- * - JOB-07: Auto-assign Shifts & Reminders - Tự động nhắc và xếp ca tài xế hàng tuần.
- * - JOB-08: Auto-close Paid Claims - Tự động đóng hồ sơ bồi thường sau 7 ngày không có phản hồi từ khách hàng (BF-04).
- */
+const extractCloudinaryPublicId = (fileUrl) => {
+  if (!fileUrl || typeof fileUrl !== 'string') return null;
+  const idx = fileUrl.indexOf('/upload/');
+  if (idx === -1) return null;
+  let after = fileUrl.slice(idx + 8);
+  after = after.replace(/^v\d+\//, '');
+  const dotIdx = after.lastIndexOf('.');
+  return dotIdx > 0 ? after.slice(0, dotIdx) : after;
+};
 
-// Định nghĩa mã khóa Advisory Lock cho từng Job
 const LOCK_KEYS = {
   JOB_01: 1001,
   JOB_02: 1002,
   JOB_03: 1003,
+  JOB_04: 1004,
   JOB_06: 1006,
   JOB_07: 1007,
   JOB_08: 1008
@@ -199,97 +198,141 @@ const runJob06_AutoLockExpiredTrucks = async () => {
   }
 };
 
-// JOB-03: Tự động gắn cờ đơn chờ quá lâu
+// JOB-03: Tự động gắn cờ đơn chờ quá lâu (BR-09), chứng từ quá hạn (MSG32) & dừng điểm >60p (MSG68)
 const runJob03_FlagOverdueOrders = async () => {
   try {
     const now = new Date();
+    const [limitMinutes, waitingHoursThreshold, docDeadlineHours] = await Promise.all([
+      readNumericSetting('waiting_too_long_minutes', 60),
+      readNumericSetting('waiting_too_long_hours', 4),
+      readNumericSetting('document_deadline_hours', 24)
+    ]);
 
-    // 1. Đọc giới hạn thời gian từ system_settings (mặc định 60 phút theo cấu hình)
-    let limitMinutes = 60;
-    try {
-      const setting = await prisma.system_settings.findUnique({
-        where: { key: 'waiting_too_long_minutes' },
-        select: { value: true }
-      });
-
-      if (setting && setting.value) {
-        limitMinutes = Number(setting.value);
-      }
-    } catch (sErr) {
-      // Fallback mặc định 60 phút
-    }
-
-    // 2. Tìm các đơn ở trạng thái chờ và kiểm tra thời gian (chỉ áp dụng với Draft và Confirmed theo SRS 11.3)
     const orders = await prisma.orders.findMany({
-      where: { status: { in: ['DRAFT', 'CONFIRMED'] } },
+      where: {
+        status: { in: ['DRAFT', 'CONFIRMED', 'READY_FOR_PLANNING'] },
+        is_closed: false
+      },
       select: {
         id: true,
         order_code: true,
         status: true,
         document_status: true,
+        responsible_dispatcher_id: true,
         created_at: true,
+        updated_at: true,
         ready_for_planning_at: true,
-        waiting_too_long: true
+        waiting_too_long: true,
+        trip_stops: { select: { id: true } }
       }
     });
 
     for (const o of orders || []) {
       const startTime = new Date(o.created_at);
-      const ageMinutes = (now - startTime) / (1000 * 60);
-      const ageHours = ageMinutes / 60;
+      const ageHours = (now - startTime) / (1000 * 60 * 60);
+      const hasTrip = Array.isArray(o.trip_stops) && o.trip_stops.length > 0;
 
       let shouldFlag = false;
-      // - Đơn DRAFT quá 4 giờ (240 phút) chưa gửi duyệt
-      // - Đơn CONFIRMED chờ gán chuyến quá giới hạn cấu hình
-      if (o.status === 'DRAFT' && ageHours > 4) {
+      if (o.status === 'DRAFT' && ageHours > waitingHoursThreshold) {
         shouldFlag = true;
-      } else if (o.status === 'CONFIRMED' && ageMinutes > limitMinutes) {
+      } else if (o.status === 'CONFIRMED' && ageHours > waitingHoursThreshold) {
         shouldFlag = true;
+      } else if (o.status === 'READY_FOR_PLANNING' && !hasTrip) {
+        const readyBase = o.ready_for_planning_at || o.updated_at || o.created_at;
+        const readyAgeHours = (now - new Date(readyBase)) / (1000 * 60 * 60);
+        if (readyAgeHours > waitingHoursThreshold) {
+          shouldFlag = true;
+        }
+      }
+
+      if (o.status === 'CONFIRMED' && ageHours > docDeadlineHours && String(o.document_status || '').toUpperCase() !== 'APPROVED') {
+        shouldFlag = true;
+        if (o.responsible_dispatcher_id && prisma.notifications?.findFirst) {
+          const msgTag = `[MSG32][ORDER:${o.id}]`;
+          const already = await prisma.notifications.findFirst({
+            where: {
+              user_account_id: o.responsible_dispatcher_id,
+              message: { contains: msgTag }
+            },
+            select: { id: true }
+          }).catch(() => null);
+          if (!already) {
+            await prisma.notifications.create({
+              data: {
+                user_account_id: o.responsible_dispatcher_id,
+                target_type: 'ORDER',
+                target_id: o.id,
+                message: `${msgTag} Đơn ${o.order_code} đã quá ${docDeadlineHours}h chưa hoàn tất chứng từ.`
+              }
+            }).catch(() => {});
+          }
+        }
       }
 
       if (shouldFlag && !o.waiting_too_long) {
         await prisma.orders.update({
           where: { id: o.id },
-          data: {
-            waiting_too_long: true,
-            updated_at: new Date()
-          }
+          data: { waiting_too_long: true, updated_at: now }
         });
-
-        console.log(`[JOB-03] Đã gắn cờ đơn ách tắc ${o.order_code || o.id} (chờ ${Math.round(ageMinutes)} phút > giới hạn ${limitMinutes}p -).`);
       } else if (!shouldFlag && o.waiting_too_long) {
         await prisma.orders.update({
           where: { id: o.id },
-          data: {
-            waiting_too_long: false,
-            updated_at: new Date()
-          }
+          data: { waiting_too_long: false, updated_at: now }
         });
-
-        console.log(`[JOB-03] Đã gỡ cờ đơn ${o.order_code || o.id} do đã được xử lý / chưa quá hạn.`);
       }
     }
 
-    // 3. Gỡ cờ đối với các đơn đã rời khỏi nhóm trạng thái chờ (SRS 11.3 Step 3: đã sẵn sàng xếp xe hoặc đã gán chuyến)
+    // Gỡ cờ đối với đơn đã rời nhóm trạng thái chờ hoặc READY_FOR_PLANNING đã gán chuyến
     const ordersToUnflag = await prisma.orders.findMany({
       where: {
         waiting_too_long: true,
-        status: { notIn: ['DRAFT', 'CONFIRMED'] }
+        status: { notIn: ['DRAFT', 'CONFIRMED', 'READY_FOR_PLANNING'] }
       },
-      select: { id: true, order_code: true }
+      select: { id: true }
     });
 
     if (ordersToUnflag && ordersToUnflag.length > 0) {
       await prisma.orders.updateMany({
         where: { id: { in: ordersToUnflag.map((lo) => lo.id) } },
-        data: {
-          waiting_too_long: false,
-          updated_at: new Date()
-        }
+        data: { waiting_too_long: false, updated_at: now }
       });
+    }
 
-      for (const lo of ordersToUnflag) {
-        console.log(`[JOB-03] Đã gỡ cờ đơn ách tắc ${lo.order_code || lo.id} do đã chuyển trạng thái.`);
+    // MSG68: Cảnh báo Điều phối viên nếu điểm dừng ở trạng thái Arrived quá ngưỡng (60p) chưa Left
+    if (prisma.trip_stops?.findMany && prisma.users?.findMany) {
+      const waitCutoff = new Date(now.getTime() - limitMinutes * 60000);
+      const stalledStops = await prisma.trip_stops.findMany({
+        where: {
+          status: 'Arrived',
+          actual_arrival: { lt: waitCutoff }
+        },
+        select: { id: true, trip_id: true, sequence: true, order_id: true }
+      }).catch(() => []);
+
+      if (stalledStops.length > 0) {
+        const dispatchers = await prisma.users.findMany({
+          where: { role_id: 3n, status: { in: ['ACTIVE', 'Active'] }, deleted_at: null },
+          select: { id: true }
+        }).catch(() => []);
+        for (const st of stalledStops) {
+          const msgTag = `[MSG68][STOP:${st.id}]`;
+          for (const disp of dispatchers || []) {
+            const exists = await prisma.notifications.findFirst({
+              where: { user_account_id: disp.id, message: { contains: msgTag } },
+              select: { id: true }
+            }).catch(() => null);
+            if (!exists) {
+              await prisma.notifications.create({
+                data: {
+                  user_account_id: disp.id,
+                  target_type: 'TRIP',
+                  target_id: st.trip_id,
+                  message: `${msgTag} Xe đã dừng tại điểm #${st.sequence} quá ${limitMinutes} phút chưa rời đi.`
+                }
+              }).catch(() => {});
+            }
+          }
+        }
       }
     }
   } catch (err) {
@@ -297,28 +340,131 @@ const runJob03_FlagOverdueOrders = async () => {
   }
 };
 
-// JOB-02: Kiểm tra hết ca của tài xế khi chuyến chưa xong & Lái 4h liên tục
+// JOB-02: Kiểm tra A7 4h lái liên tục (MSG44), sắp hết ca (MSG53) & tính A8 actual_distance trên chuyến Completed
 const runJob02_CheckDriverShiftOvertime = async () => {
   try {
-    const todayDate = new Date(`${new Date().toISOString().split('T')[0]}T00:00:00.000Z`);
+    const todayDate = new Date(`${getTodayGMT7Str()}T00:00:00.000Z`);
     const nowTime = new Date();
+    const soonThreshold = new Date(nowTime.getTime() + 30 * 60000);
 
-    // Lấy các chuyến đang chạy (IN_PROGRESS hoặc IN_TRANSIT)
+    // 1. Kiểm tra lái liên tục A7 (MSG44) trên các chuyến đang chạy
     const activeTrips = await prisma.trips.findMany({
-      where: { status: { in: ['IN_PROGRESS', 'IN_TRANSIT'] } },
-      select: { id: true, trip_code: true, status: true }
+      where: { status: { in: ['IN_PROGRESS', 'In Progress', 'IN_TRANSIT', 'In Transit'] } },
+      select: { id: true, trip_code: true, status: true, created_by: true }
     });
 
     if (activeTrips && activeTrips.length > 0) {
-      // Lấy các ca làm việc hôm nay đã kết thúc
-      await prisma.driver_shifts.findMany({
+      for (const trip of activeTrips) {
+        const [events, drivers] = await Promise.all([
+          prisma.trip_events?.findMany
+            ? prisma.trip_events.findMany({
+                where: { trip_id: trip.id },
+                select: { event_type: true, trip_stop_id: true, phone_time: true, created_at: true },
+                orderBy: { phone_time: 'asc' }
+              }).catch(() => [])
+            : Promise.resolve([]),
+          prisma.trip_drivers?.findMany
+            ? prisma.trip_drivers.findMany({
+                where: { trip_id: trip.id, released_time: null },
+                include: { driver_profiles: { select: { user_account_id: true } } }
+              }).catch(() => [])
+            : Promise.resolve([])
+        ]);
+
+        const a7 = computeContinuousDrivingA7(events, nowTime);
+        if (a7.exceededLimit) {
+          const msgTag = `[MSG44][TRIP:${trip.id}]`;
+          const recipientIds = [
+            trip.created_by,
+            ...(drivers || []).map((d) => d.driver_profiles?.user_account_id)
+          ].filter(Boolean);
+          for (const uid of recipientIds) {
+            const exists = prisma.notifications?.findFirst
+              ? await prisma.notifications.findFirst({
+                  where: { user_account_id: BigInt(uid), message: { contains: msgTag } },
+                  select: { id: true }
+                }).catch(() => null)
+              : null;
+            if (!exists && prisma.notifications?.create) {
+              await prisma.notifications.create({
+                data: {
+                  user_account_id: BigInt(uid),
+                  target_type: 'TRIP',
+                  target_id: trip.id,
+                  message: `${msgTag} Cảnh báo tài xế đã lái liên tục ${a7.continuousMinutes} phút (>= 4 giờ) trên chuyến ${trip.trip_code || trip.id}, cần nghỉ tối thiểu 15 phút.`
+                }
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+
+      // 2. Cảnh báo hết ca / sắp hết ca <= 30p (MSG53)
+      const shiftsNearOrOver = await prisma.driver_shifts.findMany({
         where: {
           date: todayDate,
           status: 'Approved',
-          end_time: { lt: nowTime }
+          end_time: { lte: soonThreshold }
         },
-        select: { id: true, driver_id: true, end_time: true, status: true }
-      });
+        include: { driver_profiles: { select: { user_account_id: true } } }
+      }).catch(() => []);
+
+      for (const sh of shiftsNearOrOver || []) {
+        const uid = sh.driver_profiles?.user_account_id;
+        if (!uid) continue;
+        const msgTag = `[MSG53][SHIFT:${sh.id}]`;
+        const exists = prisma.notifications?.findFirst
+          ? await prisma.notifications.findFirst({
+              where: { user_account_id: uid, message: { contains: msgTag } },
+              select: { id: true }
+            }).catch(() => null)
+          : null;
+        if (!exists && prisma.notifications?.create) {
+          await prisma.notifications.create({
+            data: {
+              user_account_id: uid,
+              target_type: 'SHIFT',
+              target_id: sh.id,
+              message: `${msgTag} Ca làm việc sắp kết thúc hoặc đã quá giờ quy định trong khi có chuyến đang chạy.`
+            }
+          }).catch(() => {});
+        }
+      }
+    }
+
+    // 3. Công thức A8: Tính actual_distance từ GPS track points cho các chuyến Completed chưa có quãng đường
+    const completedMissingDist = await prisma.trips.findMany({
+      where: {
+        status: { in: ['Completed', 'COMPLETED'] },
+        OR: [{ actual_distance: null }, { actual_distance: 0 }]
+      },
+      select: { id: true },
+      take: 25
+    }).catch(() => []);
+
+    for (const ct of completedMissingDist || []) {
+      const [points, stops] = await Promise.all([
+        prisma.trip_track_points?.findMany
+          ? prisma.trip_track_points.findMany({
+              where: { trip_id: ct.id },
+              select: { latitude: true, longitude: true, recorded_time: true },
+              orderBy: { recorded_time: 'asc' }
+            }).catch(() => [])
+          : Promise.resolve([]),
+        prisma.trip_stops?.findMany
+          ? prisma.trip_stops.findMany({
+              where: { trip_id: ct.id },
+              select: { sequence: true, stop_type: true, actual_arrival: true }
+            }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+      const a8 = computeTripDistancesA8(points, stops);
+      if (a8.actualDistanceKm > 0) {
+        await prisma.trips.update({
+          where: { id: ct.id },
+          data: { actual_distance: a8.actualDistanceKm, updated_at: nowTime }
+        }).catch(() => {});
+      }
     }
   } catch (err) {
     console.warn('[JOB-02] Lỗi kiểm tra ca lái:', err.message);
@@ -360,18 +506,20 @@ const runJob08_AutoClosePaidClaims = async (options = {}) => {
   }
 };
 
-// JOB-01: Dọn dẹp chứng từ & GPS quá hạn, luôn bảo lưu (Keep Trip Data) các đơn/chuyến có Claim chưa ĐÓNG (BF-04)
+// JOB-01: Dọn dẹp chứng từ, bằng chứng (>2 năm) & GPS quá hạn kèm Cloudinary, bảo lưu khiếu nại mở (BF-04)
 const runJob01_RetentionWithClaimHold = async ({ dryRun = false } = {}) => {
   try {
-    const [docRetentionDays, gpsRetentionDays, protectedRefs] = await Promise.all([
+    const [docRetentionDays, gpsRetentionDays, evidenceRetentionDays, protectedRefs] = await Promise.all([
       readNumericSetting('document_retention_days', 60),
       readNumericSetting('gps_track_retention_days', 90),
+      readNumericSetting('evidence_retention_days', 730),
       claimService.getProtectedClaimOrderAndTripIds()
     ]);
 
     const nowMs = Date.now();
     const docCutoff = new Date(nowMs - docRetentionDays * 86400000);
     const gpsCutoff = new Date(nowMs - gpsRetentionDays * 86400000);
+    const evidenceCutoff = new Date(nowMs - evidenceRetentionDays * 86400000);
 
     const protectedOrderIds = protectedRefs?.protectedOrderIds || [];
     const protectedTripIds = protectedRefs?.protectedTripIds || [];
@@ -387,32 +535,58 @@ const runJob01_RetentionWithClaimHold = async ({ dryRun = false } = {}) => {
       ...(protectedOrderIds.length > 0 ? { order_id: { notIn: protectedOrderIds.map((id) => BigInt(id)) } } : {})
     };
 
+    const evidenceWhere = {
+      captured_time: { lt: evidenceCutoff },
+      ...(protectedOrderIds.length > 0 ? { order_id: { notIn: protectedOrderIds.map((id) => BigInt(id)) } } : {})
+    };
+
     let cleanedGpsPoints = 0;
     let cleanedDocuments = 0;
+    let cleanedEvidences = 0;
 
     if (dryRun) {
-      const [gpsCount, docCount] = await Promise.all([
+      const [gpsCount, docCount, evCount] = await Promise.all([
         prisma.trip_track_points.count({ where: gpsWhere }),
-        prisma.customer_documents.count({ where: docWhere })
+        prisma.customer_documents.count({ where: docWhere }),
+        prisma.delivery_evidences?.count ? prisma.delivery_evidences.count({ where: evidenceWhere }) : Promise.resolve(0)
       ]);
       cleanedGpsPoints = gpsCount;
       cleanedDocuments = docCount;
+      cleanedEvidences = evCount;
     } else {
-      const [gpsDel, docUpd] = await Promise.all([
+      const [expiredDocs, expiredEvidences] = await Promise.all([
+        prisma.customer_documents.findMany({ where: docWhere, select: { file_link: true } }).catch(() => []),
+        prisma.delivery_evidences?.findMany
+          ? prisma.delivery_evidences.findMany({ where: evidenceWhere, select: { file_link: true } }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+
+      if (cloudinaryService.isConfigured()) {
+        const urls = [
+          ...(expiredDocs || []).map((d) => d.file_link),
+          ...(expiredEvidences || []).map((e) => e.file_link)
+        ];
+        for (const url of urls) {
+          const publicId = extractCloudinaryPublicId(url);
+          if (publicId) {
+            await cloudinaryService.deleteFile(publicId).catch(() => {});
+          }
+        }
+      }
+
+      const [gpsDel, docUpd, evDel] = await Promise.all([
         prisma.trip_track_points.deleteMany({ where: gpsWhere }),
         prisma.customer_documents.updateMany({
           where: docWhere,
           data: { file_link: null }
-        })
+        }),
+        prisma.delivery_evidences?.deleteMany
+          ? prisma.delivery_evidences.deleteMany({ where: evidenceWhere })
+          : Promise.resolve({ count: 0 })
       ]);
       cleanedGpsPoints = gpsDel?.count || 0;
       cleanedDocuments = docUpd?.count || 0;
-    }
-
-    if (cleanedGpsPoints > 0 || cleanedDocuments > 0) {
-      console.log(
-        `[JOB-01] Retention (${dryRun ? 'dry-run' : 'live'}): dọn ${cleanedDocuments} chứng từ (> ${docRetentionDays} ngày) & ${cleanedGpsPoints} điểm GPS (> ${gpsRetentionDays} ngày); bảo lưu ${protectedOrderIds.length} đơn & ${protectedTripIds.length} chuyến đang có Claim mở.`
-      );
+      cleanedEvidences = evDel?.count || 0;
     }
 
     return {
@@ -420,8 +594,10 @@ const runJob01_RetentionWithClaimHold = async ({ dryRun = false } = {}) => {
       protectedTripCount: protectedTripIds.length,
       cleanedGpsPoints,
       cleanedDocuments,
+      cleanedEvidences,
       docRetentionDays,
       gpsRetentionDays,
+      evidenceRetentionDays,
       dryRun
     };
   } catch (err) {
@@ -431,10 +607,37 @@ const runJob01_RetentionWithClaimHold = async ({ dryRun = false } = {}) => {
       protectedTripCount: 0,
       cleanedGpsPoints: 0,
       cleanedDocuments: 0,
+      cleanedEvidences: 0,
       error: true
     };
   }
 };
+
+// JOB-04: Dọn dẹp định kỳ hằng ngày (token khôi phục mật khẩu hết hạn & thông báo cũ > 90 ngày)
+const runJob04_SystemHousekeeping = async () => {
+  try {
+    const now = new Date();
+    const notifCutoff = new Date(now.getTime() - 90 * 86400000);
+    const [delTokens, delNotifications] = await Promise.all([
+      prisma.password_reset_tokens?.deleteMany
+        ? prisma.password_reset_tokens.deleteMany({ where: { expires_at: { lt: now } } })
+        : Promise.resolve({ count: 0 }),
+      prisma.notifications?.deleteMany
+        ? prisma.notifications.deleteMany({ where: { created_time: { lt: notifCutoff } } })
+        : Promise.resolve({ count: 0 })
+    ]);
+    return {
+      cleanedResetTokens: delTokens?.count || 0,
+      cleanedNotifications: delNotifications?.count || 0
+    };
+  } catch (err) {
+    console.warn('[JOB-04] Lỗi dọn dẹp hệ thống:', err.message);
+    return { cleanedResetTokens: 0, cleanedNotifications: 0, error: true };
+  }
+};
+
+const runJob05_DocumentOverdueCheck = runJob03_FlagOverdueOrders;
+const runJob06_GpsBufferFlush = () => queueAdapter.flushGpsBuffer();
 
 const initManagerJobs = () => {
   console.log('Khởi tạo Background Jobs Phân hệ Quản lý (JOB-01, JOB-02, JOB-03, JOB-06, JOB-07, JOB-08) qua Distributed Queue Adapter...');
@@ -456,18 +659,26 @@ const initManagerJobs = () => {
     await queueAdapter.runWithAdvisoryLock(LOCK_KEYS.JOB_02, 'JOB-02', runJob02_CheckDriverShiftOvertime);
   });
 
-  queueAdapter.process('job:auto-assign-shifts', async () => {
-    await queueAdapter.runWithAdvisoryLock(LOCK_KEYS.JOB_07, 'JOB-07', runJob07_AutoAssignNextWeekShifts);
+  queueAdapter.process('job:system-housekeeping', async () => {
+    await queueAdapter.runWithAdvisoryLock(LOCK_KEYS.JOB_04, 'JOB-04', runJob04_SystemHousekeeping);
   });
+
+  if (process.env.ENABLE_LEGACY_JOB07 === 'true') {
+    queueAdapter.process('job:auto-assign-shifts', async () => {
+      await queueAdapter.runWithAdvisoryLock(LOCK_KEYS.JOB_07, 'JOB-07', runJob07_AutoAssignNextWeekShifts);
+    });
+  }
 
   queueAdapter.process('job:auto-close-paid-claims', async () => {
     await queueAdapter.runWithAdvisoryLock(LOCK_KEYS.JOB_08, 'JOB-08', () => runJob08_AutoClosePaidClaims());
   });
 
-  // Chạy JOB-03, JOB-02, JOB-07, JOB-08 khi khởi động; riêng JOB-06 chạy đúng lịch 06:00 sáng GMT+7 hằng ngày
+  // Chạy JOB-03, JOB-02, JOB-08 khi khởi động; riêng JOB-04 (03:00) & JOB-06 (06:00) chạy theo lịch GMT+7
   queueAdapter.enqueue('job:flag-overdue-orders');
   queueAdapter.enqueue('job:check-driver-shift');
-  queueAdapter.enqueue('job:auto-assign-shifts');
+  if (process.env.ENABLE_LEGACY_JOB07 === 'true') {
+    queueAdapter.enqueue('job:auto-assign-shifts');
+  }
   queueAdapter.enqueue('job:auto-close-paid-claims');
 
   // Định kỳ (đọc chu kỳ từ system_settings, fallback về giá trị mặc định):
@@ -499,39 +710,36 @@ const initManagerJobs = () => {
       queueAdapter.enqueue('job:check-driver-shift');
     }, driverCheckMs);
 
-    // JOB-07: Quét reminder và phân ca
-    setInterval(() => {
-      queueAdapter.enqueue('job:auto-assign-shifts');
-    }, driverCheckMs);
+    // JOB-07 (Legacy): Chỉ chạy khi ENABLE_LEGACY_JOB07 === 'true'
+    if (process.env.ENABLE_LEGACY_JOB07 === 'true') {
+      setInterval(() => {
+        queueAdapter.enqueue('job:auto-assign-shifts');
+      }, driverCheckMs);
+    }
   };
   scheduleConfigurableIntervals().catch((err) => {
     console.warn('[ManagerJobs] scheduleConfigurableIntervals warning:', err.message);
   });
 
-  // JOB-06: Hằng ngày lúc 06:00 GMT+7 (có Advisory Lock)
-  const scheduleDaily0600Job06 = () => {
+  const scheduleDailyGmt7Job = (hour, minute, jobName) => {
     const nowGmt7 = new Date(Date.now() + 7 * 3600 * 1000);
-    const next0600Gmt7 = new Date(Date.UTC(
+    const nextRun = new Date(Date.UTC(
       nowGmt7.getUTCFullYear(),
       nowGmt7.getUTCMonth(),
       nowGmt7.getUTCDate(),
-      6, 0, 0, 0
+      hour, minute, 0, 0
     ));
-    if (next0600Gmt7 <= nowGmt7) {
-      next0600Gmt7.setUTCDate(next0600Gmt7.getUTCDate() + 1);
+    if (nextRun <= nowGmt7) {
+      nextRun.setUTCDate(nextRun.getUTCDate() + 1);
     }
-    const delayMs = Math.max(1000, next0600Gmt7.getTime() - nowGmt7.getTime());
+    const delayMs = Math.max(1000, nextRun.getTime() - nowGmt7.getTime());
     setTimeout(() => {
-      queueAdapter.enqueue('job:lock-expired-trucks');
-      scheduleDaily0600Job06();
+      queueAdapter.enqueue(jobName);
+      scheduleDailyGmt7Job(hour, minute, jobName);
     }, delayMs);
   };
-  scheduleDaily0600Job06();
-
-  // JOB-07: Mỗi 30 giây quét reminder và phân ca
-  setInterval(() => {
-    queueAdapter.enqueue('job:auto-assign-shifts');
-  }, 30 * 1000);
+  scheduleDailyGmt7Job(3, 0, 'job:system-housekeeping');
+  scheduleDailyGmt7Job(6, 0, 'job:lock-expired-trucks');
 };
 
 module.exports = {
@@ -540,6 +748,9 @@ module.exports = {
   runJob06_AutoLockExpiredTrucks,
   runJob03_FlagOverdueOrders,
   runJob02_CheckDriverShiftOvertime,
+  runJob04_SystemHousekeeping,
+  runJob05_DocumentOverdueCheck,
+  runJob06_GpsBufferFlush,
   runJob07_AutoAssignNextWeekShifts,
   runJob08_AutoClosePaidClaims,
 };

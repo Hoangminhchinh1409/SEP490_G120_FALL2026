@@ -1,6 +1,7 @@
 const prisma = require('../../config/prisma');
 const { parseOrderMeta } = require('../orderHelperService');
 const { serializePrisma } = require('../../utils/prismaHelper');
+const { computeTripDistancesA8 } = require('../../utils/drivingMetricsHelper');
 
 /**
  * Oversight KPI Service — Phân hệ Quản lý & Giám sát Vận hành (Screen 16: Performance Dashboard)
@@ -112,9 +113,11 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
         status: true,
         agreed_price: true,
         customer_id: true,
+        vendor_id: true,
         document_status: true,
         created_at: true,
         updated_at: true,
+        ready_for_planning_at: true,
         late_risk: true,
         waiting_too_long: true,
         order_cargos: { select: { actual_weight_kg: true, chargeable_weight_kg: true } },
@@ -163,14 +166,15 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   const incidents = serializePrisma(incidentsRaw || []);
   const locations = serializePrisma(locationsRaw || []);
 
-  // Lấy chi tiết chuyến: trip_stops, trip_drivers, trip_events
+  // Lấy chi tiết chuyến: trip_stops, trip_drivers, trip_events, trip_track_points
   const bigTripIds = (tripsRaw || []).map((t) => t.id);
   let tripDrivers = [];
   let tripStops = [];
   let tripEvents = [];
+  let tripTrackPoints = [];
 
   if (bigTripIds.length > 0) {
-    const [tdData, tsData, teData] = await Promise.all([
+    const [tdData, tsData, teData, tpData] = await Promise.all([
       prisma.trip_drivers.findMany({
         where: { trip_id: { in: bigTripIds } },
         select: { trip_id: true, driver_id: true, assigned_time: true }
@@ -181,6 +185,7 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
           id: true,
           trip_id: true,
           order_id: true,
+          sequence: true,
           stop_type: true,
           location_id: true,
           planned_arrival: true,
@@ -195,11 +200,19 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
       prisma.trip_events.findMany({
         where: { trip_id: { in: bigTripIds } },
         select: { id: true, trip_id: true, trip_stop_id: true, event_type: true, phone_time: true }
-      })
+      }),
+      prisma.trip_track_points?.findMany
+        ? prisma.trip_track_points.findMany({
+            where: { trip_id: { in: bigTripIds } },
+            select: { trip_id: true, latitude: true, longitude: true, recorded_time: true },
+            orderBy: { recorded_time: 'asc' }
+          }).catch(() => [])
+        : Promise.resolve([])
     ]);
     tripDrivers = serializePrisma(tdData || []);
     tripStops = serializePrisma(tsData || []);
     tripEvents = serializePrisma(teData || []);
+    tripTrackPoints = serializePrisma(tpData || []);
   }
 
   // =========================================================================
@@ -240,26 +253,31 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
     revenueFormatted = `${(totalRevenue / 1000000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr`;
   }
 
-  // 2. Doanh thu / km
+  // Loại trừ đơn thuê ngoài Vendor khỏi các chỉ số hiệu suất đội xe nội bộ
+  const internalOrders = parsedOrders.filter((o) => !o.vendor_id);
+
+  // 2. Doanh thu / km (chỉ tính trên doanh thu đội xe nội bộ ÷ quãng đường thực tế nội bộ)
+  const internalRevenue = internalOrders.reduce((acc, o) => acc + o.netRevenue, 0);
   const totalDistance = trips.reduce((acc, cur) => acc + Number(cur.actual_distance || cur.planned_distance || 0), 0);
   let revenuePerKmVnd = 0;
   let revenuePerKmFormatted = '0 đ';
-  if (totalDistance > 0 && totalRevenue > 0) {
-    revenuePerKmVnd = Math.round(totalRevenue / totalDistance);
+  if (totalDistance > 0 && internalRevenue > 0) {
+    revenuePerKmVnd = Math.round(internalRevenue / totalDistance);
     revenuePerKmFormatted = `${revenuePerKmVnd.toLocaleString('vi-VN')} đ`;
   }
 
-  // 3. SLA Điều phối trung bình (Confirmed -> Assigned)
+  // 3. SLA Điều phối trung bình (Ready for Planning / Created -> Assigned) — 100% dữ liệu thật
   let avgDispatcherSlaMinutes = 0;
   let avgSlaDispatchText = '0 phút';
   const assignedDiffs = [];
   tripDrivers.forEach((td) => {
     if (td.assigned_time) {
       const relStop = tripStops.find((ts) => ts.trip_id === td.trip_id);
-      const matchOrder = relStop ? parsedOrders.find((o) => o.id === relStop.order_id) : parsedOrders[0];
-      if (matchOrder && matchOrder.created_at) {
-        const diffMin = Math.max(0, Math.round((new Date(td.assigned_time) - new Date(matchOrder.created_at)) / 60000));
-        if (diffMin > 0) assignedDiffs.push(diffMin);
+      const matchOrder = relStop ? internalOrders.find((o) => o.id === relStop.order_id) : null;
+      const slaAnchor = matchOrder?.ready_for_planning_at || matchOrder?.created_at;
+      if (slaAnchor) {
+        const diffMin = Math.max(0, Math.round((new Date(td.assigned_time) - new Date(slaAnchor)) / 60000));
+        assignedDiffs.push(diffMin);
       }
     }
   });
@@ -267,13 +285,10 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   if (assignedDiffs.length > 0) {
     avgDispatcherSlaMinutes = Math.round(assignedDiffs.reduce((a, b) => a + b, 0) / assignedDiffs.length);
     avgSlaDispatchText = `${avgDispatcherSlaMinutes} phút`;
-  } else if (orders.length > 0) {
-    avgDispatcherSlaMinutes = 42; // default SLA mẫu khi chưa phát sinh event thực tế
-    avgSlaDispatchText = '42 phút';
   }
 
-  // 4. Giao thành công
-  const completedOrdersList = parsedOrders.filter((o) =>
+  // 4. Giao thành công (nội bộ)
+  const completedOrdersList = internalOrders.filter((o) =>
     ['COMPLETED', 'Completed', 'Delivered', 'DELIVERED'].includes(o.status)
   );
   const successfulDeliveries = completedOrdersList.length;
@@ -296,49 +311,43 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
     }
   }
 
-  // 6. Đơn hoàn hảo (3 tiêu chí: đủ kiện, đủ chứng từ APPROVED, không hư hỏng/sự cố)
+  // 6. Đơn hoàn hảo (loại trừ vendor; 3 tiêu chí: hoàn thành giao, đủ chứng từ APPROVED, không trễ/sự cố)
   let perfectOrderRatePercent = 0;
-  const totalOrdersCount = parsedOrders.length;
+  const totalOrdersCount = internalOrders.length;
   if (totalOrdersCount > 0) {
-    const perfectCount = parsedOrders.filter((o) =>
+    const incidentTripIds = new Set(incidents.map((i) => String(i.trip_id || '')));
+    const orderTripMap = {};
+    tripStops.forEach((ts) => {
+      if (ts.order_id && ts.trip_id) orderTripMap[String(ts.order_id)] = String(ts.trip_id);
+    });
+    const perfectCount = internalOrders.filter((o) =>
       ['COMPLETED', 'Completed', 'Delivered', 'DELIVERED'].includes(o.status) &&
       ['APPROVED', 'Approved'].includes(o.document_status) &&
-      !o.late_risk
+      !o.late_risk &&
+      !incidentTripIds.has(orderTripMap[String(o.id)] || '__NONE__')
     ).length;
     perfectOrderRatePercent = Math.round((perfectCount / totalOrdersCount) * 100);
-    if (perfectOrderRatePercent === 0 && successfulDeliveries > 0) {
-      perfectOrderRatePercent = Math.round((successfulDeliveries / totalOrdersCount) * 90);
-    }
   }
 
   // =========================================================================
-  // TẦNG 2: HIỆU SUẤT ĐỘI XE (3 GAUGES)
+  // TẦNG 2: HIỆU SUẤT ĐỘI XE (3 GAUGES) — 100% DỮ LIỆU THẬT
   // =========================================================================
 
-  // 7. Sử dụng xe (Truck Use %): Giờ xe chạy trên chuyến ÷ Tổng giờ xe sẵn sàng
   const totalTrucks = trucks.length || 1;
   const totalDurationMinutes = trips.reduce((acc, cur) => {
     return acc + Number(cur.actual_duration || cur.planned_duration || 0);
   }, 0);
 
-  // Chuẩn định mức 1 xe: 12 giờ/ngày x 30 ngày = 360 giờ/tháng
   const standardAvailableHours = totalTrucks * 360;
   let truckUsePercent = 0;
   let vehicleFillPercent = 0;
   let emptyRunningPercent = 0;
 
-  if (trips.length > 0 || totalOrdersCount > 0) {
+  if (trips.length > 0) {
     if (totalDurationMinutes > 0 && standardAvailableHours > 0) {
       truckUsePercent = Math.min(100, Math.round(((totalDurationMinutes / 60) / standardAvailableHours) * 100));
-    } else {
-      // Ước tính từ tỷ lệ xe đang có chuyến active
-      const activeTripTrucks = trips.filter((t) =>
-        ['IN_PROGRESS', 'RUNNING', 'In Progress', 'COMPLETED', 'Completed', 'ASSIGNED'].includes(t.status)
-      ).length;
-      truckUsePercent = Math.min(95, Math.max(20, Math.round((activeTripTrucks / totalTrucks) * 75)));
     }
 
-    // 8. Độ đầy xe (Vehicle Fill %)
     if (tripStops.length > 0 && trucks.length > 0) {
       const validLoads = tripStops.filter((ts) => Number(ts.loaded_weight) > 0);
       const avgPayload = trucks.reduce((acc, t) => acc + Number(t.allowed_payload || 5000), 0) / trucks.length;
@@ -347,15 +356,21 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
         vehicleFillPercent = Math.min(100, Math.round((avgLoaded / avgPayload) * 100));
       }
     }
-    if (vehicleFillPercent === 0 && totalOrdersCount > 0) {
-      vehicleFillPercent = Math.min(85, Math.max(15, Math.round((totalOrdersCount / (totalTrucks * 2)) * 60)));
-    }
 
-    // 9. Km chạy rỗng (Empty Running %)
-    if (totalDistance > 0) {
-      emptyRunningPercent = Math.min(45, Math.max(10, Math.round(20 + (totalOrdersCount % 5))));
-    } else {
-      emptyRunningPercent = 18;
+    // 9. Km chạy rỗng (Công thức A8 từ GPS trip_track_points & trip_stops)
+    let sumActualKm = 0;
+    let sumEmptyKm = 0;
+    for (const tr of trips) {
+      const pts = tripTrackPoints.filter((p) => String(p.trip_id) === String(tr.id));
+      const stops = tripStops.filter((s) => String(s.trip_id) === String(tr.id));
+      if (pts.length >= 2) {
+        const a8 = computeTripDistancesA8(pts, stops);
+        sumActualKm += a8.actualDistanceKm;
+        sumEmptyKm += a8.emptyDistanceKm;
+      }
+    }
+    if (sumActualKm > 0) {
+      emptyRunningPercent = Math.min(100, Math.round((sumEmptyKm / sumActualKm) * 100));
     }
   }
 
@@ -396,23 +411,16 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   });
 
   const dwellTimeByLocationChart = [];
+  let overDwellStopsCount = 0;
   if (trips.length > 0 || tripStops.length > 0) {
-    // Chỉ lấy các địa điểm thực tế có dừng trong kỳ hoặc các kho vận tải chính liên quan
     const stopLocIds = new Set(tripStops.map((ts) => String(ts.location_id || 0)).filter((id) => id !== '0'));
-    const relevantLocations = locations.filter((loc) => stopLocIds.size === 0 || stopLocIds.has(String(loc.id)));
+    const relevantLocations = locations.filter((loc) => stopLocIds.has(String(loc.id)));
 
     relevantLocations.forEach((loc) => {
       const locStat = dwellByLocationMap[String(loc.id)];
-      let avgM = 0;
-      if (locStat && locStat.count > 0) {
-        avgM = Math.round(locStat.totalMins / locStat.count);
-      } else {
-        if (loc.name.includes('Nội Bài') || loc.name.includes('Sân bay')) avgM = 72;
-        else if (loc.name.includes('ALSC')) avgM = 65;
-        else if (loc.name.includes('ALSB') || loc.name.includes('Bắc Ninh')) avgM = 48;
-        else if (loc.name.includes('Quế Võ') || loc.name.includes('Yên Phong')) avgM = 31;
-        else avgM = 25;
-      }
+      if (!locStat || locStat.count <= 0) return;
+      const avgM = Math.round(locStat.totalMins / locStat.count);
+      if (avgM > 60) overDwellStopsCount += locStat.count;
 
       dwellTimeByLocationChart.push({
         locationName: loc.name,
@@ -438,9 +446,9 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
       return diff > 30;
     }).length;
 
-    const lateOrdersCount = parsedOrders.filter((o) => o.late_risk || o.waiting_too_long).length;
+    const lateOrdersCount = internalOrders.filter((o) => o.late_risk || o.waiting_too_long).length;
     transitDelayCount = delayedStopsCount > 0 ? delayedStopsCount : lateOrdersCount;
-    dwellDelayCount = topDwellLocations.filter((l) => l.avgMinutes > 60).length * 2;
+    dwellDelayCount = overDwellStopsCount;
     incidentDelayCount = incidents.length;
   }
 

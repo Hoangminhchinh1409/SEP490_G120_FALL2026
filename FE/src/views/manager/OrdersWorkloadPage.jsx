@@ -29,31 +29,17 @@ export default function OrdersWorkloadPage() {
 
   const processWorkloadPayload = (data) => {
     const rawOrders = data.orders || [];
-    // Đơn READY_FOR_PLANNING là đơn đã được tiếp nhận, hoàn tất kiểm tra chứng từ, sẵn sàng xếp xe nên không bị gắn cờ
-    const cleanedOrders = rawOrders.map(o => {
-      const isReady = (o.status || '').toUpperCase() === 'READY_FOR_PLANNING';
-      if (isReady) {
-        return {
-          ...o,
-          waiting_too_long: false,
-          is_flagged: false,
-          flag_reason: 'Sẵn sàng xếp xe'
-        };
-      }
-      return o;
-    });
+    const flagged = data.flagged_orders || rawOrders.filter((o) => o.is_flagged);
 
-    const flagged = (data.flagged_orders || []).filter(o => {
-      return (o.status || '').toUpperCase() !== 'READY_FOR_PLANNING';
-    });
-
-    const cleanDispatchers = (data.dispatchers || []).map(d => {
-      const dFlagged = flagged.filter(f => f.dispatcher_id === d.id || f.responsible_dispatcher_id === d.id).length;
+    const cleanDispatchers = (data.dispatchers || []).map((d) => {
+      const dFlagged = flagged.filter(
+        (f) => f.dispatcher_id === d.id || f.responsible_dispatcher_id === d.id
+      ).length;
       return { ...d, flagged_orders: dFlagged };
     });
 
     return {
-      orders: cleanedOrders,
+      orders: rawOrders,
       flaggedOrders: flagged,
       dispatchers: cleanDispatchers
     };
@@ -61,7 +47,11 @@ export default function OrdersWorkloadPage() {
 
   const pickSuggestedDispatcherId = (dispList, currentDispatcherId = null) => {
     if (!Array.isArray(dispList) || dispList.length === 0) return null;
-    const candidates = dispList.filter(d => Number(d.id) !== Number(currentDispatcherId));
+    const candidates = dispList.filter(
+      (d) =>
+        Number(d.id) !== Number(currentDispatcherId) &&
+        String(d.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+    );
     const pool = candidates.length > 0 ? candidates : dispList;
     const leastLoaded = [...pool].sort((a, b) => (a.active_orders || 0) - (b.active_orders || 0))[0];
     return leastLoaded?.id ?? dispList[0].id;
@@ -244,8 +234,11 @@ export default function OrdersWorkloadPage() {
               </thead>
               <tbody className="divide-y divide-surface-container text-xs">
                 {dispatchers.map((d) => {
-                  const isOverloaded = d.active_orders >= 5 || d.flagged_orders >= 2;
-                  const isLeastLoaded = d.active_orders <= 1 && d.flagged_orders === 0;
+                  const isOverloaded =
+                    d.badge_color === 'danger' ||
+                    (d.active_orders || 0) >= 6 ||
+                    (d.load_percent || 0) >= 80;
+                  const isLeastLoaded = (d.active_orders || 0) <= 1 && (d.flagged_orders || 0) === 0;
 
                   return (
                     <tr key={d.id} className="hover:bg-surface-container-low/50 transition-colors">
@@ -371,10 +364,22 @@ export default function OrdersWorkloadPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container text-xs">
-                {displayedOrders.map((o) => (
+                {displayedOrders.map((o) => {
+                  const canReassign = !o.is_closed && Boolean(o.is_active ?? true);
+                  return (
                   <tr
                     key={o.id}
-                    className={`transition-colors ${
+                    onClick={() => {
+                      if (canReassign) {
+                        setSelectedOrderForReassign(o);
+                        const currentDispId = o.dispatcher_id || o.responsible_dispatcher_id;
+                        const suggestedId = pickSuggestedDispatcherId(dispatchers, currentDispId);
+                        if (suggestedId && (!quickTargetDispatcherId || Number(quickTargetDispatcherId) === Number(currentDispId))) {
+                          setQuickTargetDispatcherId(suggestedId);
+                        }
+                      }
+                    }}
+                    className={`transition-colors ${canReassign ? 'cursor-pointer' : ''} ${
                       selectedOrderForReassign?.id === o.id
                         ? 'bg-primary/5 font-semibold'
                         : 'hover:bg-surface-container-low/60'
@@ -409,16 +414,20 @@ export default function OrdersWorkloadPage() {
                     </td>
 
                     {/* Cột 5: Thao tác */}
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectOrderToReassign(o)}
-                          className="text-secondary font-bold hover:underline cursor-pointer"
-                        >
-                          Chuyển
-                        </button>
-                        <span className="text-outline">·</span>
+                        {canReassign && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectOrderToReassign(o)}
+                              className="text-secondary font-bold hover:underline cursor-pointer"
+                            >
+                              Chuyển
+                            </button>
+                            <span className="text-outline">·</span>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenDetailModal(o.id)}
@@ -429,7 +438,8 @@ export default function OrdersWorkloadPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -446,7 +456,9 @@ export default function OrdersWorkloadPage() {
               onChange={(e) => setQuickTargetDispatcherId(e.target.value ? Number(e.target.value) : null)}
               className="h-9 px-3 bg-surface-container-low border border-surface-container rounded-xl text-xs font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer min-w-[200px]"
             >
-              {dispatchers.map((d) => (
+              {dispatchers
+                .filter((d) => String(d.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+                .map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.full_name || d.username} ({d.active_orders} đơn)
                 </option>
