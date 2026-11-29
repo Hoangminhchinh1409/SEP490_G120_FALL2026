@@ -266,19 +266,28 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
     revenuePerKmFormatted = `${revenuePerKmVnd.toLocaleString('vi-VN')} đ`;
   }
 
-  // 3. SLA Điều phối trung bình (Ready for Planning / Created -> Assigned) — 100% dữ liệu thật
+  // 3. SLA Điều phối trung bình = gán xe − Ready for Planning (SRS: Dispatcher SLA; SDS Table 11).
+  //    Không lấy created_at làm mốc thay thế (sẽ cộng cả thời gian báo giá / chờ chứng từ);
+  //    đơn thiếu ready_for_planning_at bị loại khỏi trung bình. Mỗi chuyến chỉ tính 1 lần.
   let avgDispatcherSlaMinutes = 0;
   let avgSlaDispatchText = '0 phút';
   const assignedDiffs = [];
+  const firstAssignedByTrip = new Map();
   tripDrivers.forEach((td) => {
-    if (td.assigned_time) {
-      const relStop = tripStops.find((ts) => ts.trip_id === td.trip_id);
-      const matchOrder = relStop ? internalOrders.find((o) => o.id === relStop.order_id) : null;
-      const slaAnchor = matchOrder?.ready_for_planning_at || matchOrder?.created_at;
-      if (slaAnchor) {
-        const diffMin = Math.max(0, Math.round((new Date(td.assigned_time) - new Date(slaAnchor)) / 60000));
-        assignedDiffs.push(diffMin);
-      }
+    if (!td.assigned_time) return;
+    const key = String(td.trip_id);
+    const prev = firstAssignedByTrip.get(key);
+    if (!prev || new Date(td.assigned_time) < new Date(prev)) {
+      firstAssignedByTrip.set(key, td.assigned_time);
+    }
+  });
+  firstAssignedByTrip.forEach((assignedTime, tripKey) => {
+    const relStop = tripStops.find((ts) => String(ts.trip_id) === tripKey);
+    const matchOrder = relStop ? internalOrders.find((o) => o.id === relStop.order_id) : null;
+    const slaAnchor = matchOrder?.ready_for_planning_at;
+    if (slaAnchor) {
+      const diffMin = Math.max(0, Math.round((new Date(assignedTime) - new Date(slaAnchor)) / 60000));
+      assignedDiffs.push(diffMin);
     }
   });
 

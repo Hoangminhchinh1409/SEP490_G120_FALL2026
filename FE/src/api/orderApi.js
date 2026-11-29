@@ -1,5 +1,4 @@
 import { fetchWithAuth, fetchWithoutAuth } from './apiClient';
-import { API_URL } from './apiConfig';
 
 const ORDERS_CACHE_TTL_MS = 15000;
 const ordersCache = new Map();
@@ -197,14 +196,14 @@ export const orderApi = {
   },
 
   // 9b. Khách hàng: Tra cứu đơn hàng 2FA + Captcha tại Trang chủ (Mã đơn + SĐT/Email - BR-24)
-  // Trả về { order, invoice } — invoice = null nếu đơn chưa phát hành hóa đơn
+  // Trả về { order } — chỉ trạng thái và mốc hành trình (BR-24)
   publicQuickLookupOrder: async ({ order_code, contact, captcha_code, captcha_token }) => {
     try {
       const data = await fetchWithoutAuth('/orders/public-quick-lookup', {
         method: 'POST',
         body: JSON.stringify({ order_code, contact, captcha_code, captcha_token })
       });
-      return { order: data.order, invoice: data.invoice || null };
+      return { order: data.order };
     } catch (error) {
       console.error('orderApi.publicQuickLookupOrder Error:', error);
       throw error;
@@ -391,23 +390,9 @@ export const orderApi = {
     }
   },
 
-  // 18. Khách hàng: Lấy mã Captcha tra cứu hóa đơn (Public)
-  getPublicInvoiceCaptcha: async () => {
-    return fetchWithoutAuth('/orders/public-invoice-captcha');
-  },
-
-  // 19. Khách hàng: Tra cứu hóa đơn điện tử công khai (Public)
-  lookupPublicInvoice: async (payload) => {
-    return fetchWithoutAuth('/orders/public-invoice-lookup', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-  },
-
-  // 20. Khách hàng: Tạo URL tải / xem file PDF hoặc XML hóa đơn (Public)
-  getPublicInvoiceFileUrl: (downloadToken, format = 'pdf') => {
-    const safeFormat = format === 'xml' ? 'xml' : 'pdf';
-    return `${API_URL}/orders/public-invoice-file/${encodeURIComponent(downloadToken)}?format=${safeFormat}`;
+  // 18. Khách hàng: Lấy mã Captcha cho tra cứu nhanh đơn hàng trên Trang chủ (Public)
+  getPublicCaptcha: async () => {
+    return fetchWithoutAuth('/orders/public-captcha');
   },
 
   // 21. Điều phối viên: Cập nhật trạng thái đơn hàng đã giao Vendor thủ công (BF-02/BF-03)

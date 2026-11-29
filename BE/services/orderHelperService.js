@@ -588,7 +588,20 @@ const ensureNexOrderCode = (code) => {
   return normalized.slice(0, 20);
 };
 
+// Ghi 1 dòng lịch sử trạng thái đơn (SDS: mọi lần đổi trạng thái đơn đều ghi order_status_history).
+// changedBy = null cho thao tác của khách (Guest). Truyền `db` = tx để ghi trong cùng transaction.
+const recordOrderStatusHistory = async (orderId, status, changedBy = null, db = prisma) => {
+  return db.order_status_history.create({
+    data: {
+      order_id: BigInt(orderId),
+      status: String(status).toUpperCase(),
+      changed_by: changedBy ? BigInt(changedBy) : null,
+    },
+  });
+};
+
 module.exports = {
+  recordOrderStatusHistory,
   ORDER_CODE_PREFIX,
   generateNexOrderCode,
   ensureNexOrderCode,

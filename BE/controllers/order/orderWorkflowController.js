@@ -2,7 +2,7 @@ const adminModel = require("../../models/adminModel");
 const { getClientIp } = require("../../utils/ipHelper");
 const prisma = require("../../config/prisma");
 const { serializePrisma, formatDateOnly } = require("../../utils/prismaHelper");
-const { parseOrderMeta, saveOrderMeta } = require("../../services/orderHelperService");
+const { parseOrderMeta, saveOrderMeta, recordOrderStatusHistory } = require("../../services/orderHelperService");
 const { sendOrderCancellationEmail } = require("../../services/emailService");
 
 const buildOrderWhere = (idParam) => {
@@ -121,6 +121,7 @@ const confirmOrder = async (req, res) => {
         message: "Không thể xác nhận đơn hàng đã bị hủy hoặc đã đóng",
       });
     }
+    await recordOrderStatusHistory(currentOrder.id, "READY_FOR_PLANNING", req.user?.id || null);
 
     const updatedRow = await prisma.orders.findUnique({
       where: { id: currentOrder.id },
@@ -305,6 +306,10 @@ const cancelOrder = async (req, res) => {
         updRes.count > 0
           ? await tx.orders.findUnique({ where: { id: currentOrder.id } })
           : currentOrder;
+      if (updRes.count > 0) {
+        // Ghi lịch sử trạng thái CANCELLED trong cùng transaction (SDS Table 13)
+        await recordOrderStatusHistory(currentOrder.id, "CANCELLED", actorId, tx);
+      }
 
       // Ghi order_notes
       await tx.order_notes.create({

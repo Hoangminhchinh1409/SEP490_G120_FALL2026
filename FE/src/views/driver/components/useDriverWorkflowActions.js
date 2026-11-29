@@ -409,7 +409,8 @@ export function useDriverWorkflowActions({
     if (!activeStopTarget || !targetTrip?.id) return;
     const isReturnToAls = isReturnWarehouseStop(activeStopTarget);
     const isExport =
-      !isReturnToAls && activeStopTarget.order?.order_type === "Export";
+      !isReturnToAls &&
+      String(activeStopTarget.order?.order_type || "").toUpperCase() === "EXPORT";
 
     if (isReturnToAls) {
       if (!unloadedCargoPhotoUrl?.trim() && !podPhotoUrl?.trim()) {
@@ -419,9 +420,10 @@ export function useDriverWorkflowActions({
         return;
       }
     } else if (isExport) {
-      if (!unloadedCargoPhotoUrl?.trim() || !podPhotoUrl?.trim()) {
+      // BR-21: Export cần ảnh chì tại điểm giao + ảnh hàng đã dỡ; POD không bắt buộc
+      if (!cutSealPhotoUrl?.trim() || !unloadedCargoPhotoUrl?.trim()) {
         message.error(
-          "Hàng Xuất khẩu bắt buộc chụp ảnh dỡ hàng vào kho và biên bản bàn giao (POD)",
+          "Hãy chụp đủ ảnh giao hàng theo quy định. Hàng Xuất khẩu cần ảnh niêm chì tại điểm giao và ảnh hàng đã dỡ.",
         );
         return;
       }
@@ -432,7 +434,7 @@ export function useDriverWorkflowActions({
         !podPhotoUrl?.trim()
       ) {
         message.error(
-          "Hàng Nhập khẩu bắt buộc chụp đủ 3 ảnh: cắt chì, hàng đã dỡ và biên bản POD có chữ ký",
+          "Hãy chụp đủ ảnh giao hàng theo quy định. Hàng Nhập khẩu cần ảnh niêm chì tại điểm giao, ảnh hàng đã dỡ và POD có chữ ký.",
         );
         return;
       }

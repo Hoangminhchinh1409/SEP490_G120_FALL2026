@@ -12,11 +12,7 @@ const {
 } = require("./orderQueryFormatter");
 const claimService = require("../../services/claimService");
 const { getOrderByToken, publicQuickLookupOrder } = require("./orderCustomerViewController");
-const {
-  getPublicInvoiceCaptcha,
-  lookupPublicInvoice,
-  downloadPublicInvoiceFile,
-} = require("./orderPublicInvoiceController");
+const { getPublicCaptcha } = require("./orderPublicCaptchaController");
 
 // 1. LẤY TOÀN BỘ DANH SÁCH ĐƠN HÀNG
 const getAllOrders = async (req, res) => {
@@ -678,7 +674,5 @@ module.exports = {
   publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
-  getPublicInvoiceCaptcha,
-  lookupPublicInvoice,
-  downloadPublicInvoiceFile,
+  getPublicCaptcha,
 };

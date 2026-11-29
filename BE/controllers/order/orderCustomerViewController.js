@@ -2,10 +2,7 @@ const prisma = require("../../config/prisma");
 const { serializePrisma } = require("../../utils/prismaHelper");
 const { parseOrderMeta } = require("../../services/orderHelperService");
 const claimService = require("../../services/claimService");
-const {
-  verifyPublicCaptcha,
-  buildPublicInvoiceSummary,
-} = require("./orderPublicInvoiceController");
+const { verifyPublicCaptcha } = require("./orderPublicCaptchaController");
 const {
   orderRelationInclude,
   mapOrderWithRelations,
@@ -324,7 +321,7 @@ const getOrderByToken = async (req, res) => {
 
     const order = mapOrderWithRelations(rawOrder);
     const extraMeta = parseOrderMeta(order);
-    const [{ incident, eta }, claimTracking] = await Promise.all([
+    const [{ incident }, claimTracking] = await Promise.all([
       resolveOrderIncidentAndEvidences(order, extraMeta),
       claimService.getOrderClaimsForTracking(order),
     ]);
@@ -454,8 +451,7 @@ const getOrderByToken = async (req, res) => {
       user_note: extraMeta.user_note || null,
       vendor_name: order.vendor?.company_name || null,
       vendor_tracking: order.vendor_tracking_code || null,
-      vendor_pod_file: order.vendor_pod_file || null,
-      vendor_refusal_file: order.vendor_refusal_file || null,
+      // Không trả file POD / biên bản từ chối của vendor ra trang công khai (BR-24, SRS 5.1 (6): "No photos")
       contract_uploaded: !!(
         extraMeta.contract_uploaded ||
         extraMeta.contract_file ||
@@ -466,7 +462,7 @@ const getOrderByToken = async (req, res) => {
         extraMeta.contract_uploaded_at ||
         extraMeta.web_workflow?.signed_contract?.signed_at ||
         null,
-      eta,
+      // Không trả ETA cho trang công khai (Report 1 FE-14; SRS 5.1 không có trường ETA)
       incident,
       claims: claimTracking.claims,
       can_submit_claim: claimTracking.can_submit_claim,
@@ -488,6 +484,14 @@ const getOrderByToken = async (req, res) => {
       publicOrderPayload.contract_hardcopy_received_at = extraMeta.contract_hardcopy_received_at || null;
       publicOrderPayload.contract_sent_email_at = extraMeta.contract_sent_email_at || null;
       publicOrderPayload.parent_order_code = extraMeta.parent_order_code || null;
+    } else {
+      // Trang tracking công khai: không lộ giá và không có ảnh (BR-24; SRS 5.1, IV.2.5)
+      if (publicOrderPayload.web_workflow && typeof publicOrderPayload.web_workflow === "object") {
+        const { agreed_price: _price, adjustment_reason: _reason, ...safeWorkflow } =
+          publicOrderPayload.web_workflow;
+        publicOrderPayload.web_workflow = safeWorkflow;
+      }
+      publicOrderPayload.refusal_photo = null;
     }
 
     return res.json({ order: publicOrderPayload });
@@ -501,6 +505,27 @@ const getOrderByToken = async (req, res) => {
  * 4.2. TRA CỨU NHANH ĐƠN HÀNG TẠI TRANG CHỦ VỚI XÁC THỰC 2 YẾU TỐ (Mã đơn + SĐT/Email - UC-01, BR-24)
  * Chỉ trả trạng thái hiện tại và mốc vận chuyển, tuyệt đối không trả giá cước, MST, ảnh seal/POD.
  */
+// Mốc công khai theo SRS 5.1 (2): Đã nhận đơn, Đã gán xe, Đã lấy hàng, Đã giao / Không nhận được
+const PUBLIC_MILESTONE_LABELS = {
+  DRAFT: "Đã nhận đơn",
+  CONFIRMED: "Đã nhận đơn",
+  READY_FOR_PLANNING: "Đã nhận đơn",
+  ASSIGNED: "Đã gán xe",
+  ACCEPTED: "Đã gán xe",
+  HANDED_OVER_VENDOR: "Đã gán xe",
+  PICKED_UP: "Đã lấy hàng",
+  IN_TRANSIT: "Đã lấy hàng",
+  DELIVERED: "Đã giao hàng",
+  DELIVERED_EXCEPTION: "Không nhận được",
+  CANCELLED: "Đã hủy",
+};
+
+const PUBLIC_STATUS_LABELS = {
+  ...PUBLIC_MILESTONE_LABELS,
+  HANDED_OVER_VENDOR: "Đã giao nhà xe đối tác",
+  IN_TRANSIT: "Đang vận chuyển",
+};
+
 const publicQuickLookupOrder = async (req, res) => {
   try {
     const rawCode = String(req.body?.order_code || "").trim().toUpperCase();
@@ -530,20 +555,11 @@ const publicQuickLookupOrder = async (req, res) => {
         order_type: true,
         is_closed: true,
         receiver_phone: true,
-        agreed_price: true,
         updated_at: true,
         created_at: true,
         vendor_id: true,
         vendor_tracking_code: true,
-        customers: {
-          select: {
-            phone: true,
-            email: true,
-            company_name: true,
-            tax_code: true,
-            registered_address: true,
-          },
-        },
+        customers: { select: { phone: true, email: true } },
         vendors: { select: { company_name: true } },
         order_status_history: {
           orderBy: { changed_at: "asc" },
@@ -591,19 +607,21 @@ const publicQuickLookupOrder = async (req, res) => {
       });
     }
 
-    const customerPhone = String(rawOrder.customers?.phone || "").replace(/[^0-9]/g, "");
-    const isCustomerContact =
-      emailMatched || (phoneMatched && customerPhone && customerPhone === contactDigits);
-
-    const milestones = (rawOrder.order_status_history || []).map((h) => ({
-      status: h.status,
-      time: h.changed_at,
-    }));
+    // Chỉ trả mốc hành trình dạng chữ thường dùng (BR-24, SRS IV.2.1), gộp các trạng thái cùng mốc
+    const milestones = [];
+    for (const h of rawOrder.order_status_history || []) {
+      const label = PUBLIC_MILESTONE_LABELS[String(h.status || "").toUpperCase()];
+      if (!label || milestones.some((m) => m.label === label)) continue;
+      milestones.push({ label, time: h.changed_at });
+    }
 
     return res.json({
       order: {
         order_code: rawOrder.order_code,
         status: rawOrder.status,
+        status_label:
+          PUBLIC_STATUS_LABELS[String(rawOrder.status || "").toUpperCase()] ||
+          "Đang xử lý",
         order_type: rawOrder.order_type || "Import",
         is_closed: Boolean(rawOrder.is_closed),
         is_vendor: Boolean(rawOrder.vendor_id),
@@ -612,10 +630,6 @@ const publicQuickLookupOrder = async (req, res) => {
         milestones,
         updated_at: rawOrder.updated_at || rawOrder.created_at,
       },
-      // Hóa đơn (giá cước, MST) chỉ trả cho khách đặt hàng, không trả khi khớp SĐT người nhận
-      invoice: isCustomerContact
-        ? buildPublicInvoiceSummary(rawOrder, meta, rawOrder.customers)
-        : null,
     });
   } catch (err) {
     console.error("publicQuickLookupOrder Error:", err);

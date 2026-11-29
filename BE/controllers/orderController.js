@@ -20,9 +20,7 @@ const {
   publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
-  getPublicInvoiceCaptcha,
-  lookupPublicInvoice,
-  downloadPublicInvoiceFile
+  getPublicCaptcha
 } = require('./order/orderQueryController');
 
 const {
@@ -67,9 +65,7 @@ module.exports = {
   publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
-  getPublicInvoiceCaptcha,
-  lookupPublicInvoice,
-  downloadPublicInvoiceFile,
+  getPublicCaptcha,
 
   // Creation
   createConsultationOrder,

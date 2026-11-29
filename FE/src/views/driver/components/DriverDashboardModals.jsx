@@ -356,10 +356,10 @@ export default function DriverDashboardModals({
                     />
                   </div>
                 </div>
-              ) : activeStopTarget?.order?.order_type === 'Export' ? (
+              ) : String(activeStopTarget?.order?.order_type || '').toUpperCase() === 'EXPORT' ? (
                 <div className="space-y-2">
                   <p className="text-blue-400 font-bold mb-1">
-                    Đơn hàng Xuất Khẩu: Chụp ảnh dỡ hàng vào Kho ALS &amp; biên bản POD
+                    Đơn hàng Xuất Khẩu: Chụp ảnh niêm chì tại điểm giao &amp; ảnh dỡ hàng (BR-21)
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -386,22 +386,22 @@ export default function DriverDashboardModals({
                     </div>
                     <div>
                       <label className="font-bold text-slate-200 block mb-1">
-                        Ảnh biên bản POD (*)
+                        Ảnh niêm chì tại điểm giao (*)
                       </label>
                       <Upload
                         {...buildPhotoUploadProps({
-                          value: podPhotoUrl,
-                          setter: setPodPhotoUrl,
+                          value: cutSealPhotoUrl,
+                          setter: setCutSealPhotoUrl,
                           folder: 'nexlog/driver/delivery',
-                          name: 'pod.jpg',
+                          name: 'seal.jpg',
                           uid: '-2',
                           messageApi: message
                         })}
                       >
-                        {!podPhotoUrl && (
+                        {!cutSealPhotoUrl && (
                           <div className="flex flex-col items-center text-slate-400">
                             <Camera size={16} />
-                            <span className="text-[10px]">Chụp POD</span>
+                            <span className="text-[10px]">Niêm chì</span>
                           </div>
                         )}
                       </Upload>

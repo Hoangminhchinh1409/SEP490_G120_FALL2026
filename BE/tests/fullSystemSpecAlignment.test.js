@@ -7,7 +7,7 @@ const orderCreationHelper = require('../controllers/order/orderCreationHelper');
 const orderHelperService = require('../services/orderHelperService');
 const emailService = require('../services/emailService');
 const orderCustomerViewController = require('../controllers/order/orderCustomerViewController');
-const orderPublicInvoiceController = require('../controllers/order/orderPublicInvoiceController');
+const orderPublicCaptchaController = require('../controllers/order/orderPublicCaptchaController');
 const orderWorkflowController = require('../controllers/order/orderWorkflowController');
 const orderDocumentController = require('../controllers/order/orderDocumentController');
 const driverTripExecutionService = require('../services/driver/driverTripExecutionService');
@@ -133,7 +133,7 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     }));
 
     const captchaRes = makeRes();
-    await orderPublicInvoiceController.getPublicInvoiceCaptcha({}, captchaRes);
+    await orderPublicCaptchaController.getPublicCaptcha({}, captchaRes);
     const captcha = {
       captcha_code: captchaRes.body.captcha_code,
       captcha_token: captchaRes.body.captcha_token,
@@ -160,7 +160,12 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     );
     assert.equal(goodRes.statusCode, 200);
     assert.equal(goodRes.body.order.order_code, 'NEX-9999');
-    assert.equal(goodRes.body.invoice, null);
+    // BR-24: tra cứu nhanh chỉ trả trạng thái + mốc hành trình dạng chữ, không có hoá đơn / giá / MST
+    assert.equal(goodRes.body.invoice, undefined);
+    assert.equal(goodRes.body.order.agreed_price, undefined);
+    assert.equal(goodRes.body.order.tax_code, undefined);
+    assert.equal(goodRes.body.order.status_label, 'Đang vận chuyển');
+    assert.deepEqual(goodRes.body.order.milestones.map((m) => m.label), ['Đã lấy hàng']);
   });
 
   it('Wave 1: BR-05 blocks overwriting APPROVED document and returns MSG60 on reject', async () => {
@@ -309,6 +314,24 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
       order: { order_type: 'Import', order_code: 'NEX-IMP-1', status: 'IN_TRANSIT', responsible_dispatcher_id: 3 }
     }));
 
+    await assert.rejects(
+      () => driverTripExecutionService.recordDelivery(7, 10, 2, {
+        pod_photo_url: 'https://cdn/pod.jpg',
+        unloaded_cargo_photo_url: 'https://cdn/unloaded.jpg',
+        cut_seal_photo_url: ''
+      }),
+      (err) => err.statusCode === 400 && err.code === 'MSG15'
+    );
+
+    // BR-21: Export cần ảnh chì tại điểm giao + ảnh hàng đã dỡ (POD không thay được ảnh chì)
+    stubProp(driverModel, 'getTripStopById', async () => ({
+      id: 2,
+      sequence: 2,
+      stop_type: 'Drop-off',
+      status: 'Loading Done',
+      order_id: 50,
+      order: { order_type: 'Export', order_code: 'NEX-EXP-1', status: 'IN_TRANSIT', responsible_dispatcher_id: 3 }
+    }));
     await assert.rejects(
       () => driverTripExecutionService.recordDelivery(7, 10, 2, {
         pod_photo_url: 'https://cdn/pod.jpg',

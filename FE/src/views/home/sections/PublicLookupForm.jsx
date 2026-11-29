@@ -1,13 +1,9 @@
 "use client";
 import React, { useCallback, useEffect, useState } from "react";
 import { orderApi } from "@/src/api/orderApi";
-import { formatInvoiceDateTime } from "./homePageData";
 
-const formatVnd = (value) =>
-  `${Math.round(Number(value) || 0).toLocaleString("vi-VN")} VNĐ`;
-
-// Form tra cứu công khai duy nhất trên Trang chủ:
-// Mã đơn + SĐT/Email (2FA, BR-24) + Captcha → trạng thái, hành trình và hóa đơn điện tử (nếu đã phát hành).
+// Tra cứu nhanh trên Trang chủ: Mã đơn + SĐT/Email (2FA, BR-24) + Captcha.
+// Chỉ hiện trạng thái hiện tại và các mốc hành trình — không giá, MST, địa chỉ, chứng từ (SRS IV.2.3).
 export default function PublicLookupForm() {
   const [orderCode, setOrderCode] = useState("");
   const [contact, setContact] = useState("");
@@ -22,7 +18,7 @@ export default function PublicLookupForm() {
   const loadCaptcha = useCallback(async () => {
     setCaptchaLoading(true);
     try {
-      const data = await orderApi.getPublicInvoiceCaptcha();
+      const data = await orderApi.getPublicCaptcha();
       setCaptchaCode(data?.captcha_code || "");
       setCaptchaToken(data?.captcha_token || "");
     } catch {
@@ -36,7 +32,7 @@ export default function PublicLookupForm() {
   useEffect(() => {
     let mounted = true;
     orderApi
-      .getPublicInvoiceCaptcha()
+      .getPublicCaptcha()
       .then((data) => {
         if (!mounted) return;
         setCaptchaCode(data?.captcha_code || "");
@@ -85,7 +81,6 @@ export default function PublicLookupForm() {
   };
 
   const order = result?.order;
-  const invoice = result?.invoice;
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-space-md">
@@ -96,17 +91,14 @@ export default function PublicLookupForm() {
           </span>
           <div>
             <h2 className="font-headline-sm text-headline-sm text-primary font-bold">
-              Tra cứu đơn hàng &amp; hóa đơn
+              Tra cứu đơn hàng
             </h2>
             <p className="font-body-sm text-body-sm text-on-surface-variant">
-              Xác thực bằng Mã đơn hàng và SĐT hoặc Email khách hàng để xem
-              hành trình và tải hóa đơn điện tử (nếu có).
+              Nhập Mã đơn hàng và SĐT hoặc Email khách hàng để xem trạng
+              thái và các mốc hành trình.
             </p>
           </div>
         </div>
-        <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider hidden md:inline-block">
-          Thông tư 78 / NĐ-123
-        </span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-space-md">
@@ -213,7 +205,7 @@ export default function PublicLookupForm() {
               Đơn hàng: <strong className="font-mono">{order.order_code}</strong> ({order.order_type})
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
-              {order.status}
+              {order.status_label || order.status}
             </span>
           </div>
           {order.is_vendor && (
@@ -227,7 +219,7 @@ export default function PublicLookupForm() {
               <div className="font-bold text-[11px] uppercase text-emerald-800">Các mốc hành trình:</div>
               {order.milestones.map((m, idx) => (
                 <div key={idx} className="flex justify-between text-[11px]">
-                  <span className="font-semibold">{m.status}</span>
+                  <span className="font-semibold">{m.label}</span>
                   <span className="text-emerald-700">
                     {m.time ? new Date(m.time).toLocaleString("vi-VN") : ""}
                   </span>
@@ -235,80 +227,6 @@ export default function PublicLookupForm() {
               ))}
             </div>
           )}
-        </div>
-      )}
-
-      {order && !invoice && (
-        <p className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-space-xs">
-          <span className="material-symbols-outlined text-base">info</span>
-          Đơn hàng chưa có hóa đơn điện tử được phát hành.
-        </p>
-      )}
-
-      {invoice && (
-        <div className="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-space-sm border border-surface-container-high">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-xs pb-space-xs border-b border-surface-container">
-            <div className="flex items-center gap-space-xs flex-wrap">
-              <span className="material-symbols-outlined text-secondary">receipt</span>
-              <span className="font-headline-sm text-headline-sm text-primary font-bold">
-                Hóa đơn GTGT #{invoice.invoice_number}
-              </span>
-              <span className="px-2 py-0.5 rounded text-label-sm font-label-sm bg-surface-container-high text-secondary font-semibold flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-                {invoice.status_label || "Đã phát hành"}
-              </span>
-            </div>
-            {invoice.issued_at && (
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-data-mono">
-                Phát hành: {formatInvoiceDateTime(invoice.issued_at)}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-space-sm py-space-xs">
-            <div className="flex flex-col md:col-span-2">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">
-                Khách hàng / Doanh nghiệp (MST: {invoice.tax_code})
-              </span>
-              <span className="font-body-md text-body-md font-semibold text-on-surface line-clamp-1">
-                {invoice.customer_name}
-              </span>
-            </div>
-            <div className="flex flex-col md:text-right">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">
-                Tổng tiền thanh toán (VAT {invoice.vat_rate}%)
-              </span>
-              <span className="font-data-mono text-headline-sm font-bold text-on-tertiary-container">
-                {formatVnd(invoice.total_amount)}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-space-sm pt-space-xs border-t border-surface-container">
-            <span className="font-body-sm text-body-sm text-on-surface-variant">
-              Tiền hàng: <strong className="text-on-surface">{formatVnd(invoice.subtotal_amount)}</strong>
-              {" • "}Thuế GTGT: <strong className="text-on-surface">{formatVnd(invoice.vat_amount)}</strong>
-            </span>
-            <div className="flex flex-wrap items-center gap-space-sm">
-              <a
-                href={orderApi.getPublicInvoiceFileUrl(invoice.download_token, "pdf")}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-surface-container-lowest text-primary font-label-md text-label-md font-semibold shadow-sm hover:bg-secondary-fixed transition-colors"
-              >
-                <span className="material-symbols-outlined text-base">description</span>
-                <span>Xem hóa đơn (PDF)</span>
-              </a>
-              <a
-                href={orderApi.getPublicInvoiceFileUrl(invoice.download_token, "xml")}
-                download
-                className="inline-flex items-center gap-space-xs px-space-md py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold shadow-sm hover:bg-primary-container transition-colors"
-              >
-                <span className="material-symbols-outlined text-base">code</span>
-                <span>Tải XML</span>
-              </a>
-            </div>
-          </div>
         </div>
       )}
     </form>

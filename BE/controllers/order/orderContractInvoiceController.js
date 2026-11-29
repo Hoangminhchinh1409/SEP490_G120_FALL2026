@@ -1,6 +1,6 @@
 const prisma = require('../../config/prisma');
 const { sendContractToCustomerEmail } = require('../../services/emailService');
-const { parseOrderMeta, saveOrderMeta } = require('../../services/orderHelperService');
+const { parseOrderMeta, saveOrderMeta, recordOrderStatusHistory } = require('../../services/orderHelperService');
 const { generateContractPdfBuffer } = require('../../services/pdfService');
 const cloudinaryService = require('../../services/cloudinaryService');
 const {
@@ -106,6 +106,9 @@ const uploadContractFile = async (req, res) => {
     } catch (updateError) {
       console.error('uploadContractFile update error:', updateError);
       return res.status(500).json({ message: 'Lỗi khi cập nhật tệp hợp đồng vào CSDL', error: updateError.message });
+    }
+    if (shouldMoveToReady) {
+      await recordOrderStatusHistory(currentOrder.id, 'READY_FOR_PLANNING', req.user?.id || null);
     }
 
     return res.json({

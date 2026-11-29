@@ -5,6 +5,7 @@ const {
   ensureNexOrderCode,
   generateTrackingToken,
   saveOrderMeta,
+  recordOrderStatusHistory,
 } = require("../../services/orderHelperService");
 const {
   resolveAlsLocationIdIfValid,
@@ -241,6 +242,8 @@ const createConsultationOrder = async (req, res) => {
       for (const cargoRow of cargoRows) {
         await tx.order_cargos.create({ data: cargoRow });
       }
+      // (new) → DRAFT: ghi lịch sử trạng thái (SDS Table 13)
+      await recordOrderStatusHistory(orderRecord.id, "DRAFT", null, tx);
 
       // 3e. Ghi nhận dịch vụ hải quan vào extra_fees nếu khách hàng chọn (BUG-OF-07)
       if (isCustomsRequired) {
@@ -521,6 +524,8 @@ const createDirectOrder = async (req, res) => {
       for (const cRow of cargoRows) {
         await tx.order_cargos.create({ data: cRow });
       }
+      // (new) → trạng thái ban đầu của đơn Dispatcher tạo: ghi lịch sử (SDS Table 13)
+      await recordOrderStatusHistory(orderRecord.id, orderRecord.status || "CONFIRMED", req.user?.id || null, tx);
 
       // 4.4 Lưu phụ phí dịch vụ hải quan nếu được tick chọn (BUG-DO-06)
       if (

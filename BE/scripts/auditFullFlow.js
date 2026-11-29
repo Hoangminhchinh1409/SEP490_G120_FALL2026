@@ -115,71 +115,20 @@ async function main() {
     const rDrvAccessMgr = await req(baseUrl, '/manager/orders/workload', { token: driverToken });
     record(rDrvAccessMgr.status === 403, 'RBAC', 'Driver không được truy cập /api/manager/*', `status=${rDrvAccessMgr.status}`);
 
-    // 3. Public Invoice Lookup & Security Audit
-    const rCap = await req(baseUrl, '/orders/public-invoice-captcha');
+    // 3. Public Captcha & gỡ tra cứu hóa đơn điện tử (ngoài phạm vi, Report 1 LI-03)
+    const rCap = await req(baseUrl, '/orders/public-captcha');
     record(
-      rCap.status === 200 && Boolean(rCap.data?.captcha_code) && Boolean(rCap.data?.captcha_token),
-      'Public Invoice',
-      'GET /public-invoice-captcha cấp captcha hợp lệ',
+      rCap.status === 200 && !!rCap.data?.captcha_code && !!rCap.data?.captcha_token,
+      'Public Lookup',
+      'GET /orders/public-captcha cấp captcha hợp lệ',
       `status=${rCap.status}`
     );
 
-    const rInvOk = await req(baseUrl, '/orders/public-invoice-lookup', {
+    const rInvRemoved = await req(baseUrl, '/orders/public-invoice-lookup', {
       method: 'POST',
-      body: {
-        invoice_number: 'HD-2026-11001',
-        tax_code: '0101234567',
-        from_date: '2026-11-01',
-        to_date: '2026-11-10',
-        captcha_code: rCap.data.captcha_code,
-        captcha_token: rCap.data.captcha_token
-      }
+      body: { invoice_number: 'X', tax_code: '0100000000' }
     });
-    const invLeak = JSON.stringify(rInvOk.data || {}).includes('tracking_token');
-    record(
-      rInvOk.status === 200 && rInvOk.data?.invoice?.invoice_number === 'HD-2026-11001' && !invLeak,
-      'Public Invoice',
-      'Tra cứu HD-2026-11001 đúng MST & không lộ tracking_token',
-      `status=${rInvOk.status}, leak=${invLeak}`
-    );
-
-    if (rInvOk.data?.invoice?.download_token) {
-      const rPdf = await req(baseUrl, `/orders/public-invoice-file/${encodeURIComponent(rInvOk.data.invoice.download_token)}?format=pdf`);
-      const isPdf = Buffer.isBuffer(rPdf.data) && rPdf.data.slice(0, 5).toString() === '%PDF-';
-      record(rPdf.status === 200 && isPdf, 'Public Invoice', 'Xuất PDF hóa đơn hợp lệ', `status=${rPdf.status}, bytes=${rPdf.data?.length}`);
-
-      const rXml = await req(baseUrl, `/orders/public-invoice-file/${encodeURIComponent(rInvOk.data.invoice.download_token)}?format=xml`);
-      const isXml = Buffer.isBuffer(rXml.data) && rXml.data.toString('utf8').startsWith('<?xml');
-      record(rXml.status === 200 && isXml, 'Public Invoice', 'Xuất XML hóa đơn hợp lệ', `status=${rXml.status}`);
-    } else {
-      record(false, 'Public Invoice', 'Xuất PDF/XML hóa đơn', 'Không có download_token để kiểm tra');
-    }
-
-    const rCap2 = await req(baseUrl, '/orders/public-invoice-captcha');
-    const rInvWrongDate = await req(baseUrl, '/orders/public-invoice-lookup', {
-      method: 'POST',
-      body: {
-        invoice_number: 'HD-2026-11001',
-        tax_code: '0101234567',
-        from_date: '2026-11-20',
-        to_date: '2026-11-25',
-        captcha_code: rCap2.data.captcha_code,
-        captcha_token: rCap2.data.captcha_token
-      }
-    });
-    record(rInvWrongDate.status === 404, 'Public Invoice', 'Lọc ngoài khoảng ngày phát hành phải trả 404', `status=${rInvWrongDate.status}`);
-
-    const rCap3 = await req(baseUrl, '/orders/public-invoice-captcha');
-    const rInvWrongTax = await req(baseUrl, '/orders/public-invoice-lookup', {
-      method: 'POST',
-      body: {
-        invoice_number: 'HD-2026-11001',
-        tax_code: '0900111222',
-        captcha_code: rCap3.data.captcha_code,
-        captcha_token: rCap3.data.captcha_token
-      }
-    });
-    record(rInvWrongTax.status === 404, 'Public Invoice', 'Tra cứu chéo MST khách hàng khác phải trả 404', `status=${rInvWrongTax.status}`);
+    record(rInvRemoved.status === 404, 'Public Lookup', 'API tra cứu hóa đơn công khai đã gỡ (404)', `status=${rInvRemoved.status}`);
 
     // 4. Public Tracking Token & Trip Replay
     const liveOrder = allOrders.find((o) => o.order_code === 'NEX-110401');

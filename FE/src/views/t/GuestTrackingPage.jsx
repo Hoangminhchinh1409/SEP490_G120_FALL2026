@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useCallback } from 'react';
 import { Steps, Card, Upload, Button, Alert, Modal, Result, Spin, message, Tag, Input, InputNumber, Select, Image } from 'antd';
-import { Upload as LucideUpload, Phone, MessageCircle, Image as ImageIcon, Clock, ShieldCheck, Package, AlertTriangle, FileText, CheckCircle2 } from 'lucide-react';
+import { Upload as LucideUpload, Phone, MessageCircle, Image as ImageIcon, ShieldCheck, Package, AlertTriangle, FileText, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { fetchWithoutAuth } from '../../api/apiClient';
@@ -39,7 +39,6 @@ function mapApiOrderToViewModel(apiOrder) {
     warehouseName: apiOrder.warehouse_name || null,
     pickup: apiOrder.pickup_address || 'Đang cập nhật điểm lấy hàng',
     dropoff: apiOrder.delivery_address || 'Đang cập nhật điểm giao hàng',
-    eta: apiOrder.eta || 'Đang cập nhật',
     dispatcher: {
       name: apiOrder.dispatcher_name || 'Điều phối viên NEXLOG',
       phone: apiOrder.dispatcher_phone || '0988 123 456',
@@ -225,9 +224,7 @@ export default function GuestTrackingPage() {
             Khách hàng: <strong>{order.customer}</strong>
           </p>
         )}
-        <p className="text-gray-500 mb-6 flex items-center gap-2">
-          <Clock size={16} /> Thời gian dự kiến đến (ETA): <strong className="text-green-600">{order.eta}</strong>
-        </p>
+        <div className="mb-6" />
 
         <Steps
           current={order.status}

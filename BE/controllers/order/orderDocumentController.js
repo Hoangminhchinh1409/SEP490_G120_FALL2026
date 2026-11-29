@@ -3,7 +3,7 @@ const {
   sendOrderPriceConfirmationEmail,
   sendDocumentRejectionEmail
 } = require('../../services/emailService');
-const { parseOrderMeta, saveOrderMeta } = require('../../services/orderHelperService');
+const { parseOrderMeta, saveOrderMeta, recordOrderStatusHistory } = require('../../services/orderHelperService');
 const {
   resolveFrontendBaseUrl,
   serializeOrderWithAliases,
@@ -222,6 +222,7 @@ const customerAgreeOrderPrice = async (req, res) => {
         updated_at: new Date()
       }
     });
+    await recordOrderStatusHistory(order.id, 'CONFIRMED', null);
 
     const cleanToken = (order.tracking_token || token || '').trim();
     return res.json({
@@ -426,6 +427,12 @@ const approveWebOrderDocuments = async (req, res) => {
     if (isOrderClosedOrLocked(currentOrder)) {
       return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể duyệt chứng từ.' });
     }
+    // UC-05 tiền điều kiện / BR-08: chỉ duyệt chứng từ khi khách đã đồng ý báo giá (CONFIRMED)
+    if (String(currentOrder.status || '').trim().toUpperCase() !== 'CONFIRMED') {
+      return res.status(409).json({
+        message: `Chỉ duyệt chứng từ khi khách hàng đã đồng ý báo giá (trạng thái hiện tại: ${currentOrder.status}).`
+      });
+    }
 
     const meta = parseOrderMeta(currentOrder);
     if (!meta.web_workflow) meta.web_workflow = {};
@@ -486,6 +493,9 @@ const approveWebOrderDocuments = async (req, res) => {
       where: { id: BigInt(currentOrder.id) },
       data: updateFields
     });
+    if (updateFields.status === 'READY_FOR_PLANNING') {
+      await recordOrderStatusHistory(currentOrder.id, 'READY_FOR_PLANNING', req.user?.id || null);
+    }
 
     return res.json({
       message: meta.contract_uploaded
@@ -581,11 +591,10 @@ const uploadOrderDocuments = async (req, res) => {
 
     await saveOrderMeta(currentOrder.id, meta);
 
+    // BR-08: lưu danh mục chứng từ KHÔNG đổi DRAFT → CONFIRMED; chỉ khách đồng ý báo giá (UC-47) mới CONFIRMED.
     const updatePayload = { updated_at: nowIso };
-    if (['Draft', 'DRAFT', 'WAITING_FOR_DOCUMENTS', 'PENDING_DOCUMENTS'].includes(currentOrder.status)) {
-      updatePayload.status = 'CONFIRMED';
-    }
-    if (allApproved && meta.contract_uploaded) {
+    const isConfirmed = String(currentOrder.status || '').trim().toUpperCase() === 'CONFIRMED';
+    if (allApproved && meta.contract_uploaded && isConfirmed) {
       updatePayload.status = 'READY_FOR_PLANNING';
       updatePayload.ready_for_planning_at = nowIso;
       updatePayload.document_status = 'APPROVED';
@@ -602,6 +611,9 @@ const uploadOrderDocuments = async (req, res) => {
     } catch (updateError) {
       console.error('uploadOrderDocuments update error:', updateError);
       return res.status(500).json({ message: 'Lỗi khi cập nhật chứng từ', error: updateError.message });
+    }
+    if (updatePayload.status === 'READY_FOR_PLANNING') {
+      await recordOrderStatusHistory(currentOrder.id, 'READY_FOR_PLANNING', req.user?.id || null);
     }
 
     return res.json({

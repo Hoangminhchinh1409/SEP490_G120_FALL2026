@@ -18,9 +18,7 @@ const {
   publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
-  getPublicInvoiceCaptcha,
-  lookupPublicInvoice,
-  downloadPublicInvoiceFile,
+  getPublicCaptcha,
   customerAgreeOrderPrice,
   customerUploadDocuments,
   rejectOrderDocument,
@@ -52,14 +50,6 @@ const requireDispatcherOnly = (req, res, next) => {
 // 1. Lấy danh sách đơn hàng (Chỉ dành riêng cho Điều phối viên - BUG-OL-01)
 router.get('/', requireAuth, requireDispatcherOnly, getAllOrders);
 
-const invoiceLookupLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Quý khách tra cứu quá nhiều lần. Vui lòng thử lại sau 15 phút.' }
-});
-
 // 1b. Webhook Vendor cập nhật trạng thái đơn thuê ngoài tự động (API-07)
 const vendorWebhookLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -73,10 +63,9 @@ router.post('/vendor-webhook', vendorWebhookLimiter, handleVendorStatusWebhook);
 // 1b. Khách hàng: Lấy danh sách hệ thống kho ALS công khai (Public)
 router.get('/public-locations', locationController.getPublicAlsWarehouses);
 
-// 1c. Khách hàng: Captcha & Tra cứu / Tải hóa đơn điện tử công khai (Public)
-router.get('/public-invoice-captcha', getPublicInvoiceCaptcha);
-router.post('/public-invoice-lookup', invoiceLookupLimiter, lookupPublicInvoice);
-router.get('/public-invoice-file/:downloadToken', downloadPublicInvoiceFile);
+// 1c. Khách hàng: Captcha cho tra cứu nhanh đơn hàng trên Trang chủ (Public)
+// (Đã gỡ tra cứu / tải hóa đơn điện tử công khai: ngoài phạm vi, Report 1 LI-03)
+router.get('/public-captcha', getPublicCaptcha);
 
 const consultationLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,

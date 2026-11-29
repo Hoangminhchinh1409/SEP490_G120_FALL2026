@@ -490,9 +490,10 @@ const recordDelivery = async (userId, tripId, stopId, deliveryData) => {
       throw error;
     }
   } else if (isExport) {
-    if (!unloaded_cargo_photo_url?.trim() || !pod_photo_url?.trim()) {
+    // BR-21: Export cần ảnh chì tại điểm giao (nguyên hoặc đã cắt) + ảnh hàng đã dỡ; POD không bắt buộc
+    if (!cut_seal_photo_url?.trim() || !unloaded_cargo_photo_url?.trim()) {
       const error = new Error(
-        "Hàng Xuất khẩu bắt buộc chụp ảnh dỡ hàng vào kho và biên bản bàn giao (POD)",
+        "Hãy chụp đủ ảnh giao hàng theo quy định. Hàng Xuất khẩu cần ảnh niêm chì tại điểm giao và ảnh hàng đã dỡ.",
       );
       error.statusCode = 400;
       error.code = "MSG15";
@@ -505,7 +506,7 @@ const recordDelivery = async (userId, tripId, stopId, deliveryData) => {
       !pod_photo_url?.trim()
     ) {
       const error = new Error(
-        "Hàng Nhập khẩu bắt buộc chụp đủ 3 ảnh: cắt chì, hàng đã dỡ và biên bản POD có chữ ký",
+        "Hãy chụp đủ ảnh giao hàng theo quy định. Hàng Nhập khẩu cần ảnh niêm chì tại điểm giao, ảnh hàng đã dỡ và POD có chữ ký.",
       );
       error.statusCode = 400;
       error.code = "MSG15";

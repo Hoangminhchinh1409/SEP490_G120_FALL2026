@@ -97,7 +97,7 @@ export const FEATURES = [
     accent: false,
     title: "Giám sát GPS & Tra cứu hành trình",
     description:
-      "Theo dõi vị trí xe, tốc độ, tình trạng giao thông và ETA thời gian thực trên bản đồ; khách hàng tra cứu đơn dễ dàng bằng link bảo mật.",
+      "Điều phối viên giám sát vị trí xe từ hộp đen GPS và tình trạng giao thông trên bản đồ; khách hàng theo dõi các mốc hành trình bằng link bảo mật.",
   },
   {
     icon: "verified_user",
@@ -208,28 +208,3 @@ export const getArticleTimestamp = (item) => {
   return 0;
 };
 
-export const formatInvoiceDateTime = (isoString) => {
-  if (!isoString) return "";
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
-
-export const formatInvoiceDateOnly = (isoString) => {
-  if (!isoString) return "";
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
