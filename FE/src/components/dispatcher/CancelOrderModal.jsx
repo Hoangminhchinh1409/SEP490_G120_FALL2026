@@ -32,10 +32,20 @@ function CancelOrderModalContent({ open, order, onCancel, onConfirmCancel }) {
   const isFreeCancel = order?.status === 'DRAFT' || order?.status === 'CONFIRMED';
   
   // - Đơn xe đã lăn bánh hoặc đã giao/đóng -> KHÔNG THỂ HỦY
-  const isLoadedOrDelivered = ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'CLOSED'].includes(order?.status);
+  const isLoadedOrDelivered = [
+    'IN_PROGRESS',
+    'PICKED_UP',
+    'IN_TRANSIT',
+    'HANDED_OVER_VENDOR',
+    'HANDED_OVER_TO_VENDOR',
+    'DELIVERED',
+    'DELIVERED_EXCEPTION',
+    'CANCELLED',
+    'CLOSED',
+  ].includes(order?.status);
 
   // - Đơn đã xếp xe / tài xế đã nhận chuyến nhưng chưa bốc hàng -> Tính tiền công tài xế / công đoạn
-  const isAssigned = ['ASSIGNED', 'READY_FOR_PLANNING', 'ACCEPTED', 'IN_PROGRESS'].includes(order?.status);
+  const isAssigned = ['ASSIGNED', 'READY_FOR_PLANNING', 'ACCEPTED'].includes(order?.status);
 
   const defaultDriverFee = 500000; // Tiền công điều xe & tài xế đến lấy hàng
 

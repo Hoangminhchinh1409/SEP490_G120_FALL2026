@@ -11,7 +11,7 @@ const {
   mapOrderWithRelations,
 } = require("./orderQueryFormatter");
 const claimService = require("../../services/claimService");
-const { getOrderByToken } = require("./orderCustomerViewController");
+const { getOrderByToken, publicQuickLookupOrder } = require("./orderCustomerViewController");
 const {
   getPublicInvoiceCaptcha,
   lookupPublicInvoice,
@@ -675,6 +675,7 @@ const confirmGuestClaimPayment = async (req, res) => {
 module.exports = {
   getAllOrders,
   getOrderByToken,
+  publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicInvoiceCaptcha,

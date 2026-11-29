@@ -239,10 +239,11 @@ const cancelOrder = async (req, res) => {
       "CANCELLED",
       "CLOSED",
     ];
-    if (blockedStatuses.includes(upperSt)) {
+    if (blockedStatuses.includes(upperSt) || currentOrder.is_closed) {
       return res.status(400).json({
         message:
-          "Không thể hủy đơn hàng sau khi hàng đã được bốc xếp hoặc đã chốt hoàn tất!",
+          "Hàng đã được bốc lên xe hoặc đơn đã đóng, không thể sửa hoặc hủy đơn theo quy định!",
+        code: "MSG18",
       });
     }
 
@@ -269,19 +270,24 @@ const cancelOrder = async (req, res) => {
     if (hasLoadedStop) {
       return res.status(400).json({
         message:
-          "Không thể hủy đơn hàng sau khi tài xế đã bắt đầu bốc xếp hoặc hàng đã lên xe!",
+          "Hàng đã được bốc lên xe, không thể sửa hoặc hủy đơn theo quy định!",
+        code: "MSG18",
       });
     }
 
     const nowDate = new Date();
     const nowIso = nowDate.toISOString();
-    const feeVal =
-      rawCancelFee !== undefined && rawCancelFee !== null
+    // BR-10: DRAFT và CONFIRMED hủy miễn phí (0 VNĐ)
+    const isFreeCancelStatus = ["DRAFT", "CONFIRMED"].includes(upperSt);
+    const feeVal = isFreeCancelStatus
+      ? 0
+      : rawCancelFee !== undefined && rawCancelFee !== null
         ? parseInt(rawCancelFee, 10)
         : 0;
     const actorId = Number(req.user?.id || 3);
     const updates = {
       status: "CANCELLED",
+      is_closed: true,
       cancellation_reason: cancellation_reason.trim(),
       cancellation_fee: feeVal,
       updated_at: nowDate,
@@ -365,7 +371,20 @@ const cancelOrder = async (req, res) => {
           });
         }
 
-        // BUG-SYS-37: Đóng phân công tài xế và xe (released_time) khi hủy chuyến
+        // BUG-SYS-37: Đóng phân công tài xế và xe (released_time) & trả trạng thái tài xế về Active khi hủy chuyến
+        const activeTripDrivers = await tx.trip_drivers.findMany({
+          where: { trip_id: tId, released_time: null },
+          select: { driver_id: true },
+        });
+        const driverProfileIds = (activeTripDrivers || [])
+          .map((td) => td.driver_id)
+          .filter(Boolean);
+        if (driverProfileIds.length > 0) {
+          await tx.driver_profiles.updateMany({
+            where: { id: { in: driverProfileIds } },
+            data: { status: "Active" },
+          });
+        }
         await tx.trip_drivers.updateMany({
           where: { trip_id: tId, released_time: null },
           data: { released_time: nowDate },
@@ -1068,6 +1087,38 @@ const redirectOrderToAlsWarehouse = async (req, res) => {
           data: { status: "In Progress", updated_at: nowDate },
         });
 
+        // BR-18: Vô hiệu hóa vận đơn cũ và cấp vận đơn phiên bản mới V(n+1)
+        try {
+          await prisma.waybills.updateMany({
+            where: { trip_id: activeTripId, status: "Valid" },
+            data: { status: "Superseded" },
+          });
+          const existingWbCount = await prisma.waybills.count({
+            where: { trip_id: activeTripId },
+          });
+          const nextVersion = existingWbCount + 1;
+          const wbCode = `WB-${activeTripId}-V${nextVersion}`.slice(0, 20);
+          await prisma.waybills.create({
+            data: {
+              trip_id: activeTripId,
+              waybill_number: wbCode,
+              issued_by: BigInt(actorId),
+              status: "Valid",
+              trip_data_snapshot: {
+                trip_id: Number(activeTripId),
+                order_id: Number(currentOrder.id),
+                order_code: currentOrder.order_code,
+                version: nextVersion,
+                return_warehouse: resolvedWarehouseName,
+                return_address: resolvedWarehouseAddress,
+                redirected_at: nowIso,
+              },
+            },
+          });
+        } catch (wbErr) {
+          console.warn("redirectOrderToAlsWarehouse waybill warning:", wbErr.message);
+        }
+
         // Gửi thông báo cho tài xế trên chuyến xe
         try {
           const driverModel = require("../../models/driverModel");
@@ -1297,6 +1348,280 @@ const reviewExtraFee = async (req, res) => {
   }
 };
 
+const normalizeVendorTargetStatus = (rawStatus) => {
+  const s = String(rawStatus || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  const aliases = {
+    PICKED_UP: "PICKED_UP",
+    IN_TRANSIT: "IN_TRANSIT",
+    DELIVERED: "DELIVERED",
+    DELIVERED_EXCEPTION: "DELIVERED_EXCEPTION",
+    REFUSED: "DELIVERED_EXCEPTION",
+    EXCEPTION: "DELIVERED_EXCEPTION",
+  };
+  return aliases[s] || null;
+};
+
+const normalizeExtraFeeType = (rawType) => {
+  const raw = String(rawType || "").trim();
+  const upper = raw.toUpperCase();
+  if (["SURCHARGE", "WAITING", "COLLECTION_ON_BEHALF"].includes(upper)) {
+    return upper;
+  }
+  const lower = raw.toLowerCase();
+  if (lower.includes("chờ") || lower.includes("wait")) return "WAITING";
+  if (lower.includes("chi hộ") || lower.includes("thu hộ") || lower.includes("trả kho thay") || lower.includes("collection")) {
+    return "COLLECTION_ON_BEHALF";
+  }
+  return "SURCHARGE";
+};
+
+// 11. CẬP NHẬT TRẠNG THÁI ĐƠN THUÊ NGOÀI VENDOR THỦ CÔNG (Điều phối viên - BF-02/BF-03)
+const updateVendorOrderStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, pod_file, refusal_file, refusal_reason, note } = req.body || {};
+
+    const targetStatus = normalizeVendorTargetStatus(status);
+    if (!targetStatus) {
+      return res.status(400).json({
+        message: "Trạng thái Vendor không hợp lệ. Chỉ chấp nhận PICKED_UP, IN_TRANSIT, DELIVERED, DELIVERED_EXCEPTION.",
+      });
+    }
+
+    const currentOrder = await prisma.orders.findFirst({
+      where: buildOrderWhere(id),
+    });
+    if (!currentOrder) {
+      return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
+    }
+    if (currentOrder.is_closed || currentOrder.status === "CANCELLED") {
+      return res.status(400).json({ message: "Đơn hàng đã đóng hoặc đã hủy, không thể cập nhật." });
+    }
+    const upperCur = String(currentOrder.status || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    if (!currentOrder.vendor_id && upperCur !== "HANDED_OVER_VENDOR") {
+      return res.status(400).json({ message: "Đơn hàng chưa được bàn giao cho Vendor vận chuyển." });
+    }
+
+    const actorId = Number(req.user?.id || 1);
+    const nowDate = new Date();
+    const cleanNote = String(note || "").trim();
+    const cleanRefusalReason = String(refusal_reason || cleanNote || "").trim();
+
+    const updated = await prisma.orders.update({
+      where: { id: currentOrder.id },
+      data: {
+        status: targetStatus,
+        ...(pod_file ? { vendor_pod_file: String(pod_file).trim() } : {}),
+        ...(refusal_file ? { vendor_refusal_file: String(refusal_file).trim() } : {}),
+        ...(targetStatus === "DELIVERED_EXCEPTION" && cleanRefusalReason
+          ? { refusal_reason: cleanRefusalReason }
+          : {}),
+        updated_at: nowDate,
+      },
+    });
+
+    await prisma.order_status_history.create({
+      data: {
+        order_id: currentOrder.id,
+        status: targetStatus,
+        changed_by: BigInt(actorId),
+      },
+    });
+
+    await prisma.order_notes.create({
+      data: {
+        order_id: currentOrder.id,
+        content: `[CẬP NHẬT VENDOR THỦ CÔNG -> ${targetStatus}]${cleanNote ? ` Ghi chú: ${cleanNote}` : ""}`,
+        created_by: BigInt(actorId),
+      },
+    });
+
+    await saveOrderMeta(
+      Number(currentOrder.id),
+      {
+        vendor_last_status: targetStatus,
+        vendor_status_updated_at: nowDate.toISOString(),
+        ...(pod_file ? { vendor_pod_file: String(pod_file).trim() } : {}),
+      },
+      actorId,
+    );
+
+    return res.json({
+      success: true,
+      message: `Đã cập nhật trạng thái đơn Vendor ${currentOrder.order_code} sang ${targetStatus}`,
+      order: serializeOrderRow(updated),
+    });
+  } catch (err) {
+    console.error("updateVendorOrderStatus Exception:", err);
+    return res.status(500).json({ message: "Lỗi khi cập nhật trạng thái đơn Vendor", error: err.message });
+  }
+};
+
+// 12. WEBHOOK TỪ VENDOR CẬP NHẬT TRẠNG THÁI TỰ ĐỘNG (API-07)
+const handleVendorStatusWebhook = async (req, res) => {
+  try {
+    const apiKey = String(req.headers["x-api-key"] || req.body?.api_key || "").trim();
+    if (!apiKey) {
+      return res.status(401).json({ message: "Thiếu API Key xác thực Vendor", code: "MSG_INVALID_API_KEY" });
+    }
+
+    const vendor = await prisma.vendors.findFirst({
+      where: {
+        api_key: apiKey,
+        uses_status_api: true,
+      },
+    });
+    if (!vendor) {
+      return res.status(401).json({ message: "API Key Vendor không hợp lệ hoặc chưa kích hoạt API", code: "MSG_INVALID_API_KEY" });
+    }
+
+    const { order_code, vendor_tracking_code, status, pod_file, refusal_file, refusal_reason, note } = req.body || {};
+    const targetStatus = normalizeVendorTargetStatus(status);
+    if (!targetStatus) {
+      return res.status(400).json({ message: "Trạng thái webhook không hợp lệ" });
+    }
+    if (!order_code && !vendor_tracking_code) {
+      return res.status(400).json({ message: "Vui lòng cung cấp order_code hoặc vendor_tracking_code" });
+    }
+
+    const orConditions = [];
+    if (order_code) orConditions.push({ order_code: String(order_code).trim() });
+    if (vendor_tracking_code) orConditions.push({ vendor_tracking_code: String(vendor_tracking_code).trim() });
+
+    const targetOrder = await prisma.orders.findFirst({
+      where: {
+        vendor_id: vendor.id,
+        OR: orConditions,
+      },
+    });
+    if (!targetOrder) {
+      return res.status(404).json({ message: "Không tìm thấy đơn hàng thuộc Vendor này" });
+    }
+
+    const nowDate = new Date();
+    const cleanNote = String(note || "").trim();
+    const updated = await prisma.orders.update({
+      where: { id: targetOrder.id },
+      data: {
+        status: targetStatus,
+        ...(pod_file ? { vendor_pod_file: String(pod_file).trim() } : {}),
+        ...(refusal_file ? { vendor_refusal_file: String(refusal_file).trim() } : {}),
+        ...(targetStatus === "DELIVERED_EXCEPTION" && (refusal_reason || cleanNote)
+          ? { refusal_reason: String(refusal_reason || cleanNote).trim() }
+          : {}),
+        updated_at: nowDate,
+      },
+    });
+
+    await prisma.order_status_history.create({
+      data: {
+        order_id: targetOrder.id,
+        status: targetStatus,
+      },
+    });
+
+    if (targetOrder.responsible_dispatcher_id) {
+      await prisma.notifications.create({
+        data: {
+          user_account_id: targetOrder.responsible_dispatcher_id,
+          target_type: "ORDER",
+          target_id: targetOrder.id,
+          message: `Vendor ${vendor.company_name} vừa cập nhật đơn ${targetOrder.order_code} sang trạng thái ${targetStatus}.`,
+        },
+      });
+    }
+
+    return res.json({
+      success: true,
+      order_code: targetOrder.order_code,
+      status: targetStatus,
+      order: serializeOrderRow(updated),
+    });
+  } catch (err) {
+    console.error("handleVendorStatusWebhook Exception:", err);
+    return res.status(500).json({ message: "Lỗi xử lý Webhook Vendor", error: err.message });
+  }
+};
+
+// 13. ĐIỀU PHỐI VIÊN GHI NHẬN PHỤ PHÍ PHÁT SINH ĐƠN HÀNG (BR-11, BR-23)
+const recordDispatcherExtraFee = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { fee_type, amount, reason, photo_url } = req.body || {};
+
+    const parsedAmount = Math.round(Number(amount));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ message: "Số tiền phụ phí phải lớn hơn 0" });
+    }
+
+    const rawType = String(fee_type || "").trim();
+    if (!rawType) {
+      return res.status(400).json({ message: "Vui lòng chọn loại phụ phí" });
+    }
+
+    const currentOrder = await prisma.orders.findFirst({
+      where: buildOrderWhere(id),
+    });
+    if (!currentOrder) {
+      return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
+    }
+    if (currentOrder.is_closed || currentOrder.status === "CANCELLED") {
+      return res.status(400).json({ message: "Không thể thêm phụ phí cho đơn hàng đã đóng hoặc đã hủy." });
+    }
+
+    const canonicalType = normalizeExtraFeeType(rawType);
+    const reasonText = String(reason || "").trim() || rawType;
+    const combinedReason = reasonText === rawType || rawType === canonicalType
+      ? reasonText.slice(0, 255)
+      : `${rawType} - ${reasonText}`.slice(0, 255);
+
+    const latestStop = await prisma.trip_stops.findFirst({
+      where: { order_id: currentOrder.id },
+      orderBy: { sequence: "desc" },
+      select: { trip_id: true },
+    });
+
+    const actorId = BigInt(Number(req.user?.id || 1));
+    const nowDate = new Date();
+
+    const created = await prisma.extra_fees.create({
+      data: {
+        order_id: currentOrder.id,
+        trip_id: latestStop?.trip_id || null,
+        fee_type: canonicalType,
+        amount: BigInt(parsedAmount),
+        reason: combinedReason,
+        photo_url: photo_url ? String(photo_url).trim() : null,
+        source: "Dispatcher",
+        status: "Confirmed",
+        suggested_by_system: false,
+        recorded_by: actorId,
+        confirmed_by: actorId,
+        confirmed_time: nowDate,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Đã ghi nhận phụ phí vào đơn hàng",
+      extra_fee: {
+        id: Number(created.id),
+        order_id: Number(created.order_id),
+        trip_id: created.trip_id ? Number(created.trip_id) : null,
+        fee_type: created.fee_type,
+        amount: Number(created.amount),
+        reason: created.reason,
+        source: created.source,
+        status: created.status,
+        created_at: created.created_at,
+      },
+    });
+  } catch (err) {
+    console.error("recordDispatcherExtraFee Exception:", err);
+    return res.status(500).json({ message: "Lỗi khi lưu phụ phí đơn hàng", error: err.message });
+  }
+};
+
 module.exports = {
   confirmOrder,
   assignTrip,
@@ -1304,6 +1629,9 @@ module.exports = {
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
+  updateVendorOrderStatus,
+  handleVendorStatusWebhook,
+  recordDispatcherExtraFee,
   getExtraFeesForDispatcher,
   reviewExtraFee,
 };

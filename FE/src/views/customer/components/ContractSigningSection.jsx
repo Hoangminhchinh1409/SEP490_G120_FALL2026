@@ -114,7 +114,7 @@ export default function ContractSigningSection({
                         const uploaded = await uploadApi.uploadToCloudinary(
                           file,
                           `nexlog/orders/${orderId}/contract`,
-                          { requireAuthCookie: false }
+                          { requireAuthCookie: false, trackingToken: token }
                         );
                         await orderApi.uploadContractFile(orderId, {
                           file_name: file.name,
@@ -151,7 +151,7 @@ export default function ContractSigningSection({
                       const uploaded = await uploadApi.uploadToCloudinary(
                         file,
                         `nexlog/orders/${orderId}/contract`,
-                        { requireAuthCookie: false }
+                        { requireAuthCookie: false, trackingToken: token }
                       );
                       await orderApi.uploadContractFile(orderId, {
                         file_name: file.name,

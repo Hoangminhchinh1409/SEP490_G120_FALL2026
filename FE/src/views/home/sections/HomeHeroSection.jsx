@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 "use client";
-import React from "react";
+import React, { useState } from "react";
 import { orderApi } from "@/src/api/orderApi";
 import {
   HIGHLIGHT_ITEMS,
@@ -30,6 +30,35 @@ export default function HomeHeroSection({
   handleRefreshCaptcha,
   handleInvoiceSearch,
 }) {
+  const [lookupTab, setLookupTab] = useState("ORDER");
+  const [quickOrderCode, setQuickOrderCode] = useState("");
+  const [quickOrderContact, setQuickOrderContact] = useState("");
+  const [quickOrderLoading, setQuickOrderLoading] = useState(false);
+  const [quickOrderResult, setQuickOrderResult] = useState(null);
+  const [quickOrderError, setQuickOrderError] = useState("");
+
+  const handleQuickOrderSearch = async (e) => {
+    e.preventDefault();
+    setQuickOrderError("");
+    setQuickOrderResult(null);
+    if (!quickOrderCode.trim() || !quickOrderContact.trim()) {
+      setQuickOrderError("Vui lòng nhập Mã đơn hàng và SĐT hoặc Email khách hàng.");
+      return;
+    }
+    try {
+      setQuickOrderLoading(true);
+      const found = await orderApi.publicQuickLookupOrder({
+        order_code: quickOrderCode.trim(),
+        contact: quickOrderContact.trim(),
+      });
+      setQuickOrderResult(found);
+    } catch (err) {
+      setQuickOrderError(err?.message || "Không tìm thấy thông tin đơn hàng phù hợp.");
+    } finally {
+      setQuickOrderLoading(false);
+    }
+  };
+
   return (
     <section className="relative w-full overflow-hidden bg-primary pb-space-xl text-on-primary">
       <div className="absolute inset-0 z-0">
@@ -84,12 +113,135 @@ export default function HomeHeroSection({
           </div>
         </div>
 
-        {/* Tra cứu hóa đơn điện tử (#tra-cuu-hoa-don) */}
-        <form
+        {/* Tra cứu đơn hàng 2FA & Hóa đơn điện tử (#tra-cuu-hoa-don) */}
+        <div
           id="tra-cuu-hoa-don"
-          onSubmit={handleInvoiceSearch}
           className="w-full max-w-4xl bg-surface-container-lowest text-on-surface rounded-xl shadow-2xl p-space-md md:p-space-lg mb-space-xl flex flex-col gap-space-md scroll-mt-24"
         >
+          <div className="flex flex-wrap items-center gap-2 border-b border-surface-container pb-space-sm">
+            <button
+              type="button"
+              onClick={() => setLookupTab("ORDER")}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                lookupTab === "ORDER"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "bg-surface-container-low text-on-surface-variant hover:text-primary"
+              }`}
+            >
+              Tra cứu đơn hàng (2FA)
+            </button>
+            <button
+              type="button"
+              onClick={() => setLookupTab("INVOICE")}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                lookupTab === "INVOICE"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "bg-surface-container-low text-on-surface-variant hover:text-primary"
+              }`}
+            >
+              Tra cứu hóa đơn điện tử
+            </button>
+          </div>
+
+          {lookupTab === "ORDER" ? (
+            <form onSubmit={handleQuickOrderSearch} className="flex flex-col gap-space-md">
+              <div className="flex items-center justify-between gap-space-xs">
+                <div>
+                  <h2 className="font-headline-sm text-headline-sm text-primary font-bold">
+                    Tra cứu nhanh trạng thái đơn hàng
+                  </h2>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    Xác thực bằng Mã đơn hàng và SĐT hoặc Email khách hàng (BR-24).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+                <div>
+                  <label
+                    htmlFor="quick-order-code"
+                    className="block font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-1"
+                  >
+                    Mã đơn hàng (Order Code)
+                  </label>
+                  <input
+                    id="quick-order-code"
+                    type="text"
+                    value={quickOrderCode}
+                    onChange={(e) => setQuickOrderCode(e.target.value)}
+                    placeholder="VD: NEX-482913"
+                    className="w-full px-space-md py-2.5 rounded-lg bg-surface-container-low text-on-surface font-data-mono text-data-mono focus:outline-none focus:bg-surface-container-lowest shadow-inner"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="quick-order-contact"
+                    className="block font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-1"
+                  >
+                    SĐT hoặc Email khách hàng (2FA)
+                  </label>
+                  <input
+                    id="quick-order-contact"
+                    type="text"
+                    value={quickOrderContact}
+                    onChange={(e) => setQuickOrderContact(e.target.value)}
+                    placeholder="VD: 0912345678 hoặc email@congty.vn"
+                    className="w-full px-space-md py-2.5 rounded-lg bg-surface-container-low text-on-surface text-sm focus:outline-none focus:bg-surface-container-lowest shadow-inner"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={quickOrderLoading}
+                className="w-full py-3 rounded-lg bg-primary text-on-primary font-bold text-sm hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
+              >
+                {quickOrderLoading ? "Đang tra cứu..." : "Tra cứu đơn hàng"}
+              </button>
+
+              {quickOrderError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                  {quickOrderError}
+                </div>
+              )}
+
+              {quickOrderResult && (
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs text-emerald-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Đơn hàng: <strong className="font-mono">{quickOrderResult.order_code}</strong> ({quickOrderResult.order_type})
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
+                      {quickOrderResult.status}
+                    </span>
+                  </div>
+                  {quickOrderResult.is_vendor && (
+                    <div>
+                      Đơn vị vận chuyển: <strong>{quickOrderResult.vendor_name || "Nhà xe đối tác ALS"}</strong>
+                      {quickOrderResult.vendor_tracking ? ` • Mã vận đơn: ${quickOrderResult.vendor_tracking}` : ""}
+                    </div>
+                  )}
+                  {Array.isArray(quickOrderResult.milestones) && quickOrderResult.milestones.length > 0 && (
+                    <div className="pt-2 border-t border-emerald-200 space-y-1">
+                      <div className="font-bold text-[11px] uppercase text-emerald-800">Các mốc hành trình:</div>
+                      {quickOrderResult.milestones.map((m, idx) => (
+                        <div key={idx} className="flex justify-between text-[11px]">
+                          <span className="font-semibold">{m.status}</span>
+                          <span className="text-emerald-700">
+                            {m.time ? new Date(m.time).toLocaleString("vi-VN") : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
+          ) : (
+            <form
+              onSubmit={handleInvoiceSearch}
+              className="flex flex-col gap-space-md"
+            >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-space-xs pb-space-sm border-b border-surface-container">
             <div className="flex items-center gap-space-xs">
               <span className="material-symbols-outlined text-on-tertiary-container">
@@ -352,7 +504,9 @@ export default function HomeHeroSection({
               </div>
             </div>
           )}
-        </form>
+            </form>
+          )}
+        </div>
 
         {/* 4 Quick Highlights */}
         <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter">

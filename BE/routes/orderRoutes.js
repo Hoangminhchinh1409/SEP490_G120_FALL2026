@@ -11,7 +11,11 @@ const {
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
+  updateVendorOrderStatus,
+  handleVendorStatusWebhook,
+  recordDispatcherExtraFee,
   getOrderByToken,
+  publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicInvoiceCaptcha,
@@ -56,6 +60,16 @@ const invoiceLookupLimiter = rateLimit({
   message: { message: 'Quý khách tra cứu quá nhiều lần. Vui lòng thử lại sau 15 phút.' }
 });
 
+// 1b. Webhook Vendor cập nhật trạng thái đơn thuê ngoài tự động (API-07)
+const vendorWebhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.' }
+});
+router.post('/vendor-webhook', vendorWebhookLimiter, handleVendorStatusWebhook);
+
 // 1b. Khách hàng: Lấy danh sách hệ thống kho ALS công khai (Public)
 router.get('/public-locations', locationController.getPublicAlsWarehouses);
 
@@ -64,11 +78,37 @@ router.get('/public-invoice-captcha', getPublicInvoiceCaptcha);
 router.post('/public-invoice-lookup', invoiceLookupLimiter, lookupPublicInvoice);
 router.get('/public-invoice-file/:downloadToken', downloadPublicInvoiceFile);
 
-// 2. Khách hàng gửi tư vấn từ Homepage (Public)
-router.post('/consultation', createConsultationOrder);
+const consultationLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
 
-// 3. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail (Public)
-router.get('/customer-view/:token', getOrderByToken);
+const trackingViewLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+
+// 2. Khách hàng gửi tư vấn từ Homepage (Public, rate limit BR-02 / MSG28)
+router.post('/consultation', consultationLimiter, createConsultationOrder);
+
+// 3. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail (Public, rate limit BR-24)
+router.get('/customer-view/:token', trackingViewLimiter, getOrderByToken);
+
+// 3b. Khách hàng: Tra cứu nhanh đơn hàng tại Trang chủ với 2FA (Mã đơn + SĐT/Email - UC-01, BR-24)
+const quickLookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+router.post('/public-quick-lookup', quickLookupLimiter, publicQuickLookupOrder);
 
 // 4. Khách hàng: Đồng ý chốt giá cước đơn hàng (Public)
 router.post('/customer-agree/:token', customerAgreeOrderPrice);
@@ -134,5 +174,11 @@ router.post('/:id/close', ...requireDispatcherOrAdmin, closeOrder);
 
 // 14. Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn ngoại lệ (Chỉ Điều phối viên / Quản trị)
 router.post('/:id/redirect-warehouse', ...requireDispatcherOrAdmin, redirectOrderToAlsWarehouse);
+
+// 15. Điều phối viên cập nhật trạng thái đơn giao Vendor thủ công (BF-02 / BF-03)
+router.patch('/:id/vendor-status', ...requireDispatcherOrAdmin, updateVendorOrderStatus);
+
+// 16. Điều phối viên ghi nhận phụ phí phát sinh cho đơn hàng (BR-11 / BR-23)
+router.post('/:id/extra-fees', ...requireDispatcherOrAdmin, recordDispatcherExtraFee);
 
 module.exports = router;

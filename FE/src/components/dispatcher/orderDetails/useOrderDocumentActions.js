@@ -38,12 +38,22 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     );
   });
 
-  // Đồng bộ danh sách chứng từ khi khách hàng tải lại tệp từ trang Web
-  useEffect(() => {
+  const [prevOrderDocsState, setPrevOrderDocsState] = useState({
+    docs: order.documents,
+    uploadedAt: order.web_workflow?.docs_uploaded_at
+  });
+  if (
+    order.documents !== prevOrderDocsState.docs ||
+    order.web_workflow?.docs_uploaded_at !== prevOrderDocsState.uploadedAt
+  ) {
+    setPrevOrderDocsState({
+      docs: order.documents,
+      uploadedAt: order.web_workflow?.docs_uploaded_at
+    });
     if (Array.isArray(order.documents) && order.documents.length > 0) {
       setDocuments(order.documents);
     }
-  }, [order.documents, order.web_workflow?.docs_uploaded_at]);
+  }
 
   const [newDocName, setNewDocName] = useState('');
   const [selectedSpecializedDoc, setSelectedSpecializedDoc] = useState('');
@@ -438,9 +448,15 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
           approvedDocs
         );
 
+        const nextStatus =
+          res?.order?.status ||
+          res?.status ||
+          (order.contract_uploaded ? 'READY_FOR_PLANNING' : order.status);
+
         const updatedOrder = {
           ...order,
-          status: 'READY_FOR_PLANNING',
+          status: nextStatus,
+          document_status: 'APPROVED',
           documents: approvedDocs,
           web_workflow: res?.web_workflow || {
             ...(order.web_workflow || {}),
@@ -452,17 +468,22 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
 
         onUpdateOrder?.(updatedOrder);
         message.success(
-          res?.message || 'Đã duyệt toàn bộ hồ sơ chứng từ! Đơn hàng đã sẵn sàng để xếp xe.'
+          res?.message || 'Đã duyệt toàn bộ hồ sơ chứng từ!'
         );
       } else {
-        await orderApi.confirmOrder(order.id || order.order_id, currentAgreedPrice);
+        const res = await orderApi.confirmOrder(order.id || order.order_id, currentAgreedPrice);
+        const nextStatus =
+          res?.order?.status ||
+          res?.status ||
+          (order.contract_uploaded ? 'READY_FOR_PLANNING' : order.status);
         const updatedOrder = {
           ...order,
-          status: 'READY_FOR_PLANNING',
+          status: nextStatus,
+          document_status: 'APPROVED',
           documents: approvedDocs
         };
         onUpdateOrder?.(updatedOrder);
-        message.success('Đã xác nhận toàn bộ chứng từ! Đơn hàng đã sẵn sàng để xếp xe.');
+        message.success(res?.message || 'Đã xác nhận toàn bộ chứng từ!');
       }
     } catch (err) {
       console.error(err);

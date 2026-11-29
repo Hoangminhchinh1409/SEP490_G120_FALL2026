@@ -156,6 +156,51 @@ const parseFlightDatetime = (val) => {
   return Number.isNaN(dt.getTime()) ? null : dt;
 };
 
+const DANGEROUS_CARGO_REGEX =
+  /(?:chất\s*nổ|vật\s*liệu\s*nổ|phóng\s*xạ|hóa\s*chất\s*độc\s*hại|chất\s*độc|dễ\s*cháy\s*nổ|thuốc\s*nổ|pháo\s*nổ|axit\s*đặc|explosive|radioactive|hazmat|dangerous\s*goods)/i;
+
+const containsDangerousCargo = (body = {}) => {
+  if (body.is_dangerous_cargo === true || body.is_dangerous_cargo === "true") {
+    return true;
+  }
+  const topType = String(body.cargo_type || body.category || "").trim().toUpperCase();
+  if (topType === "DANGEROUS" || topType === "HAZMAT") {
+    return true;
+  }
+  const topTexts = [body.cargo_name, body.cargo_description, body.notes, body.order_notes];
+  if (topTexts.some((t) => t && DANGEROUS_CARGO_REGEX.test(String(t)))) {
+    return true;
+  }
+  if (Array.isArray(body.items)) {
+    for (const it of body.items) {
+      if (!it) continue;
+      const t = String(it.cargo_type || it.category || "").trim().toUpperCase();
+      if (it.is_dangerous === true || t === "DANGEROUS" || t === "HAZMAT") {
+        return true;
+      }
+      if (
+        DANGEROUS_CARGO_REGEX.test(String(it.cargo_name || it.name || "")) ||
+        DANGEROUS_CARGO_REGEX.test(String(it.note || ""))
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const toDeclaredValueBigInt = (vndInput, usdInput) => {
+  if (vndInput !== undefined && vndInput !== null && String(vndInput).trim() !== "") {
+    const vnd = Number(String(vndInput).replace(/,/g, ""));
+    if (Number.isFinite(vnd) && vnd > 0) return BigInt(Math.round(vnd));
+  }
+  if (usdInput !== undefined && usdInput !== null && String(usdInput).trim() !== "") {
+    const usd = Number(usdInput);
+    if (Number.isFinite(usd) && usd > 0) return BigInt(Math.round(usd * 25000));
+  }
+  return 0n;
+};
+
 const validateConsultationOrderInput = (body = {}) => {
   const {
     customer_name,
@@ -351,6 +396,12 @@ const validateConsultationOrderInput = (body = {}) => {
     }
   }
 
+  if (containsDangerousCargo(body)) {
+    return {
+      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải (BR-01).",
+    };
+  }
+
   if (required_pickup_date !== undefined && required_pickup_date !== null && String(required_pickup_date).trim()) {
     if (!isValidCalendarDateYmd(required_pickup_date)) {
       return { error: "Ngày lấy hàng yêu cầu không hợp lệ" };
@@ -433,6 +484,7 @@ const validateConsultationOrderInput = (body = {}) => {
         width_cm: itemWidth,
         height_cm: itemHeight,
         stackable: !isBulk && it.stackable !== false,
+        declared_value: it.declared_value ?? null,
         declared_value_usd: it.declared_value_usd ?? null,
         note: it.note ? String(it.note).trim() : null,
       });
@@ -517,7 +569,8 @@ const validateConsultationOrderInput = (body = {}) => {
   }
   if (effectiveWeight > 4000) {
     return {
-      error: `Tổng khối lượng đơn hàng (${effectiveWeight.toLocaleString("vi-VN")} kg) vượt quá giới hạn tối đa 4.000 kg của form trực tuyến. Vui lòng gọi trực tiếp điều phối viên để được hỗ trợ!`,
+      error: `Đơn hàng trên 4.000 kg (${effectiveWeight.toLocaleString("vi-VN")} kg). Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.`,
+      code: "MSG52",
     };
   }
 
@@ -542,10 +595,11 @@ const validateConsultationOrderInput = (body = {}) => {
   };
 };
 
-const buildConsultationCargoRows = (orderId, normalizedItems, { declared_value_usd, notes } = {}) => {
+const buildConsultationCargoRows = (orderId, normalizedItems, { declared_value, declared_value_usd, notes } = {}) => {
   const rows = [];
   for (let i = 0; i < normalizedItems.length; i += 1) {
     const it = normalizedItems[i];
+    const itemDeclaredVnd = it.declared_value ?? (i === 0 ? declared_value : null);
     const itemDeclaredUsd = it.declared_value_usd ?? (i === 0 ? declared_value_usd : null);
     rows.push({
       order_id: orderId,
@@ -559,9 +613,7 @@ const buildConsultationCargoRows = (orderId, normalizedItems, { declared_value_u
       height_cm: it.height_cm,
       stackable: it.stackable,
       chargeable_weight_kg: it.chargeable_weight_kg,
-      declared_value: itemDeclaredUsd
-        ? BigInt(Math.round(parseFloat(itemDeclaredUsd) * 25000))
-        : 0n,
+      declared_value: toDeclaredValueBigInt(itemDeclaredVnd, itemDeclaredUsd),
       special_request_note: it.note || (notes ? String(notes).trim() : null),
     });
   }
@@ -683,6 +735,12 @@ const validateDirectOrderInput = (body) => {
   if (!receiver_phone || !String(receiver_phone).trim()) {
     return {
       error: "Vui lòng nhập số điện thoại người nhận hàng / liên hệ",
+    };
+  }
+
+  if (containsDangerousCargo(body)) {
+    return {
+      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải (BR-01).",
     };
   }
 
@@ -843,7 +901,8 @@ const buildDirectOrderCargoRows = (orderId, body, parsedWeight) => {
           itLength = parseFloat(it.length_cm) || 0;
           itWidth = parseFloat(it.width_cm) || 0;
           itHeight = parseFloat(it.height_cm) || 0;
-          const volWeight = (itLength * itWidth * itHeight) / 5000;
+          const itQty = parseInt(it.package_count || it.quantity, 10) || 1;
+          const volWeight = ((itLength * itWidth * itHeight) / 5000) * itQty;
           itChargeable = Math.max(itActualWeight, volWeight);
           itStackable = it.stackable !== false;
         } else {
@@ -867,9 +926,10 @@ const buildDirectOrderCargoRows = (orderId, body, parsedWeight) => {
         height_cm: itHeight,
         stackable: itStackable,
         chargeable_weight_kg: parseFloat(itChargeable.toFixed(2)),
-        declared_value: it.declared_value_usd
-          ? BigInt(Math.round(parseFloat(it.declared_value_usd) * 25000))
-          : 0n,
+        declared_value: toDeclaredValueBigInt(
+          it.declared_value ?? body.declared_value,
+          it.declared_value_usd ?? declared_value_usd
+        ),
         special_request_note: it.note || order_notes || null,
       });
     }
@@ -892,7 +952,8 @@ const buildDirectOrderCargoRows = (orderId, body, parsedWeight) => {
         l = parseFloat(length_cm) || 0;
         w = parseFloat(width_cm) || 0;
         h = parseFloat(height_cm) || 0;
-        const volWeight = (l * w * h) / 5000;
+        const singleQty = parseInt(package_count, 10) || 1;
+        const volWeight = ((l * w * h) / 5000) * singleQty;
         chargeable = Math.max(parsedWeight, volWeight);
       }
     }
@@ -915,9 +976,7 @@ const buildDirectOrderCargoRows = (orderId, body, parsedWeight) => {
       height_cm: h,
       stackable,
       chargeable_weight_kg: parseFloat(chargeable.toFixed(2)),
-      declared_value: declared_value_usd
-        ? BigInt(Math.round(parseFloat(declared_value_usd) * 25000))
-        : 0n,
+      declared_value: toDeclaredValueBigInt(body.declared_value, declared_value_usd),
       special_request_note: order_notes || null,
     });
   }

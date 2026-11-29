@@ -74,9 +74,11 @@ export default function OrderFinancialTab({
             onChange={setNewFeeType} 
             className="w-full text-xs"
           >
-            {extraFeeTypes.map((t, idx) => (
-              <Option key={idx} value={t}>{t}</Option>
-            ))}
+            {extraFeeTypes.map((t, idx) => {
+              const val = typeof t === 'string' ? t : t.value;
+              const lbl = typeof t === 'string' ? t : t.label;
+              return <Option key={val || idx} value={val}>{lbl}</Option>;
+            })}
           </Select>
           <InputNumber
             placeholder="Nhập số tiền phát sinh..."

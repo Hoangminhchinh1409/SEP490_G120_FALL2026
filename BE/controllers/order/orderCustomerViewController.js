@@ -302,33 +302,25 @@ const getOrderByToken = async (req, res) => {
     }
 
     const cleanToken = (token || "").trim();
-    const incOrderId = await resolveOrderIdFromIncidentToken(cleanToken);
-    let whereFilter;
-    if (incOrderId) {
-      whereFilter = { id: BigInt(incOrderId) };
-    } else if (cleanToken.startsWith("NEX-") || cleanToken.startsWith("ORD-")) {
-      whereFilter = { order_code: cleanToken };
-    } else {
-      whereFilter = {
-        OR: [{ tracking_token: cleanToken }, { order_code: cleanToken }],
-      };
-    }
+    const viewMode = String(req.query?.view || "tracking").trim().toLowerCase();
+    const isPortalView = viewMode === "portal";
 
+    // BR-24: Chỉ truy vấn bằng tracking_token ngẫu nhiên không đoán được
     const rawOrder = await prisma.orders.findFirst({
-      where: whereFilter,
+      where: { tracking_token: cleanToken },
       include: orderRelationInclude,
     });
 
     if (!rawOrder) {
-      console.warn(`[getOrderByToken] Not found with token: "${token}"`);
       return res.status(404).json({
-        message: "Không tìm thấy đơn hàng tương ứng với mã token này",
+        message: "Không tìm thấy thông tin đơn hàng hoặc đường link đã hết hạn.",
+        code: "MSG20",
       });
     }
 
     const order = mapOrderWithRelations(rawOrder);
     const extraMeta = parseOrderMeta(order);
-    const [{ incident, seal_image, pod_image, eta }, claimTracking] = await Promise.all([
+    const [{ incident, eta }, claimTracking] = await Promise.all([
       resolveOrderIncidentAndEvidences(order, extraMeta),
       claimService.getOrderClaimsForTracking(order),
     ]);
@@ -400,117 +392,209 @@ const getOrderByToken = async (req, res) => {
       order.truck_type_requested ||
       customerRequestedVehicle;
 
-    return res.json({
-      order: {
-        id: order.id,
-        order_code: order.order_code,
-        customer_name: order.customer?.company_name || order.receiver_name,
-        customer_email: extraMeta.customer_email || order.customer?.email,
-        customer_phone: order.receiver_phone,
-        customer_tax_code:
-          extraMeta.customer_tax_code || order.customer?.tax_code,
-        agreed_price: order.agreed_price || 0,
-        cargo_description:
-          combinedCargoDesc ||
-          order.cargo_description ||
-          "Hàng bách hóa / Linh kiện",
-        package_count: totalPackageCount || 1,
-        package_unit: cargoObj.unit || "Kiện",
-        length_cm: parseFloat(cargoObj.length_cm) || 0,
-        width_cm: parseFloat(cargoObj.width_cm) || 0,
-        height_cm: parseFloat(cargoObj.height_cm) || 0,
-        actual_weight_kg: totalActualWeight || 0,
-        chargeable_weight_kg: totalChargeableWeight || 0,
-        pickup_address: resolvedPickupAddr,
-        delivery_address: resolvedDeliveryAddr,
-        vehicle_type_required: proposedVehicleType,
-        customer_requested_vehicle: customerRequestedVehicle,
-        proposed_vehicle_type: proposedVehicleType,
-        agreed_vehicle_type:
-          extraMeta.web_workflow?.agreed_vehicle_type || proposedVehicleType,
-        vehicle_analysis_note:
-          extraMeta.web_workflow?.vehicle_analysis_note ||
-          extraMeta.vehicle_analysis_note ||
-          "",
-        status: order.status,
-        raw_status: order.status,
-        is_closed: Boolean(order.is_closed),
-        order_type: order.order_type || "Import",
-        refusal_reason: order.refusal_reason || extraMeta.refusal_reason || null,
-        refusal_photo: order.refusal_photo || extraMeta.refusal_photo || null,
-        warehouse_name: order.warehouse_name || extraMeta.warehouse_name || null,
-        redirected_to_warehouse: Boolean(extraMeta.redirected_to_warehouse || order.warehouse_name),
-        source: order.source,
-        dispatcher_phone:
-          extraMeta.dispatcher_phone ||
-          order.responsible_dispatcher?.phone ||
-          "0988 123 456",
-        dispatcher_zalo:
-          extraMeta.dispatcher_zalo ||
-          order.responsible_dispatcher?.zalo_link ||
-          (order.responsible_dispatcher?.phone
-            ? `https://zalo.me/${order.responsible_dispatcher.phone.replace(/[^0-9]/g, "")}`
-            : "https://zalo.me/0988123456"),
-        dispatcher_name:
-          extraMeta.dispatcher_name ||
-          order.responsible_dispatcher?.full_name ||
-          order.responsible_dispatcher?.username ||
-          "Điều phối viên NEXLOG",
-        tracking_token: (order.tracking_token || "").trim(),
-        web_workflow: extraMeta.web_workflow || {
-          stage: "WAITING_PRICE_CONFIRMATION",
-        },
-        items: extraMeta.items || null,
-        user_note: extraMeta.user_note || null,
-        request_split_trucks: Boolean(
-          extraMeta.request_split_trucks ||
-            extraMeta.web_workflow?.request_split_trucks,
-        ),
-        split_details:
-          extraMeta.split_details ||
-          extraMeta.web_workflow?.split_details ||
-          null,
-        parent_order_id: extraMeta.parent_order_id || null,
-        parent_order_code: extraMeta.parent_order_code || null,
-        split_index: extraMeta.split_index || null,
-        split_total: extraMeta.split_total || null,
-        split_into_orders: extraMeta.split_into_orders || null,
-        contract_uploaded: !!(
-          extraMeta.contract_uploaded ||
-          extraMeta.contract_file ||
-          extraMeta.web_workflow?.signed_contract
-        ),
-        contract_file:
-          extraMeta.contract_file ||
-          extraMeta.web_workflow?.signed_contract?.contract_file ||
-          null,
-        contract_file_data: extraMeta.contract_file_data || null,
-        contract_uploaded_at:
-          extraMeta.contract_uploaded_at ||
-          extraMeta.web_workflow?.signed_contract?.signed_at ||
-          null,
-        contract_sent_email_at: extraMeta.contract_sent_email_at || null,
-        contract_custom_terms: extraMeta.contract_custom_terms || [],
-        contract_details: extraMeta.contract_details || extraMeta.web_workflow?.contract_details || null,
-        contract_hardcopy_received: Boolean(extraMeta.contract_hardcopy_received),
-        contract_hardcopy_received_at: extraMeta.contract_hardcopy_received_at || null,
-        eta,
-        seal_image,
-        pod_image,
-        incident,
-        claims: claimTracking.claims,
-        can_submit_claim: claimTracking.can_submit_claim,
-        claim_window_days: claimTracking.claim_window_days,
-        claim_window_deadline: claimTracking.claim_window_deadline,
-        claim_window_expired: claimTracking.claim_window_expired,
+    const publicOrderPayload = {
+      id: order.id,
+      order_code: order.order_code,
+      customer_name: order.customer?.company_name || order.receiver_name,
+      cargo_description:
+        combinedCargoDesc ||
+        order.cargo_description ||
+        "Hàng bách hóa / Linh kiện",
+      package_count: totalPackageCount || 1,
+      package_unit: cargoObj.unit || "Kiện",
+      length_cm: parseFloat(cargoObj.length_cm) || 0,
+      width_cm: parseFloat(cargoObj.width_cm) || 0,
+      height_cm: parseFloat(cargoObj.height_cm) || 0,
+      actual_weight_kg: totalActualWeight || 0,
+      chargeable_weight_kg: totalChargeableWeight || 0,
+      pickup_address: resolvedPickupAddr,
+      delivery_address: resolvedDeliveryAddr,
+      vehicle_type_required: proposedVehicleType,
+      customer_requested_vehicle: customerRequestedVehicle,
+      proposed_vehicle_type: proposedVehicleType,
+      agreed_vehicle_type:
+        extraMeta.web_workflow?.agreed_vehicle_type || proposedVehicleType,
+      vehicle_analysis_note:
+        extraMeta.web_workflow?.vehicle_analysis_note ||
+        extraMeta.vehicle_analysis_note ||
+        "",
+      status: order.status,
+      raw_status: order.status,
+      is_closed: Boolean(order.is_closed),
+      order_type: order.order_type || "Import",
+      refusal_reason: order.refusal_reason || extraMeta.refusal_reason || null,
+      refusal_photo: order.refusal_photo || extraMeta.refusal_photo || null,
+      warehouse_name: order.warehouse_name || extraMeta.warehouse_name || null,
+      redirected_to_warehouse: Boolean(extraMeta.redirected_to_warehouse || order.warehouse_name),
+      source: order.source,
+      dispatcher_phone:
+        extraMeta.dispatcher_phone ||
+        order.responsible_dispatcher?.phone ||
+        "0988 123 456",
+      dispatcher_zalo:
+        extraMeta.dispatcher_zalo ||
+        order.responsible_dispatcher?.zalo_link ||
+        (order.responsible_dispatcher?.phone
+          ? `https://zalo.me/${order.responsible_dispatcher.phone.replace(/[^0-9]/g, "")}`
+          : "https://zalo.me/0988123456"),
+      dispatcher_name:
+        extraMeta.dispatcher_name ||
+        order.responsible_dispatcher?.full_name ||
+        order.responsible_dispatcher?.username ||
+        "Điều phối viên NEXLOG",
+      tracking_token: (order.tracking_token || "").trim(),
+      web_workflow: extraMeta.web_workflow || {
+        stage: "WAITING_PRICE_CONFIRMATION",
       },
-    });
+      items: extraMeta.items || null,
+      user_note: extraMeta.user_note || null,
+      vendor_name: order.vendor?.company_name || null,
+      vendor_tracking: order.vendor_tracking_code || null,
+      vendor_pod_file: order.vendor_pod_file || null,
+      vendor_refusal_file: order.vendor_refusal_file || null,
+      contract_uploaded: !!(
+        extraMeta.contract_uploaded ||
+        extraMeta.contract_file ||
+        order.signed_order_contract_file ||
+        extraMeta.web_workflow?.signed_contract
+      ),
+      contract_uploaded_at:
+        extraMeta.contract_uploaded_at ||
+        extraMeta.web_workflow?.signed_contract?.signed_at ||
+        null,
+      eta,
+      incident,
+      claims: claimTracking.claims,
+      can_submit_claim: claimTracking.can_submit_claim,
+      claim_window_days: claimTracking.claim_window_days,
+      claim_window_deadline: claimTracking.claim_window_deadline,
+      claim_window_expired: claimTracking.claim_window_expired,
+    };
+
+    if (isPortalView) {
+      publicOrderPayload.agreed_price = order.agreed_price || 0;
+      publicOrderPayload.contract_file =
+        extraMeta.contract_file ||
+        extraMeta.web_workflow?.signed_contract?.contract_file ||
+        null;
+      publicOrderPayload.contract_custom_terms = extraMeta.contract_custom_terms || [];
+      publicOrderPayload.contract_details =
+        extraMeta.contract_details || extraMeta.web_workflow?.contract_details || null;
+      publicOrderPayload.contract_hardcopy_received = Boolean(extraMeta.contract_hardcopy_received);
+      publicOrderPayload.contract_hardcopy_received_at = extraMeta.contract_hardcopy_received_at || null;
+      publicOrderPayload.contract_sent_email_at = extraMeta.contract_sent_email_at || null;
+      publicOrderPayload.parent_order_code = extraMeta.parent_order_code || null;
+    }
+
+    return res.json({ order: publicOrderPayload });
   } catch (err) {
     console.error("getOrderByToken Error:", err);
     return res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
+/**
+ * 4.2. TRA CỨU NHANH ĐƠN HÀNG TẠI TRANG CHỦ VỚI XÁC THỰC 2 YẾU TỐ (Mã đơn + SĐT/Email - UC-01, BR-24)
+ * Chỉ trả trạng thái hiện tại và mốc vận chuyển, tuyệt đối không trả giá cước, MST, ảnh seal/POD.
+ */
+const publicQuickLookupOrder = async (req, res) => {
+  try {
+    const rawCode = String(req.body?.order_code || "").trim().toUpperCase();
+    const rawContact = String(req.body?.contact || "").trim();
+
+    if (!rawCode || !rawContact) {
+      return res.status(400).json({
+        message: "Vui lòng nhập đầy đủ Mã đơn hàng và SĐT hoặc Email khách hàng.",
+        code: "MSG01",
+      });
+    }
+
+    const rawOrder = await prisma.orders.findFirst({
+      where: { order_code: rawCode },
+      select: {
+        id: true,
+        order_code: true,
+        status: true,
+        order_type: true,
+        is_closed: true,
+        receiver_phone: true,
+        updated_at: true,
+        created_at: true,
+        vendor_id: true,
+        vendor_tracking_code: true,
+        customers: { select: { phone: true, email: true } },
+        vendors: { select: { company_name: true } },
+        order_status_history: {
+          orderBy: { changed_at: "asc" },
+          select: { status: true, changed_at: true },
+        },
+        order_notes: {
+          orderBy: { id: "asc" },
+          select: { content: true, created_at: true },
+        },
+      },
+    });
+
+    if (!rawOrder) {
+      return res.status(404).json({
+        message: "Không tìm thấy đơn hàng hoặc thông tin liên hệ không khớp.",
+        code: "MSG20",
+      });
+    }
+
+    const meta = parseOrderMeta(rawOrder);
+    const contactLower = rawContact.toLowerCase();
+    const contactDigits = rawContact.replace(/[^0-9]/g, "");
+
+    const candidateEmails = [
+      rawOrder.customers?.email,
+      meta.customer_email,
+    ]
+      .filter(Boolean)
+      .map((e) => String(e).trim().toLowerCase());
+
+    const candidatePhones = [
+      rawOrder.customers?.phone,
+      rawOrder.receiver_phone,
+    ]
+      .filter(Boolean)
+      .map((p) => String(p).replace(/[^0-9]/g, ""));
+
+    const emailMatched = contactLower.includes("@") && candidateEmails.includes(contactLower);
+    const phoneMatched = contactDigits.length >= 9 && candidatePhones.includes(contactDigits);
+
+    if (!emailMatched && !phoneMatched) {
+      return res.status(404).json({
+        message: "Không tìm thấy đơn hàng hoặc thông tin liên hệ không khớp.",
+        code: "MSG20",
+      });
+    }
+
+    const milestones = (rawOrder.order_status_history || []).map((h) => ({
+      status: h.status,
+      time: h.changed_at,
+    }));
+
+    return res.json({
+      order: {
+        order_code: rawOrder.order_code,
+        status: rawOrder.status,
+        order_type: rawOrder.order_type || "Import",
+        is_closed: Boolean(rawOrder.is_closed),
+        is_vendor: Boolean(rawOrder.vendor_id),
+        vendor_name: rawOrder.vendors?.company_name || null,
+        vendor_tracking: rawOrder.vendor_tracking_code || null,
+        milestones,
+        updated_at: rawOrder.updated_at || rawOrder.created_at,
+      },
+    });
+  } catch (err) {
+    console.error("publicQuickLookupOrder Error:", err);
+    return res.status(500).json({ message: "Lỗi khi tra cứu đơn hàng" });
+  }
+};
+
 module.exports = {
   getOrderByToken,
+  publicQuickLookupOrder,
 };

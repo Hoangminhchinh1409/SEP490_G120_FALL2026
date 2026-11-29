@@ -96,9 +96,13 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
 
   const resolvedMeta = meta || parseOrderMeta(order);
 
+  const isDocsApprovedForReady =
+    String(order?.document_status || '').trim().toUpperCase() === 'APPROVED' ||
+    Boolean(resolvedMeta?.web_workflow?.docs_approved_at);
+
   if (
-    resolvedMeta?.web_workflow?.stage === 'CONTRACT_SIGNED' ||
-    Boolean(order?.ready_for_planning_at)
+    Boolean(order?.ready_for_planning_at) ||
+    (resolvedMeta?.web_workflow?.stage === 'CONTRACT_SIGNED' && isDocsApprovedForReady)
   ) {
     return 'READY_FOR_PLANNING';
   }
@@ -477,12 +481,20 @@ const saveOrderMeta = async (orderId, meta, createdBy = 1n, txClient = null) => 
  * 4. Nếu có nhiều người cùng có số đơn ít nhất bằng nhau, thực hiện Xoay vòng (Round-Robin)
  *    dựa trên người phụ trách đơn Web gần nhất để đảm bảo phân bổ đều đặn, công bằng.
  */
-const getNextDispatcherForWebOrder = async () => {
+const getNextDispatcherForWebOrder = async (dbClient = null) => {
   try {
-    const prisma = require('../config/prisma');
-    const activeDispatchers = await prisma.users.findMany({
+    const db = dbClient || require('../config/prisma');
+    if (dbClient && typeof db.$executeRaw === 'function') {
+      try {
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(990001)`;
+      } catch {
+        // Fallback an toàn nếu mock DB hoặc pooler không hỗ trợ advisory lock trong transaction
+      }
+    }
+    const activeDispatchers = await db.users.findMany({
       where: { role_id: 3n, status: { in: ['ACTIVE', 'Active'] } },
-      select: { id: true, full_name: true, username: true }
+      select: { id: true, full_name: true, username: true },
+      orderBy: { id: 'asc' }
     });
 
     if (!activeDispatchers || activeDispatchers.length === 0) {
@@ -505,7 +517,7 @@ const getNextDispatcherForWebOrder = async () => {
       'Completed'
     ];
 
-    const activeOrders = await prisma.orders.findMany({
+    const activeOrders = await db.orders.findMany({
       where: {
         responsible_dispatcher_id: { in: dispIds },
         is_closed: false,
@@ -535,7 +547,7 @@ const getNextDispatcherForWebOrder = async () => {
     }
 
     // Nếu nhiều điều phối viên có cùng số đơn ít nhất, xoay vòng theo đơn gần nhất (không phân biệt nguồn)
-    const lastAssignedOrder = await prisma.orders.findFirst({
+    const lastAssignedOrder = await db.orders.findFirst({
       where: {
         responsible_dispatcher_id: { in: candidateDispatchers.map((d) => d.id) }
       },

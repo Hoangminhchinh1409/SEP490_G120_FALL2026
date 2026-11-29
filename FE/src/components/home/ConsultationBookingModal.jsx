@@ -379,6 +379,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
           length_cm: it.length_cm || null,
           width_cm: it.width_cm || null,
           height_cm: it.height_cm || null,
+          declared_value: it.declared_value ?? null,
         })),
         cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count || 1} ${it.package_unit || 'Kiện'})`).join(', '),
         cargo_type: cargoItems[0]?.cargo_type || 'GENERAL',

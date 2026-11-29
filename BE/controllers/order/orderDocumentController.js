@@ -234,6 +234,13 @@ const customerAgreeOrderPrice = async (req, res) => {
   }
 };
 
+const isOrderClosedOrLocked = (orderRow) => {
+  if (!orderRow) return false;
+  if (orderRow.is_closed) return true;
+  const st = String(orderRow.status || '').trim().toUpperCase();
+  return ['CANCELLED', 'CLOSED', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(st);
+};
+
 // 4.3b. API CHO KHÁCH HÀNG: UPLOAD CHỨNG TỪ THEO LOẠI HÀNG ĐÃ TẠO (HOẶC UPLOAD LẠI CHỨNG TỪ BỊ TỪ CHỐI)
 const customerUploadDocuments = async (req, res) => {
   try {
@@ -244,6 +251,9 @@ const customerUploadDocuments = async (req, res) => {
     if (!order) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
+    if (isOrderClosedOrLocked(order)) {
+      return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể cập nhật chứng từ.' });
+    }
 
     const meta = parseOrderMeta(order);
     if (!meta.web_workflow) meta.web_workflow = {};
@@ -252,7 +262,7 @@ const customerUploadDocuments = async (req, res) => {
       ? meta.documents
       : (Array.isArray(meta.web_workflow.documents) ? meta.web_workflow.documents : []);
 
-    // BUG-SYS-09: Merge chứng từ mới tải lên vào danh sách chứng từ hiện có để không làm mất các chứng từ khác
+    // BUG-SYS-09 & BR-05: Merge chứng từ mới; không ghi đè chứng từ đã APPROVED
     const incomingList = Array.isArray(documents) ? documents : [];
     const mergedMap = new Map();
     for (const ed of existingDocs) {
@@ -265,7 +275,16 @@ const customerUploadDocuments = async (req, res) => {
         incomingDoc.key === 'doc-basic-1' ||
         incomingDoc.name?.toLowerCase().includes('tờ khai hải quan');
       const existingMatch = mergedMap.get(incomingDoc.key);
-      if (isCustoms && existingMatch && existingMatch.file && existingMatch.file !== 'Chờ tải lên') {
+      if (existingMatch && String(existingMatch.status || '').toUpperCase() === 'APPROVED') {
+        const incomingChangedFile =
+          incomingDoc.file_url && existingMatch.file_url && incomingDoc.file_url !== existingMatch.file_url;
+        if (incomingChangedFile) {
+          return res.status(400).json({
+            message: `Chứng từ "${existingMatch.name || existingMatch.key}" đã được duyệt, không được phép sửa hoặc xóa (BR-05).`
+          });
+        }
+        mergedMap.set(incomingDoc.key, existingMatch);
+      } else if (isCustoms && existingMatch && existingMatch.file && existingMatch.file !== 'Chờ tải lên') {
         mergedMap.set(incomingDoc.key, existingMatch);
       } else {
         mergedMap.set(incomingDoc.key, incomingDoc);
@@ -313,6 +332,9 @@ const rejectOrderDocument = async (req, res) => {
     const currentOrder = await findOrderByIdentifier(id, true);
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+    if (isOrderClosedOrLocked(currentOrder)) {
+      return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể thao tác chứng từ.' });
     }
 
     const meta = parseOrderMeta(currentOrder);
@@ -378,6 +400,7 @@ const rejectOrderDocument = async (req, res) => {
 
     return res.json({
       message: `Đã từ chối "${rejectedDocName}" và gửi email yêu cầu khách hàng tải lại tệp mới!`,
+      code: 'MSG60',
       stage: 'DOCS_REJECTED',
       documents: updatedDocs,
       web_workflow: meta.web_workflow,
@@ -399,6 +422,9 @@ const approveWebOrderDocuments = async (req, res) => {
     const currentOrder = await findOrderByIdentifier(id, false);
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+    if (isOrderClosedOrLocked(currentOrder)) {
+      return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể duyệt chứng từ.' });
     }
 
     const meta = parseOrderMeta(currentOrder);
@@ -489,6 +515,27 @@ const uploadOrderDocuments = async (req, res) => {
     const currentOrder = await findOrderByIdentifier(id, false);
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+    }
+    if (isOrderClosedOrLocked(currentOrder)) {
+      return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể duyệt chứng từ.' });
+    }
+
+    const preMeta = parseOrderMeta(currentOrder);
+    const existingStoredDocs = Array.isArray(preMeta.documents) && preMeta.documents.length > 0
+      ? preMeta.documents
+      : (Array.isArray(preMeta.web_workflow?.documents) ? preMeta.web_workflow.documents : []);
+    const incomingByKey = new Map(
+      documents.filter((d) => d?.key).map((d) => [d.key, d])
+    );
+    for (const prevDoc of existingStoredDocs) {
+      if (String(prevDoc?.status || '').toUpperCase() === 'APPROVED') {
+        const nextDoc = incomingByKey.get(prevDoc.key);
+        if (!nextDoc || (prevDoc.file_url && nextDoc.file_url && prevDoc.file_url !== nextDoc.file_url)) {
+          return res.status(400).json({
+            message: `Chứng từ "${prevDoc.name || prevDoc.key}" đã được duyệt, không được phép sửa hoặc xóa (BR-05).`
+          });
+        }
+      }
     }
 
     const resolvedDocs = await normalizeOrderDocAttachments(

@@ -355,9 +355,29 @@ export function ConsultationCargoSection({
                   ✓ Hàng rời xếp theo trọng tải xe (Không đo kích thước DxRxC)
                 </div>
               )}
+
+              <div className="mt-2 pt-2 border-t border-gray-100">
+                <span className="text-[10px] text-gray-500 block mb-1">
+                  Giá trị hàng khai báo (VNĐ - tùy chọn, căn cứ bảo hiểm/bồi thường):
+                </span>
+                <InputNumber
+                  min={0}
+                  step={1000000}
+                  placeholder="VD: 100,000,000"
+                  formatter={(v) => (v ? `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '')}
+                  parser={(v) => (v ? v.replace(/,/g, '') : '')}
+                  value={item.declared_value}
+                  onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
+                  className="w-full text-xs"
+                />
+              </div>
             </div>
           );
         })}
+
+        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+          Lưu ý (BR-01): NEXLOG không nhận hàng nguy hiểm / chất dễ cháy nổ; form web tiếp nhận tối đa 4.000 kg.
+        </div>
 
         {/* Tổng kết quy cách toàn bộ lô hàng */}
         <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-100 flex flex-wrap items-center justify-between text-xs text-indigo-900">

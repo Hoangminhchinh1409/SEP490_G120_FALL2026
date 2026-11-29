@@ -1,40 +1,12 @@
 "use client";
 import React, { useState, useEffect, useCallback } from 'react';
-import { Steps, Card, Upload, Button, Alert, Modal, message, Tag, Input, InputNumber, Select, Image } from 'antd';
+import { Steps, Card, Upload, Button, Alert, Modal, Result, Spin, message, Tag, Input, InputNumber, Select, Image } from 'antd';
 import { Upload as LucideUpload, Phone, MessageCircle, Image as ImageIcon, Clock, ShieldCheck, Package, AlertTriangle, FileText, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { fetchWithoutAuth } from '../../api/apiClient';
 import { orderApi } from '../../api/orderApi';
 import { uploadApi } from '../../api/uploadApi';
-
-const DEMO_FALLBACK_ORDER = {
-  id: 'ALS260930-0001',
-  customer: 'VinFast LLC',
-  status: 2,
-  pickup: 'Kho ALS Cảng Nội Bài, Sóc Sơn, Hà Nội',
-  dropoff: 'Nhà máy VinFast, KCN Đình Vũ, Hải Phòng',
-  eta: '2026-09-30 22:30:00',
-  dispatcher: { name: 'Nguyễn Văn A (Dispatcher 01)', phone: '0901234567', zalo: 'https://zalo.me/0901234567' },
-  isVendor: false,
-  vendorName: '',
-  vendorTracking: '',
-  sealImage: 'https://images.unsplash.com/photo-1586528116311-ad8ed7c50a41?q=80&w=2070',
-  podImage: 'https://images.unsplash.com/photo-1620023412351-96860000d6cb?q=80&w=2070',
-  incident: {
-    has_incident: true,
-    code: 'INC-042',
-    type_display: 'Hàng hư hỏng do va chạm',
-    status: 'APPROVED',
-    compensation_amount: 15000000,
-    clause_ref: 'Điều 8.2 - Bồi thường thiệt hại hàng hóa (HĐVC-2026/01)',
-    resolution_note: null,
-    rejection_reason: null,
-    hotline: '1900 1234',
-    payment_proof_url: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?q=80&w=800',
-    transaction_code: null,
-    payment_date: null,
-  },
-};
 
 function mapOrderStatusToStep(rawStatus) {
   if (typeof rawStatus === 'number' && Number.isFinite(rawStatus)) {
@@ -76,8 +48,6 @@ function mapApiOrderToViewModel(apiOrder) {
     isVendor: ['HANDED_OVER_VENDOR', 'HANDED_OVER_TO_VENDOR'].includes(upperStatus),
     vendorName: apiOrder.vendor_name || '',
     vendorTracking: apiOrder.vendor_tracking || '',
-    sealImage: apiOrder.seal_image || null,
-    podImage: apiOrder.pod_image || null,
     incident: apiOrder.incident || null,
     claims: Array.isArray(apiOrder.claims) ? apiOrder.claims : [],
     canSubmitClaim: Boolean(apiOrder.can_submit_claim),
@@ -108,7 +78,8 @@ export default function GuestTrackingPage() {
   const token = Array.isArray(params?.token) ? params.token[0] : params?.token;
 
   const [order, setOrder] = useState(null);
-  const [isPODOpen, setIsPODOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState(null);
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
   const [claimType, setClaimType] = useState('Damage');
   const [claimAmount, setClaimAmount] = useState(null);
@@ -121,21 +92,29 @@ export default function GuestTrackingPage() {
 
   const loadOrder = useCallback(async () => {
     if (!token) {
-      setOrder(DEMO_FALLBACK_ORDER);
+      setNotFoundError('Không tìm thấy thông tin đơn hàng hoặc đường link đã hết hạn.');
+      setLoading(false);
       return;
     }
 
+    setLoading(true);
+    setNotFoundError(null);
     try {
-      const res = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}`);
+      const res = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=tracking`);
       if (res?.order) {
         setOrder(mapApiOrderToViewModel(res.order));
+        setLoading(false);
         return;
       }
+      setOrder(null);
+      setNotFoundError('Không tìm thấy thông tin đơn hàng hoặc đường link đã hết hạn.');
     } catch (err) {
-      console.warn('Không tải được dữ liệu thực qua tracking token, dùng dữ liệu mẫu dự phòng:', err?.message);
+      console.warn('Không tải được dữ liệu thực qua tracking token:', err?.message);
+      setOrder(null);
+      setNotFoundError(err?.message || 'Không tìm thấy thông tin đơn hàng hoặc đường link đã hết hạn.');
+    } finally {
+      setLoading(false);
     }
-
-    setOrder(DEMO_FALLBACK_ORDER);
   }, [token]);
 
   useEffect(() => {
@@ -206,7 +185,31 @@ export default function GuestTrackingPage() {
     });
   };
 
-  if (!order) return <div className="p-10 text-center">Đang tải dữ liệu tra cứu...</div>;
+  if (loading) {
+    return (
+      <div className="p-12 flex flex-col items-center justify-center gap-3 text-gray-500">
+        <Spin size="large" />
+        <span>Đang tải thông tin hành trình đơn hàng...</span>
+      </div>
+    );
+  }
+
+  if (notFoundError || !order) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm p-8 border border-gray-100">
+        <Result
+          status="404"
+          title="Không tìm thấy thông tin đơn hàng"
+          subTitle={notFoundError || 'Không tìm thấy thông tin đơn hàng hoặc đường link đã hết hạn.'}
+          extra={
+            <Link href="/">
+              <Button type="primary">Quay lại Trang chủ NEXLOG</Button>
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
   const inc = order.incident;
 
@@ -411,10 +414,10 @@ export default function GuestTrackingPage() {
             title="Yêu cầu Chứng từ Xuất Nhập Khẩu"
             description={
               <div className="mt-2">
-                <p className="mb-2 text-sm">Vui lòng tải lên các chứng từ hàng hóa (Hóa đơn, Packing List, Vận đơn...) để tiến hành thủ tục và lấy hàng. Tờ khai hải quan sẽ do điều phối viên chuẩn bị. (Tối đa 10MB/tệp)</p>
-                <Upload action="/api/upload" multiple>
-                  <Button icon={<LucideUpload size={14} />}>Tải lên Chứng từ (PDF/JPG)</Button>
-                </Upload>
+                <p className="mb-3 text-sm">Vui lòng tải lên các chứng từ hàng hóa (Hóa đơn, Packing List, Vận đơn...) để tiến hành thủ tục và lấy hàng. Tờ khai hải quan sẽ do điều phối viên chuẩn bị. (Tối đa 10MB/tệp)</p>
+                <Link href={`/customer/order-documents/${encodeURIComponent(token || '')}`}>
+                  <Button type="primary" icon={<LucideUpload size={14} />}>Mở Cổng Tải lên Chứng từ</Button>
+                </Link>
                 <p className="text-xs text-gray-400 mt-2">* Tệp sẽ tự động hủy sau 60 ngày theo Nghị định 13/2023/NĐ-CP.</p>
               </div>
             }
@@ -427,27 +430,30 @@ export default function GuestTrackingPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card title={<span className="flex items-center gap-2"><ShieldCheck className="text-blue-600"/> Minh chứng Giao nhận (POD)</span>} className="shadow-sm rounded-xl">
-          {order.status >= 1 ? (
-            <div className="space-y-4">
-              {order.sealImage && (
-                <div>
-                  <p className="font-semibold text-gray-700 mb-2">Ảnh Niêm chì (Lấy hàng):</p>
-                  <img src={order.sealImage} alt="Seal Evidence" className="w-full h-40 object-cover rounded-lg border border-gray-200" />
-                </div>
-              )}
-              {order.status === 3 && order.podImage ? (
-                <div>
-                  <p className="font-semibold text-gray-700 mb-2">Biên bản Bàn giao (POD):</p>
-                  <Button type="primary" ghost icon={<ImageIcon size={16} />} onClick={() => setIsPODOpen(true)} className="w-full">Xem &amp; Tải POD</Button>
-                </div>
-              ) : (
-                <Alert title="Biên bản bàn giao (POD) sẽ được hiển thị sau khi hoàn tất giao hàng." type="info" className="text-sm" />
-              )}
+        <Card title={<span className="flex items-center gap-2"><ShieldCheck className="text-blue-600"/> Trạng thái Vận hành & Giao nhận</span>} className="shadow-sm rounded-xl">
+          <div className="space-y-3 text-sm text-gray-700">
+            <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+              <span className="text-gray-500">Điểm lấy hàng:</span>
+              <span className="font-semibold text-right">{order.pickup}</span>
             </div>
-          ) : (
-            <p className="text-gray-500 italic">Minh chứng giao nhận sẽ được cập nhật khi xe bắt đầu lấy hàng và bàn giao.</p>
-          )}
+            <div className="flex justify-between gap-2 border-b border-gray-100 pb-2">
+              <span className="text-gray-500">Điểm giao hàng:</span>
+              <span className="font-semibold text-right">{order.dropoff}</span>
+            </div>
+            {order.isVendor && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                <div>Đơn vị vận chuyển đối tác: <strong>{order.vendorName || 'Nhà xe đối tác ALS'}</strong></div>
+                {order.vendorTracking && <div>Mã vận đơn đối tác: <strong className="font-mono">{order.vendorTracking}</strong></div>}
+              </div>
+            )}
+            <Alert
+              type="info"
+              showIcon
+              className="text-xs"
+              title="Bảo mật minh chứng nội bộ"
+              description="Theo quy định bảo mật vận hành (BR-24), ảnh niêm chì và biên bản nội bộ được lưu trữ an toàn tại hệ thống ALS. Quý khách vui lòng liên hệ Điều phối viên phụ trách nếu cần đối soát chứng từ."
+            />
+          </div>
         </Card>
 
         <Card title={<span className="flex items-center gap-2"><Phone className="text-green-600"/> Hỗ trợ Khách hàng</span>} className="shadow-sm rounded-xl">
@@ -651,11 +657,6 @@ export default function GuestTrackingPage() {
         </div>
       </Card>
 
-      <Modal open={isPODOpen} footer={null} onCancel={() => setIsPODOpen(false)} width={600} title="Biên bản Bàn giao Hàng hóa (POD)">
-        {order.podImage && <img src={order.podImage} alt="POD" className="w-full rounded-lg mb-4" />}
-        <Button type="primary" icon={<LucideUpload size={14} />} block onClick={() => message.success('Đang tải xuống...')}>Tải xuống PDF/JPG</Button>
-      </Modal>
-
       <Modal
         open={isClaimModalOpen}
         onCancel={() => setIsClaimModalOpen(false)}
@@ -726,7 +727,7 @@ export default function GuestTrackingPage() {
               onChange={({ fileList }) => setClaimFileList(fileList)}
               customRequest={async ({ file, onSuccess, onError }) => {
                 try {
-                  const uploaded = await uploadApi.uploadToCloudinary(file, 'nexlog/claims', { requireAuthCookie: false });
+                  const uploaded = await uploadApi.uploadToCloudinary(file, 'nexlog/claims', { requireAuthCookie: false, trackingToken: token });
                   onSuccess?.({ url: uploaded.url });
                   message.success('Đã tải ảnh minh chứng lên thành công.');
                 } catch (err) {

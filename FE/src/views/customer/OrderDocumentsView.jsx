@@ -173,7 +173,7 @@ export default function OrderDocumentsView() {
     const targetDocKey = uploadingDocKey;
 
     try {
-      const uploaded = await uploadApi.uploadToCloudinary(file, orderFolder, { requireAuthCookie: false });
+      const uploaded = await uploadApi.uploadToCloudinary(file, orderFolder, { requireAuthCookie: false, trackingToken: token });
       setDocuments(prev => prev.map(d => {
         if (d.key === targetDocKey) {
           return {

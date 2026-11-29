@@ -1,5 +1,5 @@
 'use client';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Modal, Tabs, Tag, message } from 'antd';
@@ -28,18 +28,14 @@ import { RejectDocModal } from './orderDetails/RejectDocModal';
 import { useOrderDocumentActions } from './orderDetails/useOrderDocumentActions';
 import {
   OrderDetailsModalTitle,
-  getOrderDetailsModalFooter
+  OrderDetailsModalFooter
 } from './orderDetails/OrderDetailsHeaderAndFooter';
 
-// Danh mục phụ phí gợi ý phổ biến
+// Danh mục phụ phí chuẩn hóa (BR-23)
 const EXTRA_FEE_TYPES = [
-  'Phí nâng hạ bốc xếp tại kho',
-  'Phí chờ đợi bốc dỡ quá giờ (>60p)',
-  'Phí lưu đêm / lưu ca phương tiện',
-  'Phí cầu đường, phà, vé BOT',
-  'Phí giao hàng ngoài giờ hành chính',
-  'Phí đóng gói chèn lót hàng giá trị cao',
-  'Chi phí phát sinh khác'
+  { value: 'SURCHARGE', label: 'SURCHARGE — Phụ phí bốc xếp / cầu đường / phát sinh' },
+  { value: 'WAITING', label: 'WAITING — Phí chờ đợi quá giờ miễn phí' },
+  { value: 'COLLECTION_ON_BEHALF', label: 'COLLECTION_ON_BEHALF — Thu/chi hộ (không VAT)' }
 ];
 
 export default function OrderDetailsModal({ open, order, onCancel, onUpdateOrder, readOnly = false }) {
@@ -146,12 +142,15 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
     currentAgreedPrice
   });
 
-  // State Phụ phí phát sinh
+  // State Phụ phí phát sinh (sync theo prop không dùng setState trong useEffect)
   const [extraFees, setExtraFees] = useState(order.extra_fees_list || []);
-  useEffect(() => {
+  const [prevOrderKey, setPrevOrderKey] = useState(`${order.id || order.order_id}_${(order.extra_fees_list || []).length}`);
+  const curOrderKey = `${order.id || order.order_id}_${(order.extra_fees_list || []).length}`;
+  if (curOrderKey !== prevOrderKey) {
+    setPrevOrderKey(curOrderKey);
     setExtraFees(order.extra_fees_list || []);
-  }, [order.id, order.order_id, order.extra_fees_list]);
-  const [newFeeType, setNewFeeType] = useState(EXTRA_FEE_TYPES[0]);
+  }
+  const [newFeeType, setNewFeeType] = useState(EXTRA_FEE_TYPES[0].value);
   const [newFeeAmount, setNewFeeAmount] = useState(0);
   const [newFeeReason, setNewFeeReason] = useState('');
 
@@ -354,38 +353,48 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
     }
   };
 
-  // 6. Thêm phụ phí phát sinh
-  const handleAddExtraFee = () => {
+  // 6. Thêm phụ phí phát sinh (lưu trực tiếp xuống BE)
+  const handleAddExtraFee = async () => {
     if (!newFeeAmount || newFeeAmount <= 0) {
       message.error('Vui lòng nhập số tiền phụ phí hợp lệ (> 0)!');
       return;
     }
 
-    const newFee = {
-      id: Date.now(),
-      type: newFeeType,
-      amount: newFeeAmount,
-      reason: newFeeReason || 'Phát sinh trong quá trình vận hành',
-      time: new Date().toLocaleString('vi-VN', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-    };
+    try {
+      const targetOrderId = order.id || order.order_id;
+      const res = await orderApi.addOrderExtraFee(targetOrderId, {
+        fee_type: newFeeType,
+        amount: newFeeAmount,
+        reason: newFeeReason || 'Phát sinh trong quá trình vận hành'
+      });
+      const savedFee = res?.extra_fee || {};
+      const newFee = {
+        id: savedFee.id || Date.now(),
+        type: savedFee.fee_type || newFeeType,
+        fee_type: savedFee.fee_type || newFeeType,
+        amount: Number(savedFee.amount || newFeeAmount),
+        reason: savedFee.reason || newFeeReason || 'Phát sinh trong quá trình vận hành',
+        status: savedFee.status || 'Confirmed',
+        created_at: savedFee.created_at || new Date().toISOString()
+      };
 
-    const updatedList = [...extraFees, newFee];
-    setExtraFees(updatedList);
-    setNewFeeAmount(0);
-    setNewFeeReason('');
+      const updatedList = [...extraFees, newFee];
+      setExtraFees(updatedList);
+      setNewFeeAmount(0);
+      setNewFeeReason('');
 
-    onUpdateOrder?.({
-      ...order,
-      extra_fees_list: updatedList,
-      extra_fees_surcharge: updatedList.reduce((s, f) => s + f.amount, 0)
-    });
-    message.success(`Đã thêm phụ phí: ${newFeeType} (${newFee.amount.toLocaleString()} đ)`);
+      onUpdateOrder?.({
+        ...order,
+        extra_fees_list: updatedList,
+        extra_fees_surcharge: updatedList
+          .filter((f) => String(f.status || '').toUpperCase() !== 'REJECTED')
+          .reduce((s, f) => s + Number(f.amount || 0), 0)
+      });
+      message.success(res?.message || `Đã thêm phụ phí: ${newFee.type} (${newFee.amount.toLocaleString()} đ)`);
+    } catch (err) {
+      console.error('handleAddExtraFee Error:', err);
+      message.error(err?.message || 'Lỗi khi lưu phụ phí lên máy chủ');
+    }
   };
 
   // 7. Xử lý Hủy đơn hàng
@@ -591,32 +600,38 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
         open={open}
         onCancel={onCancel}
         width={980}
-        footer={getOrderDetailsModalFooter({
-          order,
-          isClosed,
-          readOnly,
-          onCancel,
-          savingPrice,
-          handleConfirmPriceAndOrder,
-          isDocsApprovedStage,
-          confirmingDocs,
-          hasRejectedDocs,
-          handleConfirmAllDocuments,
-          contractUploaded,
-          uploadingContract,
-          onClickUploadScannedContract: () => {
-            setActiveTab('3');
-            if (contractInputRef.current) {
-              contractInputRef.current.value = '';
-              contractInputRef.current.click();
-            }
-          },
-          onClickPlanTrip: () => {
-            onCancel();
-            router.push('/dispatcher/trips');
-          },
-          onClickCancelOrder: () => setCancelModalOpen(true)
-        })}
+        footer={
+          <OrderDetailsModalFooter
+            order={order}
+            isClosed={isClosed}
+            readOnly={readOnly}
+            onCancel={onCancel}
+            savingPrice={savingPrice}
+            handleConfirmPriceAndOrder={handleConfirmPriceAndOrder}
+            isDocsApprovedStage={isDocsApprovedStage}
+            confirmingDocs={confirmingDocs}
+            hasRejectedDocs={hasRejectedDocs}
+            handleConfirmAllDocuments={handleConfirmAllDocuments}
+            contractUploaded={contractUploaded}
+            uploadingContract={uploadingContract}
+            onClickUploadScannedContract={() => {
+              setActiveTab('3');
+              if (typeof window !== 'undefined') {
+                setTimeout(() => {
+                  if (contractInputRef.current) {
+                    contractInputRef.current.value = '';
+                    contractInputRef.current.click();
+                  }
+                }, 0);
+              }
+            }}
+            onClickPlanTrip={() => {
+              onCancel();
+              router.push('/dispatcher/trips');
+            }}
+            onClickCancelOrder={() => setCancelModalOpen(true)}
+          />
+        }
       >
         <div className="py-1">
           <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />

@@ -299,10 +299,10 @@ export default function OrderContractTab({
         contract_file: file.name,
         contract_file_data: contractUrl,
         contract_uploaded_at: now,
-        status: 'READY_FOR_PLANNING',
-        web_workflow: {
+        status: res?.order?.status || res?.status || order.status,
+        web_workflow: res?.web_workflow || {
           ...(order.web_workflow || {}),
-          stage: 'CONTRACT_SIGNED',
+          stage: res?.stage || order.web_workflow?.stage || 'CONTRACT_UPLOADED_PENDING_DOCS',
           contract_file: file.name
         }
       });

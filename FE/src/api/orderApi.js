@@ -186,12 +186,26 @@ export const orderApi = {
   },
 
   // 9. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail
-  getOrderByToken: async (token) => {
+  getOrderByToken: async (token, view = 'portal') => {
     try {
-      const data = await fetchWithoutAuth(`/orders/customer-view/${token}`);
+      const data = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=${encodeURIComponent(view)}`);
       return data.order;
     } catch (error) {
       console.error('orderApi.getOrderByToken Error:', error);
+      throw error;
+    }
+  },
+
+  // 9b. Khách hàng: Tra cứu nhanh đơn hàng 2FA tại Trang chủ (Mã đơn + SĐT/Email - BR-24)
+  publicQuickLookupOrder: async ({ order_code, contact }) => {
+    try {
+      const data = await fetchWithoutAuth('/orders/public-quick-lookup', {
+        method: 'POST',
+        body: JSON.stringify({ order_code, contact })
+      });
+      return data.order;
+    } catch (error) {
+      console.error('orderApi.publicQuickLookupOrder Error:', error);
       throw error;
     }
   },
@@ -393,5 +407,25 @@ export const orderApi = {
   getPublicInvoiceFileUrl: (downloadToken, format = 'pdf') => {
     const safeFormat = format === 'xml' ? 'xml' : 'pdf';
     return `${API_URL}/orders/public-invoice-file/${encodeURIComponent(downloadToken)}?format=${safeFormat}`;
+  },
+
+  // 21. Điều phối viên: Cập nhật trạng thái đơn hàng đã giao Vendor thủ công (BF-02/BF-03)
+  updateVendorOrderStatus: async (orderId, payload) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/vendor-status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+    invalidateOrdersCache();
+    return data;
+  },
+
+  // 22. Điều phối viên: Ghi nhận phụ phí phát sinh vào đơn hàng (BR-11/BR-23)
+  addOrderExtraFee: async (orderId, payload) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/extra-fees`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    invalidateOrdersCache();
+    return data;
   }
 };

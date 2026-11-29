@@ -17,6 +17,7 @@ const {
 const {
   getAllOrders,
   getOrderByToken,
+  publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicInvoiceCaptcha,
@@ -48,7 +49,10 @@ const {
   cancelOrder,
   closeOrder,
   splitOrder,
-  redirectOrderToAlsWarehouse
+  redirectOrderToAlsWarehouse,
+  updateVendorOrderStatus,
+  handleVendorStatusWebhook,
+  recordDispatcherExtraFee
 } = require('./order/orderWorkflowController');
 
 module.exports = {
@@ -60,6 +64,7 @@ module.exports = {
   // Query
   getAllOrders,
   getOrderByToken,
+  publicQuickLookupOrder,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicInvoiceCaptcha,
@@ -88,5 +93,8 @@ module.exports = {
   cancelOrder,
   closeOrder,
   splitOrder,
-  redirectOrderToAlsWarehouse
+  redirectOrderToAlsWarehouse,
+  updateVendorOrderStatus,
+  handleVendorStatusWebhook,
+  recordDispatcherExtraFee
 };
