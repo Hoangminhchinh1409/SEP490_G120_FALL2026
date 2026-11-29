@@ -27,6 +27,15 @@ const getTransporter = async () => {
         },
       });
       await realTransporter.verify();
+      const origSendMail = realTransporter.sendMail.bind(realTransporter);
+      realTransporter.sendMail = async (mailOptions = {}) => {
+        const toAddr = String(mailOptions.to || '').trim().toLowerCase();
+        if (!toAddr || /@(test\.vn|test\.com|example\.com|none\.com|invalid)$/i.test(toAddr)) {
+          console.log(`[EmailService] Bỏ qua gửi SMTP thật tới địa chỉ test/mẫu: ${toAddr}`);
+          return { messageId: `skipped-test-${Date.now()}` };
+        }
+        return origSendMail(mailOptions);
+      };
       transporter = realTransporter;
       console.log('[EmailService] SMTP transport connected and verified.');
       return transporter;
