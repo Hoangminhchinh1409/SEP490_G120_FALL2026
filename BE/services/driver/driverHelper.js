@@ -148,11 +148,13 @@ const getActiveTrip = async (userId) => {
     };
   }
 
-  // Xác định điểm dừng kế tiếp cần thực hiện (điểm dừng chưa hoàn thành 'Done')
+  // Xác định điểm dừng kế tiếp cần thực hiện (điểm dừng chưa hoàn thành 'Done' / 'Completed')
   let currentStop = null;
   if (trip && trip.stops && trip.stops.length > 0) {
     currentStop =
-      trip.stops.find((s) => s.status !== "Done") ||
+      trip.stops.find(
+        (s) => !["DONE", "COMPLETED"].includes(String(s.status || "").trim().toUpperCase()),
+      ) ||
       trip.stops[trip.stops.length - 1];
   }
 

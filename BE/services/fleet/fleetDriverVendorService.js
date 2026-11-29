@@ -25,7 +25,7 @@ const getAllDrivers = async () => {
       },
       select: {
         driver_id: true,
-        trips: { select: { trip_code: true } }
+        trips: { select: { trip_code: true, status: true, planned_start: true, planned_duration: true } }
       }
     }).catch(() => []),
     prisma.trip_drivers.findMany({
@@ -52,10 +52,24 @@ const getAllDrivers = async () => {
   ]);
 
   const activeTripByDriver = new Map();
+  const activeTripWindowsByDriver = new Map();
   for (const row of openAssignments || []) {
     const key = String(row.driver_id);
+    const tr = row.trips;
     if (!activeTripByDriver.has(key)) {
-      activeTripByDriver.set(key, row.trips?.trip_code || 'ACTIVE');
+      activeTripByDriver.set(key, tr?.trip_code || 'ACTIVE');
+    }
+    if (tr?.planned_start) {
+      const startMs = new Date(tr.planned_start).getTime();
+      const durMins = Number(tr.planned_duration) > 0 ? Number(tr.planned_duration) : 60;
+      const endMs = startMs + durMins * 60000;
+      if (!activeTripWindowsByDriver.has(key)) activeTripWindowsByDriver.set(key, []);
+      activeTripWindowsByDriver.get(key).push({
+        trip_code: tr.trip_code || 'ACTIVE',
+        status: tr.status || 'Assigned',
+        planned_start: tr.planned_start,
+        planned_end: new Date(endMs).toISOString()
+      });
     }
   }
 
@@ -140,6 +154,7 @@ const getAllDrivers = async () => {
       is_on_leave_today: isOnLeaveToday,
       assigned_truck: d.assigned_truck || null,
       current_trip: activeTripCode,
+      active_trip_windows: activeTripWindowsByDriver.get(driverKey) || [],
       has_active_trip: hasActiveTrip,
       status: status,
       raw_status: d.status

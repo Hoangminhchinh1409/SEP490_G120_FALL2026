@@ -1,3 +1,4 @@
+const prisma = require('../config/prisma');
 const driverModel = require('../models/driverModel');
 const fleetModel = require('../models/fleetModel');
 const {
@@ -35,7 +36,37 @@ const getTruckCategory = (payloadKg) => {
 };
 
 const getAllTrucks = async () => {
-  const trucks = await fleetModel.findAllTrucks();
+  const [trucks, openTruckTrips] = await Promise.all([
+    fleetModel.findAllTrucks(),
+    prisma.trip_trucks.findMany({
+      where: {
+        trips: {
+          status: { in: ['Assigned', 'Accepted', 'In Progress', 'In Transit', 'Loading Started', 'Loading Done'] }
+        }
+      },
+      select: {
+        truck_id: true,
+        trips: { select: { trip_code: true, status: true, planned_start: true, planned_duration: true } }
+      }
+    }).catch(() => [])
+  ]);
+
+  const truckTripWindows = new Map();
+  for (const row of openTruckTrips || []) {
+    const tr = row.trips;
+    if (!tr?.planned_start) continue;
+    const key = String(row.truck_id);
+    const startMs = new Date(tr.planned_start).getTime();
+    const durMins = Number(tr.planned_duration) > 0 ? Number(tr.planned_duration) : 60;
+    if (!truckTripWindows.has(key)) truckTripWindows.set(key, []);
+    truckTripWindows.get(key).push({
+      trip_code: tr.trip_code || 'ACTIVE',
+      status: tr.status || 'Assigned',
+      planned_start: tr.planned_start,
+      planned_end: new Date(startMs + durMins * 60000).toISOString()
+    });
+  }
+
   const now = new Date();
 
   return (trucks || []).map((t) => {
@@ -133,7 +164,8 @@ const getAllTrucks = async () => {
       maintenance_progress_pct: maintenanceProgressPct,
       maintenance_status: maintenanceStatus,
       downtime_hours: downtimeHours,
-      service_garage: garageName
+      service_garage: garageName,
+      active_trip_windows: truckTripWindows.get(String(t.id)) || []
     };
   });
 };

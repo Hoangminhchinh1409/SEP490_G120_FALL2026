@@ -202,14 +202,14 @@ export default function DriverDeviceGpsCard({ trip, message }) {
       : "0.0";
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+    <div className="bg-slate-900/90 rounded-2xl border border-slate-800 shadow-lg p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+            className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
               isLiveTracking
-                ? "bg-emerald-50 text-emerald-600"
-                : "bg-indigo-50 text-indigo-600"
+                ? "bg-emerald-950/70 border-emerald-500/40 text-emerald-400"
+                : "bg-blue-950/70 border-blue-500/40 text-blue-400"
             }`}
           >
             {isLiveTracking ? (
@@ -219,15 +219,15 @@ export default function DriverDeviceGpsCard({ trip, message }) {
             )}
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900 m-0 leading-tight">
+            <h3 className="text-sm font-bold text-white m-0 leading-tight">
               GPS Thiết bị thực tế (Auto Live)
             </h3>
-            <p className="text-[11px] text-slate-500 m-0 mt-0.5">{statusText}</p>
+            <p className="text-[11px] text-slate-400 m-0 mt-0.5">{statusText}</p>
           </div>
         </div>
 
         {syncInfo?.synced_to_map && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">
             <CheckCircle2 size={11} /> Live Map
           </span>
         )}
@@ -238,7 +238,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           type="button"
           onClick={handleGetGpsOnce}
           disabled={fetching}
-          className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-60 transition cursor-pointer"
+          className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-xs font-bold hover:bg-slate-700 disabled:opacity-60 transition cursor-pointer"
         >
           <LocateFixed size={15} className={fetching ? "animate-spin" : ""} />
           <span>{fetching ? "Đang lấy GPS..." : "Cập nhật ngay"}</span>
@@ -249,8 +249,8 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           onClick={handleToggleLiveTracking}
           className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
             isLiveTracking
-              ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
-              : "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+              ? "bg-rose-950/70 text-rose-300 border-rose-500/40 hover:bg-rose-900/70"
+              : "bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500"
           }`}
         >
           <Radio size={15} className={isLiveTracking ? "animate-pulse" : ""} />
@@ -259,7 +259,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
       </div>
 
       {errorText && (
-        <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+        <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs">
           <AlertCircle size={14} className="shrink-0 mt-0.5" />
           <span>{errorText}</span>
         </div>
@@ -268,41 +268,41 @@ export default function DriverDeviceGpsCard({ trip, message }) {
       {gpsData && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
                 Vĩ độ (Lat)
               </div>
-              <div className="font-mono font-bold text-slate-800 mt-0.5">
+              <div className="font-mono font-bold text-slate-100 mt-0.5">
                 {gpsData.latitude.toFixed(6)}
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
                 Kinh độ (Lng)
               </div>
-              <div className="font-mono font-bold text-slate-800 mt-0.5">
+              <div className="font-mono font-bold text-slate-100 mt-0.5">
                 {gpsData.longitude.toFixed(6)}
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
                 Độ chính xác
               </div>
-              <div className="font-mono font-bold text-slate-800 mt-0.5">
+              <div className="font-mono font-bold text-slate-100 mt-0.5">
                 ±{Math.round(gpsData.accuracy || 0)} m
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
                 Tốc độ
               </div>
-              <div className="font-mono font-bold text-slate-800 mt-0.5">
+              <div className="font-mono font-bold text-slate-100 mt-0.5">
                 {speedKmh} km/h
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
             <span>
               Cập nhật:{" "}
               {new Date(gpsData.timestamp).toLocaleTimeString("vi-VN")}
@@ -311,7 +311,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
             <button
               type="button"
               onClick={() => setShowRawJson((v) => !v)}
-              className="inline-flex items-center gap-1 text-indigo-600 font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
+              className="inline-flex items-center gap-1 text-blue-400 font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
             >
               <Code2 size={12} />
               <span>{showRawJson ? "Ẩn JSON" : "Xem JSON"}</span>

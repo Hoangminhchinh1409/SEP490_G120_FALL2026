@@ -647,7 +647,7 @@ const recordDelivery = async (userId, tripId, stopId, deliveryData) => {
   // 5. Kiểm tra xem có phải điểm dừng cuối cùng của chuyến không
   const allStops = trip.stops || [];
   const remainingIncompleteStops = allStops.filter(
-    (s) => s.id !== stopId && s.status !== "Done",
+    (s) => s.id !== stopId && !["DONE", "COMPLETED"].includes(String(s.status || "").trim().toUpperCase()),
   );
 
   let isTripCompleted = false;
@@ -889,7 +889,9 @@ const recordStopEvent = async (
     }
 
     const remainingStops =
-      trip.stops?.filter((s) => s.id !== stopId && s.status !== "Done") || [];
+      trip.stops?.filter(
+        (s) => s.id !== stopId && !["DONE", "COMPLETED"].includes(String(s.status || "").trim().toUpperCase()),
+      ) || [];
     const hasUnclosedRefusedOrder = (trip.stops || []).some((s) => {
       if (s.id === stopId && isReturnWarehouseStop(stop)) return false;
       const st = String(s.order?.status || "")

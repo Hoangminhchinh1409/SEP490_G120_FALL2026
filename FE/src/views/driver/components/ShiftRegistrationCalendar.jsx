@@ -3,84 +3,58 @@ import React from "react";
 import { Tag } from "antd";
 import {
   Clock,
-  Lock,
   MapPin,
   Truck,
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
 import dayjs from "dayjs";
-import {
-  formatShiftSummaryText,
-  isSystemAutoAssigned,
-  TRIP_STATUS_LABELS,
-} from "./shiftRegistrationHelpers";
+import { TRIP_STATUS_LABELS } from "./shiftRegistrationHelpers";
 
-const renderStatusBadge = (shift) => {
-  if (!shift) {
+const renderDayStatusBadge = ({ dayLeave, dayTrips }) => {
+  if (dayLeave?.status === "APPROVED") {
     return (
-      <Tag className="!m-0 !rounded-full !border-slate-700 !bg-slate-800/70 !text-slate-400 !text-[11px] !px-2.5">
-        Chưa xếp lịch
+      <Tag className="!m-0 !rounded-full !border-slate-600 !bg-slate-800 !text-slate-300 !text-[11px] !px-2.5">
+        🛌 Nghỉ phép
       </Tag>
     );
   }
-  if (shift.status === "Approved" && isSystemAutoAssigned(shift)) {
-    return (
-      <Tag
-        icon={<Lock size={11} className="inline mr-1" />}
-        className="!m-0 !rounded-full !border-amber-600/50 !bg-amber-950/60 !text-amber-300 !text-[11px] !px-2.5"
-      >
-        Tự động xếp (Cố định)
-      </Tag>
-    );
-  }
-  if (shift.status === "Approved") {
-    return (
-      <Tag
-        icon={<CheckCircle2 size={11} className="inline mr-1" />}
-        className="!m-0 !rounded-full !border-emerald-600/50 !bg-emerald-950/60 !text-emerald-300 !text-[11px] !px-2.5"
-      >
-        Đã duyệt (Cố định)
-      </Tag>
-    );
-  }
-  if (shift.status === "Requested" && isSystemAutoAssigned(shift)) {
-    return (
-      <Tag
-        icon={<Lock size={11} className="inline mr-1" />}
-        className="!m-0 !rounded-full !border-amber-600/50 !bg-amber-950/60 !text-amber-300 !text-[11px] !px-2.5"
-      >
-        Tự động xếp (Chờ duyệt)
-      </Tag>
-    );
-  }
-  if (shift.status === "Requested") {
+  if (dayLeave?.status === "PENDING") {
     return (
       <Tag
         icon={<Clock size={11} className="inline mr-1" />}
+        className="!m-0 !rounded-full !border-amber-600/50 !bg-amber-950/60 !text-amber-300 !text-[11px] !px-2.5"
+      >
+        Chờ duyệt nghỉ
+      </Tag>
+    );
+  }
+  if (dayTrips.length > 0) {
+    return (
+      <Tag
+        icon={<Truck size={11} className="inline mr-1" />}
         className="!m-0 !rounded-full !border-blue-500/50 !bg-blue-950/60 !text-blue-300 !text-[11px] !px-2.5"
       >
-        Chờ duyệt
+        {dayTrips.length} chuyến
       </Tag>
     );
   }
-  if (shift.status === "Rejected") {
-    return (
-      <Tag className="!m-0 !rounded-full !border-red-600/50 !bg-red-950/60 !text-red-300 !text-[11px] !px-2.5">
-        Đã từ chối
-      </Tag>
-    );
-  }
-  return <Tag>{shift.status}</Tag>;
+  return (
+    <Tag
+      icon={<CheckCircle2 size={11} className="inline mr-1" />}
+      className="!m-0 !rounded-full !border-emerald-600/50 !bg-emerald-950/60 !text-emerald-300 !text-[11px] !px-2.5"
+    >
+      Sẵn sàng
+    </Tag>
+  );
 };
 
 export default function ShiftRegistrationCalendar({
   selectedMonday,
   weekEnd,
-  activeWeekShifts,
   weekTripsCount,
   weekDaysList,
-  leaveRequests,
+  leaveRequests = [],
   onNavigateTrip,
 }) {
   return (
@@ -93,8 +67,6 @@ export default function ShiftRegistrationCalendar({
             {weekEnd.format("DD/MM")})
           </h2>
           <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>{activeWeekShifts.length}/7 ngày có ca</span>
-            <span>•</span>
             <span className="text-blue-300 font-semibold">
               {weekTripsCount} chuyến được giao
             </span>
@@ -103,7 +75,14 @@ export default function ShiftRegistrationCalendar({
 
         <div className="divide-y divide-slate-800/80">
           {weekDaysList.map(
-            ({ dateObj, dateStr, dayName, isToday, shift, dayTrips }) => {
+            ({ dateObj, dateStr, dayName, isToday, dayTrips }) => {
+              const dayLeave = (leaveRequests || []).find(
+                (lr) =>
+                  ["APPROVED", "PENDING"].includes(String(lr.status || "").toUpperCase()) &&
+                  Array.isArray(lr.leave_dates) &&
+                  lr.leave_dates.includes(dateStr)
+              );
+
               return (
                 <div key={dateStr} className="py-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -119,22 +98,18 @@ export default function ShiftRegistrationCalendar({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        {formatShiftSummaryText(shift)}
+                        {dayLeave?.status === "APPROVED"
+                          ? "Đã được duyệt nghỉ phép"
+                          : dayLeave?.status === "PENDING"
+                          ? "Đang chờ quản lý duyệt đơn xin nghỉ"
+                          : dayTrips.length > 0
+                          ? `Có ${dayTrips.length} chuyến được giao trong ngày`
+                          : "Sẵn sàng nhận chuyến điều phối"}
                       </div>
-                      {shift?.note &&
-                        !shift.note.includes("Đăng ký ca cố định cả tuần") && (
-                          <div className="text-[10px] text-slate-500 mt-0.5 truncate max-w-[210px]">
-                            {shift.note}
-                          </div>
-                        )}
-                      {shift?.rejection_reason &&
-                        shift.status === "Rejected" && (
-                          <div className="text-[11px] text-red-400 mt-0.5">
-                            Lý do từ chối: {shift.rejection_reason}
-                          </div>
-                        )}
                     </div>
-                    <div className="shrink-0">{renderStatusBadge(shift)}</div>
+                    <div className="shrink-0">
+                      {renderDayStatusBadge({ dayLeave, dayTrips })}
+                    </div>
                   </div>
 
                   {dayTrips.length > 0 && (
