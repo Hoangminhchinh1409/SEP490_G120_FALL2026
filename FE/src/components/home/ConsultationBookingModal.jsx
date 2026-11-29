@@ -270,33 +270,58 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
           message.error(`Vui lòng nhập tên hàng hóa cho mặt hàng #${i + 1}`);
           return;
         }
+        if (it.cargo_name.trim().length > 255) {
+          message.error(`Tên hàng hóa cho mặt hàng #${i + 1} quá dài (tối đa 255 ký tự)`);
+          return;
+        }
         if (!it.cargo_type) {
           message.error(`Vui lòng chọn loại hàng cho mặt hàng #${i + 1}`);
           return;
         }
-        if (!it.weight || it.weight <= 0) {
+        if (!it.weight || Number(it.weight) <= 0) {
           message.error(`Vui lòng nhập trọng lượng hợp lệ cho mặt hàng #${i + 1}`);
+          return;
+        }
+        if (it.package_count !== null && it.package_count !== undefined && it.package_count !== '') {
+          const qtyNum = Number(it.package_count);
+          if (!Number.isInteger(qtyNum) || qtyNum < 1) {
+            message.error(`Số lượng cho mặt hàng #${i + 1} phải là số nguyên >= 1`);
+            return;
+          }
+        }
+      }
+
+      const phoneRegex = /^(0[35789])[0-9]{8}$/;
+      const cleanCustomerPhone = String(formValues.customer_phone || '').trim().replace(/[\s.-]/g, '');
+      if (!phoneRegex.test(cleanCustomerPhone)) {
+        message.error('Số điện thoại khách hàng không hợp lệ (gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09)');
+        return;
+      }
+      const cleanReceiverPhone = String(formValues.receiver_phone || '').trim().replace(/[\s.-]/g, '');
+      if (!phoneRegex.test(cleanReceiverPhone)) {
+        message.error('Số điện thoại người nhận hàng không hợp lệ (gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09)');
+        return;
+      }
+      if (formValues.customer_tax_code && String(formValues.customer_tax_code).trim()) {
+        const cleanTax = String(formValues.customer_tax_code).trim();
+        if (!/^[0-9]{10}(-[0-9]{3})?$|^[0-9]{13}$/.test(cleanTax)) {
+          message.error('Mã số thuế phải gồm 10 hoặc 13 chữ số');
+          return;
+        }
+      }
+      if (shippingDirection === 'EXPORT' && formValues.flight_datetime) {
+        const flightDt = new Date(formValues.flight_datetime);
+        if (Number.isNaN(flightDt.getTime()) || flightDt.getTime() < Date.now()) {
+          message.error('Lịch bay dự kiến của đơn xuất khẩu không được ở quá khứ');
           return;
         }
       }
 
-      // Validate tải trọng xe: Trọng lượng hàng không được vượt quá tải trọng tối đa của loại xe đã chọn
-      const selectedVehicleKey = formValues.vehicle_type_required || 'TRUCK_2.5T';
-      const vehicleSpec = getVehicleSpecByKey(selectedVehicleKey);
+      // Giới hạn tối đa 4.000 kg / đơn hàng trên form khách hàng (BUG-OF-04: không chặn theo tải trọng xe khách chọn vì điều phối viên sẽ chốt xe sau)
       const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
-
-      if (vehicleSpec && effectiveWeight > vehicleSpec.maxPayloadKg) {
-        const recommendedName = vehicleRecommendation?.recommendedSpec?.label || 'loại xe có tải trọng lớn hơn';
+      if (effectiveWeight > 4000) {
         message.error(
-          `Lô hàng (${effectiveWeight.toLocaleString('vi-VN')} kg) vượt quá tải trọng tối đa của ${vehicleSpec.label} (${vehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg). Vui lòng chọn ${recommendedName} phù hợp hơn!`
-        );
-        return;
-      }
-
-      // Validate kích thước lòng thùng & thể tích: Không cho phép chọn loại xe quá nhỏ không thể xếp vừa toàn bộ kiện hàng
-      if (vehicleRecommendation && vehicleRecommendation.status === 'UNDER_CAPACITY') {
-        message.error(
-          `Loại xe đã chọn (${vehicleRecommendation.customerSpec.label}) không đủ không gian chứa toàn bộ các kiện hàng. Vui lòng chọn ${vehicleRecommendation.recommendedSpec.label} để đảm bảo xếp đủ hàng!`
+          `Tổng khối lượng đơn hàng (${effectiveWeight.toLocaleString('vi-VN')} kg) vượt quá giới hạn tối đa 4.000 kg của form trực tuyến. Vui lòng gọi trực tiếp điều phối viên để được hỗ trợ!`
         );
         return;
       }
@@ -347,16 +372,23 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         customs_service_required: customsServiceRequired,
         customs_fee: customsServiceRequired ? CUSTOMS_SERVICE_FEE : 0,
         estimated_price: estimatedPricing.totalRate,
-        items: cargoItems,
-        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count} ${it.package_unit})`).join(', '),
+        items: cargoItems.map((it) => ({
+          ...it,
+          package_count: it.package_count ?? 1,
+          package_unit: it.package_unit || (it.cargo_type === 'BULK' ? 'Chuyến' : 'Kiện'),
+          length_cm: it.length_cm || null,
+          width_cm: it.width_cm || null,
+          height_cm: it.height_cm || null,
+        })),
+        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count || 1} ${it.package_unit || 'Kiện'})`).join(', '),
         cargo_type: cargoItems[0]?.cargo_type || 'GENERAL',
         package_count: totals.totalCount,
         package_unit: cargoItems.length > 1 ? 'Loại hàng kết hợp' : (cargoItems[0]?.package_unit || 'Kiện'),
         weight: parseFloat(totals.actualWeight),
         chargeable_weight: parseFloat(totals.chargeableWeight),
-        length_cm: cargoItems[0]?.length_cm || 0,
-        width_cm: cargoItems[0]?.width_cm || 0,
-        height_cm: cargoItems[0]?.height_cm || 0,
+        length_cm: cargoItems[0]?.length_cm || null,
+        width_cm: cargoItems[0]?.width_cm || null,
+        height_cm: cargoItems[0]?.height_cm || null,
         pickup_location_id: shippingDirection === 'IMPORT' && typeof selectedPickupPreset === 'number' ? selectedPickupPreset : null,
         delivery_location_id: shippingDirection === 'EXPORT' && typeof selectedDeliveryPreset === 'number' ? selectedDeliveryPreset : null,
         pickup_coords: pickupCoords,

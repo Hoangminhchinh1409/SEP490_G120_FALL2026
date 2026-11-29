@@ -6,13 +6,15 @@ const {
   generateTrackingToken,
   saveOrderMeta,
 } = require("../../services/orderHelperService");
-const { validateVietnamAddressText } = require("../../utils/addressValidator");
+const {
+  resolveAlsLocationIdIfValid,
+} = require("../../services/orderHelperService");
 const {
   toDateObj,
-  getVehicleMaxPayload,
   getNextDispatcherForWebOrder,
   resolveOrderPickupAndDeliveryLocations,
-  calculateConsultationCargoMetrics,
+  validateConsultationOrderInput,
+  buildConsultationCargoRows,
   validateDirectOrderInput,
   buildDirectOrderCargoRows,
 } = require("./orderCreationHelper");
@@ -21,200 +23,85 @@ const {
 const createConsultationOrder = async (req, res) => {
   try {
     const {
-      customer_name,
-      customer_phone,
-      customer_email,
-      customer_tax_code,
-      pickup_address,
       pickup_coords,
-      delivery_address,
       delivery_coords,
-      cargo_name,
-      cargo_type,
-      package_count,
-      package_unit,
-      length_cm,
-      width_cm,
-      height_cm,
-      weight,
-      items,
       notes,
-      receiver_name,
-      receiver_phone,
       required_pickup_date,
       vehicle_type_required,
       loading_unloading_required,
       declared_value_usd,
       authorized_bank,
-      accounting_email,
       flight_arrival_date,
       flight_arrival_time,
       flight_datetime,
       export_pickup_suggestion,
-    } = req.body;
+    } = req.body || {};
 
-    // Validate bắt buộc & định dạng cho đơn tư vấn Web (BUG-SYS-02)
-    if (!customer_name || !String(customer_name).trim()) {
-      return res.status(400).json({ message: "Vui lòng nhập tên khách hàng / tên công ty" });
-    }
-    const cleanPhoneInput = String(customer_phone || "").trim().replace(/[\s.-]/g, "");
-    if (!cleanPhoneInput || !/^(0[3|5|7|8|9])[0-9]{8}$/.test(cleanPhoneInput)) {
-      return res.status(400).json({ message: "Số điện thoại khách hàng không hợp lệ (gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09)" });
-    }
-    const cleanEmailInput = String(customer_email || "").trim();
-    if (!cleanEmailInput || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmailInput)) {
-      return res.status(400).json({ message: "Email khách hàng không hợp lệ" });
-    }
-    if (!req.body.pickup_location_id && (!pickup_address || !String(pickup_address).trim())) {
-      return res.status(400).json({ message: "Vui lòng chọn hoặc nhập điểm lấy hàng" });
-    }
-    if (!req.body.delivery_location_id && (!delivery_address || !String(delivery_address).trim())) {
-      return res.status(400).json({ message: "Vui lòng chọn hoặc nhập điểm giao hàng" });
-    }
-    const hasConsultItems = Array.isArray(items) && items.length > 0;
-    const primaryConsultCargo = hasConsultItems ? items[0]?.cargo_name : cargo_name;
-    if (!primaryConsultCargo || !String(primaryConsultCargo).trim()) {
-      return res.status(400).json({ message: "Vui lòng nhập tên mặt hàng vận chuyển" });
+    // 1. Kiểm tra chặt chẽ dữ liệu đầu vào trước khi ghi DB (BUG-OF-01, BUG-OF-02, BUG-OF-04, BUG-OF-05, BUG-OF-06)
+    const validated = validateConsultationOrderInput(req.body || {});
+    if (validated.error) {
+      return res.status(400).json({ message: validated.error });
     }
 
-    // Validate chống nhập địa chỉ gõ bừa/vô nghĩa cho các điểm giao nhận không phải kho ALS
-    if (
-      !req.body.pickup_location_id &&
-      pickup_address &&
-      String(pickup_address).trim()
-    ) {
-      const pCheck = validateVietnamAddressText(pickup_address);
-      if (!pCheck.valid) {
-        return res
-          .status(400)
-          .json({ message: `Điểm lấy hàng không hợp lệ: ${pCheck.reason}` });
+    const {
+      cleanCustomerName,
+      cleanCustomerPhone,
+      cleanCustomerEmail,
+      cleanTaxCode,
+      cleanAccountingEmail,
+      hasPickupLocId,
+      hasDeliveryLocId,
+      cleanPickupAddress,
+      cleanDeliveryAddress,
+      cleanReceiverName,
+      cleanReceiverPhone,
+      normalizedDirection,
+      items: validatedItems,
+      totalActualWeight,
+      totalChargeableWeight,
+      totalPackages,
+    } = validated;
+
+    if (hasPickupLocId && !cleanPickupAddress) {
+      const validPickupId = await resolveAlsLocationIdIfValid(req.body.pickup_location_id);
+      if (!validPickupId) {
+        return res.status(400).json({ message: "Điểm lấy hàng không hợp lệ" });
       }
     }
-    if (
-      !req.body.delivery_location_id &&
-      delivery_address &&
-      String(delivery_address).trim()
-    ) {
-      const dCheck = validateVietnamAddressText(delivery_address);
-      if (!dCheck.valid) {
-        return res
-          .status(400)
-          .json({ message: `Điểm giao hàng không hợp lệ: ${dCheck.reason}` });
-      }
-    }
-
-    // 1. Tìm hoặc tạo Customer (kèm Mã số thuế)
-    let customerId = 16;
-    const cleanPhone = (customer_phone || "").replace(/[^0-9]/g, "");
-    const taxCode = customer_tax_code || cleanPhone.slice(-10) || "0988123456";
-
-    const existingCust = await prisma.customers.findFirst({
-      where: {
-        OR: [
-          { email: customer_email || "none@none.com" },
-          { tax_code: taxCode },
-        ],
-      },
-      select: { id: true },
-    });
-
-    let isNewCustomer = false;
-    if (existingCust) {
-      customerId = Number(existingCust.id);
-    } else {
-      isNewCustomer = true;
-      try {
-        const newCust = await prisma.customers.create({
-          data: {
-            company_name: customer_name || "Khách hàng trực tuyến",
-            contact_person: customer_name || "Khách hàng",
-            phone: cleanPhone || "0988123456",
-            tax_code: taxCode,
-            registered_address: pickup_address || delivery_address || "Hà Nội",
-            email: customer_email || "client@nexlog.vn",
-            created_by: 1n,
-          },
-          select: { id: true },
-        });
-        if (newCust) {
-          customerId = Number(newCust.id);
-        }
-      } catch (custErr) {
-        console.error("Error creating customer:", custErr);
+    if (hasDeliveryLocId && !cleanDeliveryAddress) {
+      const validDeliveryId = await resolveAlsLocationIdIfValid(req.body.delivery_location_id);
+      if (!validDeliveryId) {
+        return res.status(400).json({ message: "Điểm giao hàng không hợp lệ" });
       }
     }
 
     const finalPickupAddress =
-      (pickup_address || "").trim() ||
+      cleanPickupAddress ||
       "Cảng Hàng không Quốc tế Nội Bài, Sóc Sơn, Hà Nội";
     const finalDeliveryAddress =
-      (delivery_address || "").trim() || "KCN Tiên Sơn, Bắc Ninh";
+      cleanDeliveryAddress || "Cảng Hàng không Quốc tế Nội Bài, Sóc Sơn, Hà Nội";
 
-    // 2. Lấy hoặc tạo Location cho điểm lấy và điểm giao
-    const { pickupLocationId, deliveryLocationId } =
-      await resolveOrderPickupAndDeliveryLocations({
-        pickupLocationIdInput: req.body.pickup_location_id,
-        deliveryLocationIdInput: req.body.delivery_location_id,
-        finalPickupAddress,
-        finalDeliveryAddress,
-        pickupCustomerId: pickup_address ? customerId : null,
-        deliveryCustomerId: delivery_address ? customerId : null,
-        pickupCoords: pickup_coords,
-        deliveryCoords: delivery_coords,
-        contactName: customer_name,
-        contactPhone: cleanPhone,
-        isNewCustomer,
-      });
+    const isCustomsRequired =
+      req.body.customs_service_required === true ||
+      req.body.customs_service_required === "true" ||
+      Number(req.body.customs_fee) > 0;
+    const customsFeeAmount = isCustomsRequired
+      ? Number(req.body.customs_fee) > 0
+        ? Math.round(Number(req.body.customs_fee))
+        : 500000
+      : 0;
 
-    // 3. Tính toán trọng lượng (hỗ trợ nhiều loại hàng hóa)
-    const {
-      actualWeight,
-      chargeableWeight,
-      finalCargoDesc,
-      totalPackages,
-      l,
-      w,
-      h,
-    } = calculateConsultationCargoMetrics({
-      weight,
-      cargo_name,
-      cargo_type,
-      package_count,
-      length_cm,
-      width_cm,
-      height_cm,
-      items,
-    });
-
-    // BUG-SYS-01: Giới hạn tối đa 4.000 kg / đơn hàng theo SRS & Validate quá tải trọng xe
-    const effectiveWeightConsultation = Math.max(
-      actualWeight,
-      chargeableWeight,
-    );
-    if (effectiveWeightConsultation <= 0) {
-      return res.status(400).json({
-        message: "Trọng lượng hàng hóa không hợp lệ (phải lớn hơn 0 kg).",
-      });
-    }
-    if (effectiveWeightConsultation > 4000) {
-      return res.status(400).json({
-        message: `Khối lượng đơn hàng (${effectiveWeightConsultation.toLocaleString("vi-VN")} kg) vượt quá giới hạn tối đa 4.000 kg mỗi đơn theo quy định vận chuyển.`,
-      });
-    }
-    const maxPayloadConsultation = getVehicleMaxPayload(vehicle_type_required);
-    if (effectiveWeightConsultation > maxPayloadConsultation) {
-      return res.status(400).json({
-        message: `Lô hàng nặng ${effectiveWeightConsultation.toLocaleString("vi-VN")} kg vượt quá tải trọng tối đa của loại xe ${vehicle_type_required || "đã chọn"} (${maxPayloadConsultation.toLocaleString("vi-VN")} kg). Vui lòng chọn xe có tải trọng lớn hơn!`,
-      });
-    }
+    // 2. Tìm điều phối viên nhận đơn Web xoay vòng (Least Loaded Round-Robin)
+    const assignedDispatcherId = await getNextDispatcherForWebOrder();
+    const dispatcherBigId = BigInt(Number(assignedDispatcherId));
 
     const randomCode = ensureNexOrderCode(generateNexOrderCode());
     const token = generateTrackingToken();
 
     const metadata = {
-      shipping_direction: req.body.shipping_direction || "IMPORT",
-      pickup_address: finalPickupAddress,
-      delivery_address: finalDeliveryAddress,
+      shipping_direction: normalizedDirection,
+      pickup_address: cleanPickupAddress || finalPickupAddress,
+      delivery_address: cleanDeliveryAddress || finalDeliveryAddress,
       pickup_coords: pickup_coords || { lat: 21.2187, lng: 105.8042 },
       delivery_coords: delivery_coords || null,
       estimated_distance_km: parseFloat(req.body.estimated_distance_km) || 0,
@@ -228,12 +115,17 @@ const createConsultationOrder = async (req, res) => {
       export_pickup_suggestion: export_pickup_suggestion || null,
       required_pickup_date: required_pickup_date || flight_arrival_date || null,
       operating_time_slot: req.body.operating_time_slot || "FULL_DAY",
-      customer_email: customer_email || null,
-      customer_tax_code: taxCode,
-      accounting_email: accounting_email || customer_email || null,
+      customer_email: cleanCustomerEmail,
+      customer_tax_code: cleanTaxCode,
+      accounting_email: cleanAccountingEmail || cleanCustomerEmail,
       authorized_bank: authorized_bank || "Vietcombank",
-      items: items || null,
-      user_note: notes || null,
+      customs_service_required: isCustomsRequired,
+      customs_fee: customsFeeAmount,
+      package_count: totalPackages,
+      weight: totalActualWeight,
+      chargeable: totalChargeableWeight,
+      items: validatedItems,
+      user_note: notes ? String(notes).trim() : null,
       request_split_trucks: Boolean(req.body.request_split_trucks),
       split_details: req.body.split_details || null,
       web_workflow: {
@@ -243,108 +135,170 @@ const createConsultationOrder = async (req, res) => {
       },
     };
 
-    // 4. Tìm điều phối viên nhận đơn Web xoay vòng (Least Loaded Round-Robin)
-    const assignedDispatcherId = await getNextDispatcherForWebOrder();
+    // 3. Thực thi toàn bộ tạo khách hàng, địa điểm, đơn hàng, các dòng hàng hóa, hải quan & metadata trong Transaction (BUG-OF-08)
+    const createdOrderRaw = await prisma.$transaction(async (tx) => {
+      // 3a. Tìm khách cũ chỉ theo MST hoặc Email (BUG-OF-03); nếu không có thì tạo khách mới với tax_code null nếu trống
+      const lookupConditions = [
+        { email: { equals: cleanCustomerEmail, mode: "insensitive" } },
+      ];
+      if (cleanTaxCode) {
+        lookupConditions.unshift({ tax_code: cleanTaxCode });
+      }
 
-    // 5. Insert vào bảng orders
-    const createdOrderRaw = await prisma.orders.create({
-      data: {
-        order_code: randomCode,
-        order_type:
-          req.body.shipping_direction === "EXPORT" ? "Export" : "Import",
-        customer_id: BigInt(customerId),
-        tracking_token: token,
-        pickup_location_id: BigInt(Number(pickupLocationId)),
-        delivery_location_id: BigInt(Number(deliveryLocationId)),
-        receiver_name:
-          (receiver_name && (receiver_name + "").trim()) ||
-          customer_name ||
-          "Khách hàng trực tuyến",
-        receiver_phone:
-          (receiver_phone && (receiver_phone + "").replace(/[^0-9]/g, "")) ||
-          cleanPhone ||
-          "0988123456",
-        agreed_price: 0n,
-        status: "DRAFT",
-        source: "Web",
-        responsible_dispatcher_id: BigInt(Number(assignedDispatcherId)),
-        created_by: BigInt(Number(assignedDispatcherId)),
-        requested_pickup_date: toDateObj(
-          required_pickup_date || req.body.flight_arrival_date,
-        ),
-        truck_type_requested: vehicle_type_required || "TRUCK_2.5T",
-        loading_request:
-          loading_unloading_required === true ||
-          loading_unloading_required === "true"
-            ? "YES"
-            : "NO",
-        warehouse_type: "ALS warehouse",
-        customer_agrees_to_grouping: false,
-        document_status: "Pending Documents",
-        is_closed: false,
-        waiting_too_long: false,
-        late_risk: false,
-      },
+      const existingCust = await tx.customers.findFirst({
+        where: { OR: lookupConditions },
+        select: { id: true },
+      });
+
+      let customerId;
+      let isNewCustomer = false;
+      if (existingCust) {
+        customerId = Number(existingCust.id);
+      } else {
+        isNewCustomer = true;
+        const newCust = await tx.customers.create({
+          data: {
+            company_name: cleanCustomerName,
+            contact_person: cleanCustomerName.slice(0, 100),
+            phone: cleanCustomerPhone,
+            tax_code: cleanTaxCode,
+            registered_address: (
+              cleanDeliveryAddress ||
+              cleanPickupAddress ||
+              "Hà Nội"
+            ).slice(0, 255),
+            email: cleanCustomerEmail,
+            created_by: 1n,
+          },
+          select: { id: true },
+        });
+        if (!newCust || !newCust.id) {
+          throw new Error("Không thể khởi tạo thông tin khách hàng");
+        }
+        customerId = Number(newCust.id);
+      }
+
+      // 3b. Lấy hoặc tạo Location cho điểm lấy và điểm giao
+      const { pickupLocationId, deliveryLocationId } =
+        await resolveOrderPickupAndDeliveryLocations({
+          pickupLocationIdInput: req.body.pickup_location_id,
+          deliveryLocationIdInput: req.body.delivery_location_id,
+          finalPickupAddress,
+          finalDeliveryAddress,
+          pickupCustomerId: cleanPickupAddress ? customerId : null,
+          deliveryCustomerId: cleanDeliveryAddress ? customerId : null,
+          pickupCoords: pickup_coords,
+          deliveryCoords: delivery_coords,
+          contactName: cleanCustomerName,
+          contactPhone: cleanCustomerPhone,
+          isNewCustomer,
+          db: tx,
+          throwOnError: true,
+        });
+
+      // 3c. Insert vào bảng orders
+      const orderRecord = await tx.orders.create({
+        data: {
+          order_code: randomCode,
+          order_type: normalizedDirection === "EXPORT" ? "Export" : "Import",
+          customer_id: BigInt(customerId),
+          tracking_token: token,
+          pickup_location_id: BigInt(Number(pickupLocationId)),
+          delivery_location_id: BigInt(Number(deliveryLocationId)),
+          receiver_name: cleanReceiverName,
+          receiver_phone: cleanReceiverPhone,
+          agreed_price: 0n,
+          status: "DRAFT",
+          source: "Web",
+          responsible_dispatcher_id: dispatcherBigId,
+          created_by: dispatcherBigId,
+          requested_pickup_date: toDateObj(
+            required_pickup_date || flight_arrival_date,
+          ),
+          truck_type_requested: vehicle_type_required || "TRUCK_2.5T",
+          loading_request:
+            loading_unloading_required === true ||
+            loading_unloading_required === "true"
+              ? "YES"
+              : "NO",
+          warehouse_type: "ALS warehouse",
+          customer_agrees_to_grouping: false,
+          document_status: "Pending Documents",
+          is_closed: false,
+          waiting_too_long: false,
+          late_risk: false,
+        },
+      });
+
+      // 3d. Insert từng dòng hàng hóa riêng biệt vào bảng order_cargos (BUG-OF-05, BUG-OF-06, BUG-OF-08)
+      const cargoRows = buildConsultationCargoRows(orderRecord.id, validatedItems, {
+        declared_value_usd,
+        notes,
+      });
+      for (const cargoRow of cargoRows) {
+        await tx.order_cargos.create({ data: cargoRow });
+      }
+
+      // 3e. Ghi nhận dịch vụ hải quan vào extra_fees nếu khách hàng chọn (BUG-OF-07)
+      if (isCustomsRequired) {
+        await tx.extra_fees.create({
+          data: {
+            order_id: orderRecord.id,
+            fee_type: "Hải quan",
+            amount: BigInt(customsFeeAmount),
+            reason: "Khách hàng yêu cầu dịch vụ làm thủ tục hải quan",
+            suggested_by_system: false,
+            recorded_by: dispatcherBigId,
+            status: "CONFIRMED",
+            source: "Dispatcher",
+          },
+        });
+      }
+
+      // 3f. Lưu metadata trong transaction
+      await saveOrderMeta(orderRecord.id, metadata, dispatcherBigId, tx);
+
+      // 3g. Thêm ghi chú hiển thị cho điều phối viên
+      const noteSegments = [];
+      if (isCustomsRequired) {
+        noteSegments.push(
+          `[DỊCH VỤ HẢI QUAN]: Khách hàng yêu cầu làm thủ tục hải quan (Phí dự kiến: ${customsFeeAmount.toLocaleString("vi-VN")} VNĐ).`,
+        );
+      }
+      if (req.body.request_split_trucks && req.body.split_details) {
+        noteSegments.push(
+          `[KHÁCH YÊU CẦU TÁCH ${req.body.split_details.split_count || 2} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${req.body.split_details.vehicle_target_label || req.body.split_details.vehicle_target}. Lý do: ${req.body.split_details.reason || "Đường kho hẹp"}.`,
+        );
+      }
+      if (notes && String(notes).trim()) {
+        noteSegments.push(`Ghi chú khách: ${String(notes).trim()}`);
+      }
+
+      if (noteSegments.length > 0) {
+        await tx.order_notes.create({
+          data: {
+            order_id: orderRecord.id,
+            content: noteSegments.join(" | ").slice(0, 480),
+            created_by: dispatcherBigId,
+          },
+        });
+      }
+
+      return orderRecord;
     });
 
     const createdOrder = serializePrisma(createdOrderRaw);
-    await saveOrderMeta(createdOrder.id, metadata);
-
-    // 5. Insert vào bảng order_cargos
-    try {
-      await prisma.order_cargos.create({
-        data: {
-          order_id: createdOrderRaw.id,
-          cargo_type:
-            cargo_type === "BULK"
-              ? "Bulk"
-              : cargo_type === "PALLET"
-                ? "Pallet"
-                : "General",
-          cargo_name: finalCargoDesc,
-          quantity: totalPackages,
-          unit: package_unit || "Kiện",
-          actual_weight_kg: actualWeight,
-          length_cm: l,
-          width_cm: w,
-          height_cm: h,
-          stackable: true,
-          chargeable_weight_kg: parseFloat(chargeableWeight.toFixed(2)),
-          declared_value: declared_value_usd
-            ? BigInt(Math.round(parseFloat(declared_value_usd) * 25000))
-            : 0n,
-          special_request_note: notes || null,
-        },
-      });
-    } catch (cargoErr) {
-      console.error("createConsultationOrder Cargo Insert Error:", cargoErr);
-    }
-
-    // 6. Thêm ghi chú vào bảng order_notes nếu có hoặc nếu khách yêu cầu chia xe
-    let initialNoteContent = notes ? notes.trim() : "";
-    if (req.body.request_split_trucks && req.body.split_details) {
-      const splitInfo = `[KHÁCH YÊU CẦU TÁCH ${req.body.split_details.split_count || 2} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${req.body.split_details.vehicle_target_label || req.body.split_details.vehicle_target}. Lý do: ${req.body.split_details.reason || "Đường kho hẹp"}.`;
-      initialNoteContent = initialNoteContent
-        ? `${splitInfo} Ghi chú khách: ${initialNoteContent}`
-        : splitInfo;
-    }
-
-    if (initialNoteContent.length > 0) {
-      await prisma.order_notes.create({
-        data: {
-          order_id: createdOrderRaw.id,
-          content: initialNoteContent.slice(0, 480),
-          created_by: 1n,
-        },
-      });
-    }
 
     return res.status(201).json({
       message: "Đăng ký tư vấn thành công!",
       order: {
         id: createdOrder.id,
         order_id: createdOrder.order_code,
-        customer_phone,
+        customer_phone: cleanCustomerPhone,
+        customer_tax_code: cleanTaxCode,
+        customs_service_required: isCustomsRequired,
+        customs_fee: customsFeeAmount,
+        items: validatedItems,
         status: "DRAFT",
         source: "Web",
         tracking_token: token,
@@ -663,6 +617,19 @@ const createDirectOrder = async (req, res) => {
       customer_email: cleanCustomerEmail,
       accounting_email: accounting_email || cleanCustomerEmail,
       authorized_bank: authorized_bank || "Vietcombank",
+      customs_service_required: Boolean(
+        req.body.customs_service_required === true ||
+          req.body.customs_service_required === "true" ||
+          Number(req.body.customs_fee) > 0,
+      ),
+      customs_fee:
+        req.body.customs_service_required === true ||
+        req.body.customs_service_required === "true" ||
+        Number(req.body.customs_fee) > 0
+          ? Number(req.body.customs_fee) > 0
+            ? Number(req.body.customs_fee)
+            : 500000
+          : 0,
       items: req.body.items || null,
       documents: req.body.documents || null,
       request_split_trucks: Boolean(req.body.request_split_trucks),

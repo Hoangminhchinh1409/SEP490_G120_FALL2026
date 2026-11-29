@@ -371,6 +371,61 @@ const getAllOrders = async (req, res) => {
         order.truck_type_requested ||
         customerRequestedVehicle;
 
+      const customsExtraFee = Array.isArray(order.extra_fees)
+        ? order.extra_fees.find((f) => {
+            const ft = String(f.fee_type || "").toLowerCase();
+            return ft.includes("hải quan") || ft.includes("customs");
+          })
+        : null;
+      const isCustomsRequired = Boolean(
+        meta.customs_service_required === true ||
+          meta.customs_service_required === "true" ||
+          Number(meta.customs_fee) > 0 ||
+          customsExtraFee,
+      );
+      const customsFeeValue = isCustomsRequired
+        ? Number(meta.customs_fee) > 0
+          ? Number(meta.customs_fee)
+          : customsExtraFee
+            ? Number(customsExtraFee.amount) || 500000
+            : 500000
+        : 0;
+
+      const resolvedItems =
+        Array.isArray(meta.items) && meta.items.length > 0
+          ? meta.items
+          : cargosList.length > 0
+            ? cargosList.map((c) => ({
+                cargo_name: c.cargo_name,
+                cargo_type: String(c.cargo_type || "GENERAL").toUpperCase(),
+                package_count: parseInt(c.quantity, 10) || 1,
+                package_unit: c.unit || "Kiện",
+                weight:
+                  c.actual_weight_kg !== null && c.actual_weight_kg !== undefined
+                    ? Number(
+                        (
+                          parseFloat(c.actual_weight_kg) /
+                          Math.max(1, parseInt(c.quantity, 10) || 1)
+                        ).toFixed(2),
+                      )
+                    : 0,
+                actual_weight_kg: parseFloat(c.actual_weight_kg) || 0,
+                chargeable_weight_kg: parseFloat(c.chargeable_weight_kg) || 0,
+                length_cm:
+                  c.length_cm !== null && c.length_cm !== undefined
+                    ? parseFloat(c.length_cm)
+                    : null,
+                width_cm:
+                  c.width_cm !== null && c.width_cm !== undefined
+                    ? parseFloat(c.width_cm)
+                    : null,
+                height_cm:
+                  c.height_cm !== null && c.height_cm !== undefined
+                    ? parseFloat(c.height_cm)
+                    : null,
+              }))
+            : null;
+
       return {
         key: order.id.toString(),
         id: order.id,
@@ -457,6 +512,8 @@ const getAllOrders = async (req, res) => {
           meta.vehicle_analysis_note ||
           "",
         agreed_price: parseInt(order.agreed_price, 10) || 0,
+        customs_service_required: isCustomsRequired,
+        customs_fee: customsFeeValue,
         extra_fees_surcharge: Array.isArray(order.extra_fees)
           ? order.extra_fees
               .filter(
@@ -490,7 +547,8 @@ const getAllOrders = async (req, res) => {
         tracking_token: (order.tracking_token || "").trim(),
         customer_tax_code:
           meta.customer_tax_code || order.customer?.tax_code || "",
-        items: meta.items || null,
+        items: resolvedItems,
+        order_cargos: cargosList,
         web_workflow: meta.web_workflow || null,
         contract_uploaded: !!(
           meta.contract_uploaded ||

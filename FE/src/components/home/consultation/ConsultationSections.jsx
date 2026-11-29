@@ -20,16 +20,30 @@ export function ConsultationReceiverSection({
           <Form.Item
             label={<span className="text-xs font-semibold">Tên người nhận hàng <span className="text-red-500">*</span></span>}
             name="receiver_name"
-            rules={[{ required: true, message: 'Nhập tên người nhận' }]}
+            rules={[
+              { required: true, message: 'Nhập tên người nhận' },
+              { max: 100, message: 'Tên người nhận tối đa 100 ký tự' }
+            ]}
             className="mb-0"
           >
-            <Input placeholder="Người nhận tại điểm giao" className="text-xs" />
+            <Input placeholder="Người nhận tại điểm giao" maxLength={100} className="text-xs" />
           </Form.Item>
 
           <Form.Item
             label={<span className="text-xs font-semibold">SĐT người nhận <span className="text-red-500">*</span></span>}
             name="receiver_phone"
-            rules={[{ required: true, message: 'Nhập SĐT người nhận' }]}
+            rules={[
+              { required: true, message: 'Nhập SĐT người nhận' },
+              {
+                validator: (_, val) => {
+                  if (!val) return Promise.resolve();
+                  const clean = String(val).trim().replace(/[\s.-]/g, '');
+                  return /^(0[35789])[0-9]{8}$/.test(clean)
+                    ? Promise.resolve()
+                    : Promise.reject(new Error('SĐT gồm 10 số, bắt đầu bằng 03/05/07/08/09'));
+                }
+              }
+            ]}
             className="mb-0"
           >
             <Input placeholder="SĐT liên hệ khi giao" className="text-xs" />
@@ -268,6 +282,7 @@ export function ConsultationCargoSection({
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Số lượng</div>
                     <InputNumber 
                       min={1} 
+                      precision={0}
                       placeholder="Số lượng"
                       value={item.package_count} 
                       onChange={(val) => handleUpdateCargoItem(item.id, 'package_count', val)}

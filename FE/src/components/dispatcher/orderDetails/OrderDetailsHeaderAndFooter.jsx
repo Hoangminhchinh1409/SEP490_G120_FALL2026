@@ -27,6 +27,11 @@ export function OrderDetailsModalTitle({ order, hasRejectedDocs, isDocsApprovedS
             Nguồn: Hotline / Trực tiếp
           </Tag>
         )}
+        {order.customs_service_required && (
+          <Tag color="cyan" className="font-semibold text-xs rounded-full px-3 py-0.5">
+            Dịch vụ hải quan
+          </Tag>
+        )}
         <Tag
           color={
             order.status === 'DELIVERED'

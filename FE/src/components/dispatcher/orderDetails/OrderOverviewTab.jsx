@@ -597,6 +597,19 @@ export default function OrderOverviewTab({
         </div>
       </div>
 
+      {/* Dịch vụ hải quan do khách hàng yêu cầu */}
+      {order.customs_service_required && (
+        <div className="p-3 bg-cyan-50/80 rounded-xl border border-cyan-200 text-xs text-cyan-950 flex items-center justify-between gap-2">
+          <div>
+            <b>Khách hàng yêu cầu dịch vụ làm thủ tục hải quan</b>
+            <span className="text-cyan-800 ml-1.5">
+              (Phí dịch vụ dự kiến: {Number(order.customs_fee || 500000).toLocaleString('vi-VN')} VNĐ)
+            </span>
+          </div>
+          <Tag color="cyan" className="m-0 font-bold">Hải quan</Tag>
+        </div>
+      )}
+
       {/* 4 Chỉ số hàng hóa */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-center">
@@ -609,7 +622,9 @@ export default function OrderOverviewTab({
         <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-center">
           <span className="text-[11px] text-gray-500 block mb-1 font-medium">Kích thước (DxRxC)</span>
           <span className="font-bold text-gray-800 text-sm block">
-            {order.length_cm || 0}x{order.width_cm || 0}x{order.height_cm || 0} cm
+            {order.length_cm && order.width_cm && order.height_cm
+              ? `${order.length_cm}x${order.width_cm}x${order.height_cm} cm`
+              : 'Chưa cung cấp'}
           </span>
         </div>
 
@@ -653,7 +668,7 @@ export default function OrderOverviewTab({
                   </div>
                   <div className="flex items-center gap-3 text-gray-600 font-mono text-[11px]">
                     <span>SL: <b>{count} {unit}</b></span>
-                    <span>Kích thước: <b>{l}x{w}x{h} cm</b></span>
+                    <span>Kích thước: <b>{l && w && h ? `${l}x${w}x${h} cm` : 'Chưa cung cấp'}</b></span>
                     <span>
                       Trọng lượng: <b className="text-indigo-600">{totalW.toLocaleString('vi-VN')} kg</b>
                       {count > 1 && <span className="text-gray-400 font-normal"> ({unitW} kg/{unit})</span>}
