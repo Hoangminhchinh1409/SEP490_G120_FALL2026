@@ -514,8 +514,18 @@ const dispatchReplacementWithTransaction = async ({
   const newWaybillNo = `WB-${tripCodeShort}-V${nextVersion}`.slice(0, 20);
   const actorBigId = toBigInt(userId || 1);
 
+  const effectiveIncType = String(incidentType || incident?.type || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const isTruckDamageOrBreakdown = [
+    'MECHANICAL_BREAKDOWN',
+    'BREAKDOWN',
+    'VEHICLE_ISSUE',
+    'TRAFFIC_ACCIDENT',
+    'ACCIDENT'
+  ].includes(effectiveIncType);
+  const previousTruckNextStatus = isTruckDamageOrBreakdown ? 'MAINTENANCE' : 'Available';
+
   const updatedInc = await prisma.$transaction(async (tx) => {
-    // 3. Giải phóng xe cũ & gán xe mới
+    // 3. Giải phóng xe cũ & gán xe mới (chỉ đưa xe cũ vào MAINTENANCE nếu sự cố liên quan hỏng xe/tai nạn)
     if (newTruck && tripId) {
       for (const tt of activeTrucksOnTrip) {
         await tx.trip_trucks.update({
@@ -524,7 +534,7 @@ const dispatchReplacementWithTransaction = async ({
         });
         await tx.trucks.update({
           where: { id: tt.truck_id },
-          data: { status: 'MAINTENANCE', updated_at: now }
+          data: { status: previousTruckNextStatus, updated_at: now }
         });
       }
 
@@ -615,7 +625,29 @@ const dispatchReplacementWithTransaction = async ({
       }
     });
 
-    // 6. Cập nhật trạng thái sự cố thành RESOLVED kèm resolved_by
+    // 6. Ghi nhận activity_logs BÊN TRONG transaction để bảo đảm tính toàn vẹn nguyên tử
+    await tx.activity_logs.create({
+      data: {
+        actor_id: actorBigId,
+        actor_type: 'DISPATCHER',
+        action: 'REPLACE_TRUCK_DRIVER',
+        target_type: 'TRIP',
+        target_id: tripId,
+        changes: {
+          incident_id: numIncId,
+          trip_code: trip?.trip_code,
+          waybill_version: nextVersion,
+          waybill_number: newWaybillNo,
+          previous_truck_status: previousTruckNextStatus,
+          new_truck: newTruck?.plate_number || newTruckPlate,
+          new_driver: newDriver?.users?.full_name || newDriverName
+        },
+        reason: reasonText,
+        created_time: now
+      }
+    });
+
+    // 7. Cập nhật trạng thái sự cố thành RESOLVED kèm resolved_by
     return tx.incidents.update({
       where: { id: bigIncId },
       data: {
@@ -630,32 +662,8 @@ const dispatchReplacementWithTransaction = async ({
     });
   }, { maxWait: 15000, timeout: 45000 });
 
-  // 7. Ghi activity log & tải lại đầy đủ chi tiết sự cố sau khi transaction commit
-  const [refreshedInc] = await Promise.all([
-    findById(numIncId),
-    prisma.activity_logs.create({
-      data: {
-        actor_id: actorBigId,
-        actor_type: 'DISPATCHER',
-        action: 'REPLACE_TRUCK_DRIVER',
-        target_type: 'TRIP',
-        target_id: tripId,
-        changes: {
-          incident_id: numIncId,
-          trip_code: trip?.trip_code,
-          waybill_version: nextVersion,
-          waybill_number: newWaybillNo,
-          new_truck: newTruck?.plate_number || newTruckPlate,
-          new_driver: newDriver?.users?.full_name || newDriverName
-        },
-        reason: reasonText,
-        created_time: now
-      }
-    }).catch((logErr) => {
-      console.warn('[IncidentModel] activity_logs replacement error:', logErr.message);
-      return null;
-    })
-  ]);
+  // 8. Tải lại đầy đủ chi tiết sự cố sau khi transaction commit
+  const refreshedInc = await findById(numIncId);
 
   return {
     ...(refreshedInc || mapIncident(incident)),

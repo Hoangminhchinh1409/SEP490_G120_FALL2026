@@ -106,7 +106,7 @@ const getLeaveRequests = async ({ status = null } = {}) => {
   return await leaveModel.getLeaveRequests({ status });
 };
 
-const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = null }) => {
+const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = null, force_release = false }) => {
   const normDecision = String(decision || '').trim().toUpperCase();
   if (!['APPROVED', 'REJECTED'].includes(normDecision)) {
     const err = new Error('Quyết định không hợp lệ (chỉ chấp nhận APPROVED hoặc REJECTED).');
@@ -183,6 +183,17 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
   });
   const mergedAffectedTrips = [...storedMap.values()];
   const affectedTripIds = mergedAffectedTrips.map((t) => Number(t.trip_id)).filter(Boolean);
+
+  // BR-33 / MSG64: Chặn duyệt nghỉ phép nếu tài xế vẫn còn chuyến chưa chạy trừ khi có chỉ thị giải phóng chuyến (force_release)
+  if (affectedTripIds.length > 0 && !force_release) {
+    const tripCodes = mergedAffectedTrips.map((t) => t.trip_code || `#${t.trip_id}`).join(', ');
+    const err = new Error(
+      `Không thể duyệt đơn nghỉ vì tài xế đang được gán ${affectedTripIds.length} chuyến chưa hoàn thành (${tripCodes}). Vui lòng điều chuyển tài xế khác trước (MSG64).`,
+    );
+    err.statusCode = 409;
+    err.code = 'MSG64';
+    throw err;
+  }
 
   const releasedTripIds = await leaveModel.releaseDriverFromTripsOnApproval(
     current.driver_id,

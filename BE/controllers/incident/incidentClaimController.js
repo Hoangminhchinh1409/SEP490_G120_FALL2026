@@ -59,13 +59,16 @@ const decideClaim = async (req, res) => {
   try {
     const { id } = req.params;
     const managerId = req.user?.id || 1;
-    const { claim, email_result } = await claimService.decideClaim(id, req.body, managerId);
+    const { claim, email_result, code } = await claimService.decideClaim(id, req.body, managerId);
+    const isNeedInfo = claim.status === 'NEED_INFO';
     const isApprove = claim.status === 'APPROVED';
-    const msg = isApprove
+    const msg = isNeedInfo
+      ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin (MSG63).`
+      : isApprove
       ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện khách hàng.`
       : `Đã từ chối yêu cầu bồi thường${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện thông báo khách hàng.`;
 
-    return res.json({ message: msg, claim, email_result });
+    return res.json({ message: msg, ...(code ? { code } : {}), claim, email_result });
   } catch (error) {
     console.error('decideClaim Error:', error);
     return res.status(error.statusCode || 500).json({ message: error.message || 'Lỗi khi xử lý yêu cầu bồi thường', error: error.message });

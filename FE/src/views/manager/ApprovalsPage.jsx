@@ -10,6 +10,7 @@ import ClaimDetailModal from './approvals/ClaimDetailModal';
 
 const STATUS_BADGES = {
   PENDING: { color: 'orange', label: 'Chờ thẩm định' },
+  NEED_INFO: { color: 'gold', label: 'Cần bổ sung hồ sơ' },
   APPROVED: { color: 'blue', label: 'Đã duyệt (Chờ gọi / chi trả)' },
   REJECTED: { color: 'red', label: 'Từ chối (Chờ gọi khách)' },
   PAID: { color: 'cyan', label: 'Đã chi trả (Chờ khách xác nhận)' },
@@ -160,9 +161,15 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
 
   const handleDecideClaim = async () => {
     if (!selectedClaim) return;
+    const isNeedInfo = decisionMode === 'NEED_INFO';
     const isApprove = decisionMode === 'APPROVE';
 
-    if (isApprove) {
+    if (isNeedInfo) {
+      if (!claimComment.trim()) {
+        message.warning('Vui lòng nhập nội dung yêu cầu bổ sung hồ sơ/thông tin (MSG63).');
+        return;
+      }
+    } else if (isApprove) {
       if (approvedAmount === null || approvedAmount === undefined || Number(approvedAmount) <= 0) {
         message.warning('Vui lòng nhập số tiền bồi thường phê duyệt lớn hơn 0 đ.');
         return;
@@ -181,7 +188,13 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
 
     try {
       setDecidingClaim(true);
-      const payload = isApprove
+      const payload = isNeedInfo
+        ? {
+            action: 'NEED_INFO',
+            assessment_result: assessmentResult.trim() || null,
+            comment: claimComment.trim()
+          }
+        : isApprove
         ? {
             action: 'APPROVE',
             approved_amount: Number(approvedAmount || 0),

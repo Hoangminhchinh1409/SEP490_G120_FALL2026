@@ -232,6 +232,14 @@ const switchDriverWeekShiftType = async ({ driverId, weekStart, shiftType, revie
       const startIso = normalizedType === 'MORNING' ? `${cur}T08:00:00+07:00` : `${cur}T20:00:00+07:00`;
       const endDate = normalizedType === 'MORNING' ? cur : addDaysStrGMT7(cur, 1);
       const endIso = normalizedType === 'MORNING' ? `${endDate}T18:00:00+07:00` : `${endDate}T06:00:00+07:00`;
+      if (typeof driverModel.checkShiftOverlap === 'function') {
+        const overlap = await driverModel.checkShiftOverlap(Number(driverId), cur, startIso, endIso);
+        if (overlap) {
+          const err = new Error(`Ca làm việc ngày ${cur} bị chồng lấn với ca hiện có (kể cả ca qua đêm).`);
+          err.statusCode = 409;
+          throw err;
+        }
+      }
       rows.push({
         driver_id: Number(driverId),
         date: cur,
@@ -254,6 +262,14 @@ const switchDriverWeekShiftType = async ({ driverId, weekStart, shiftType, revie
       const startIso = normalizedType === 'MORNING' ? `${dStr}T08:00:00+07:00` : `${dStr}T20:00:00+07:00`;
       const endDate = normalizedType === 'MORNING' ? dStr : addDaysStrGMT7(dStr, 1);
       const endIso = normalizedType === 'MORNING' ? `${endDate}T18:00:00+07:00` : `${endDate}T06:00:00+07:00`;
+      if (typeof driverModel.checkShiftOverlap === 'function') {
+        const overlap = await driverModel.checkShiftOverlap(Number(driverId), dStr, startIso, endIso, sh.id);
+        if (overlap) {
+          const err = new Error(`Không thể chuyển sang ${shiftLabel} ngày ${dStr} do chồng lấn ca qua đêm hiện có.`);
+          err.statusCode = 409;
+          throw err;
+        }
+      }
       const wasAuto = (sh.note && sh.note.includes('[Hệ thống tự động xếp lịch]')) || sh.registered_by === null;
       const prefix = wasAuto ? '[Hệ thống tự động xếp lịch] ' : '';
       const newNote = `${prefix}[Quản lý điều chỉnh sang ${shiftLabel}] (${mon} đến ${sun})`;

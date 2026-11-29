@@ -13,7 +13,7 @@ export default function TripIncidentsTab({
 }){
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [selectedTripCode, setSelectedTripCode] = useState('');
-  const [incidentType, setIncidentType] = useState('BREAKDOWN');
+  const [incidentType, setIncidentType] = useState('Mechanical Breakdown');
   const [incidentDesc, setIncidentDesc] = useState('');
 
   const activeTrips = (trips || []).filter(t => t.status === 'IN_TRANSIT');
@@ -21,7 +21,7 @@ export default function TripIncidentsTab({
   const handleOpenReport = () => {
     const defaultTrip = activeTrips[0]?.id || trips[0]?.id || '';
     setSelectedTripCode(defaultTrip);
-    setIncidentType('BREAKDOWN');
+    setIncidentType('Mechanical Breakdown');
     setIncidentDesc('');
     setReportModalOpen(true);
   };
@@ -216,11 +216,13 @@ export default function TripIncidentsTab({
           <div>
             <label className="font-bold text-gray-700 block mb-1">Phân loại sự cố *</label>
             <Select className="w-full text-xs" value={incidentType} onChange={setIncidentType}>
-              <Option value="BREAKDOWN">Hỏng xe giữa đường (BREAKDOWN)</Option>
-              <Option value="ACCIDENT">Va chạm giao thông (ACCIDENT)</Option>
-              <Option value="CARGO_DAMAGED">Hư hỏng hàng hóa (CARGO_DAMAGED)</Option>
-              <Option value="ROAD_BAN">Cấm đường / Kẹt xe nghiêm trọng (ROAD_BAN)</Option>
-              <Option value="HELD_BY_AUTHORITIES">Kiểm tra Hải quan / CSGT (HELD_BY_AUTHORITIES)</Option>
+              <Option value="Mechanical Breakdown">Hỏng xe giữa đường (Mechanical Breakdown)</Option>
+              <Option value="Traffic Accident">Tai nạn giao thông (Traffic Accident)</Option>
+              <Option value="Cargo Damage">Hư hỏng hàng hóa (Cargo Damage)</Option>
+              <Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Option>
+              <Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Option>
+              <Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Option>
+              <Option value="Other">Sự cố khác (Other)</Option>
             </Select>
           </div>
           <div>

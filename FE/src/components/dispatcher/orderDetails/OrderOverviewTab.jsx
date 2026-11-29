@@ -71,6 +71,39 @@ export default function OrderOverviewTab({
   );
   const [redirectLoading, setRedirectLoading] = useState(false);
 
+  // State cập nhật thủ công đơn giao Vendor
+  const isVendorOrder =
+    !isClosed &&
+    (order.status === 'HANDED_OVER_VENDOR' ||
+      Boolean(order.vendor_id) ||
+      Boolean(order.vendor_name));
+  const [vendorTargetStatus, setVendorTargetStatus] = useState('IN_TRANSIT');
+  const [vendorNote, setVendorNote] = useState('');
+  const [vendorUpdating, setVendorUpdating] = useState(false);
+
+  const handleManualVendorStatusUpdate = async () => {
+    try {
+      setVendorUpdating(true);
+      const res = await orderApi.updateVendorOrderStatus(order.id || order.order_id, {
+        status: vendorTargetStatus,
+        note: vendorNote
+      });
+      message.success(res?.message || `Đã cập nhật trạng thái Vendor sang ${vendorTargetStatus}`);
+      onUpdateOrder?.({
+        ...order,
+        status: vendorTargetStatus
+      });
+      setVendorNote('');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
+      }
+    } catch (err) {
+      message.error(err?.message || 'Lỗi khi cập nhật trạng thái đơn Vendor');
+    } finally {
+      setVendorUpdating(false);
+    }
+  };
+
   const isRefusalOrder =
     order.status === 'DELIVERED_EXCEPTION' ||
     order.raw_status === 'DELIVERED_EXCEPTION' ||
@@ -165,6 +198,50 @@ export default function OrderOverviewTab({
 
   return (
     <div className="space-y-4">
+      {/* Banner Cập nhật trạng thái đơn thuê ngoài Vendor thủ công (BF-02/BF-03) */}
+      {isVendorOrder && (
+        <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-bold text-indigo-950 text-sm m-0">
+                Đơn hàng đang giao Vendor vận chuyển {order.vendor_name ? `(${order.vendor_name})` : ''}
+              </h4>
+              <p className="text-xs text-indigo-700 m-0 mt-0.5">
+                Mã vận đơn đối tác: <b>{order.vendor_tracking_code || 'Chưa có'}</b> — Cập nhật tiến độ thủ công khi đối tác báo trạng thái.
+              </p>
+            </div>
+            <Tag color="purple" className="font-bold text-xs m-0">{order.status}</Tag>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Select
+              value={vendorTargetStatus}
+              onChange={setVendorTargetStatus}
+              className="sm:w-56"
+              options={[
+                { value: 'PICKED_UP', label: 'PICKED_UP — Đã lấy hàng' },
+                { value: 'IN_TRANSIT', label: 'IN_TRANSIT — Đang vận chuyển' },
+                { value: 'DELIVERED', label: 'DELIVERED — Đã giao thành công' },
+                { value: 'DELIVERED_EXCEPTION', label: 'DELIVERED_EXCEPTION — Sự cố / Từ chối' }
+              ]}
+            />
+            <Input
+              value={vendorNote}
+              onChange={(e) => setVendorNote(e.target.value)}
+              placeholder="Ghi chú từ đối tác Vendor / Link POD..."
+              className="flex-1 text-xs"
+            />
+            <Button
+              type="primary"
+              loading={vendorUpdating}
+              onClick={handleManualVendorStatusUpdate}
+              className="bg-indigo-600 hover:bg-indigo-700 text-xs font-bold"
+            >
+              Cập nhật trạng thái Vendor
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Banner Xử lý Ngoại lệ: Khách hàng không nhận hàng */}
       {isRefusalOrder && (
         <div className="p-4 rounded-xl border-2 border-red-300 bg-gradient-to-r from-red-50 via-orange-50 to-amber-50 space-y-3 shadow-xs">

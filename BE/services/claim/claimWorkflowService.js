@@ -46,13 +46,14 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   }
 
   const currentStatus = String(rawClaim.status || '').toUpperCase();
-  if (currentStatus !== 'PENDING') {
+  if (!['PENDING', 'NEED_INFO'].includes(currentStatus)) {
     throw createHttpError(`Yêu cầu bồi thường đang ở trạng thái ${currentStatus}, không thể xét duyệt lại.`, 400);
   }
 
   const rawAction = String(payload.action || '').trim().toUpperCase();
-  if (rawAction !== 'APPROVE' && rawAction !== 'REJECT') {
-    throw createHttpError('Hành động xét duyệt không hợp lệ (chỉ nhận APPROVE hoặc REJECT).', 400);
+  const isNeedInfo = rawAction === 'NEED_INFO' || rawAction === 'REQUEST_MORE_INFO';
+  if (rawAction !== 'APPROVE' && rawAction !== 'REJECT' && !isNeedInfo) {
+    throw createHttpError('Hành động xét duyệt không hợp lệ (chỉ nhận APPROVE, REJECT hoặc NEED_INFO).', 400);
   }
 
   const isApprove = rawAction === 'APPROVE';
@@ -66,7 +67,21 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   let updateData;
   let emailResult = { sent: false, customer_email: detailedBefore.customer_email || null, email_type: null, error: null };
 
-  if (isApprove) {
+  if (isNeedInfo) {
+    const infoRequestNote = String(payload.comment || payload.reason || payload.resolution_note || payload.note || '').trim();
+    if (!infoRequestNote) {
+      throw createHttpError('Vui lòng nhập nội dung yêu cầu bổ sung chứng từ / thông tin (MSG63).', 400);
+    }
+    updateData = {
+      status: 'NEED_INFO',
+      assessment_result: assessmentResult,
+      contact_hotline: contactHotline,
+      reviewed_by: reviewerBigId,
+      reviewed_time: now,
+      review_comment: infoRequestNote,
+      updated_at: now
+    };
+  } else if (isApprove) {
     const hasApprovedInput =
       payload.approved_amount !== undefined &&
       payload.approved_amount !== null &&
@@ -136,7 +151,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     include: getClaimRelationsInclude()
   });
 
-  if (rawClaim.incident_id) {
+  if (rawClaim.incident_id && !isNeedInfo) {
     await prisma.incidents.update({
       where: { id: rawClaim.incident_id },
       data: {
@@ -155,7 +170,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   const detailedAfter = formatDetailedClaim(updatedRow, activeContractMap);
 
   // Gửi Email thông báo quyết định cho khách hàng (không chặn transaction nếu SMTP lỗi)
-  if (detailedAfter.customer_email) {
+  if (detailedAfter.customer_email && !isNeedInfo) {
     try {
       const clientOrigin = process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:3000';
       const trackingToken = (detailedAfter.tracking_token || detailedAfter.order_code || '').trim();
@@ -220,14 +235,14 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
       data: {
         actor_id: reviewerBigId,
         actor_type: 'MANAGER',
-        action: isApprove ? 'APPROVE_CLAIM' : 'REJECT_CLAIM',
+        action: isNeedInfo ? 'REQUEST_CLAIM_INFO' : (isApprove ? 'APPROVE_CLAIM' : 'REJECT_CLAIM'),
         target_type: 'COMPENSATION_CLAIM',
         target_id: BigInt(numId),
         changes: {
           status: updateData.status,
           approved_amount: Number(updateData.approved_amount || 0),
           outcome: updateData.outcome || null,
-          contract_clause_ref: updateData.contract_clause_ref,
+          contract_clause_ref: updateData.contract_clause_ref || null,
           email_sent: emailResult.sent
         },
         reason: String(updateData.review_comment || '').slice(0, 255),
@@ -238,15 +253,21 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     console.warn('[claimService] decideClaim activity_logs warning:', logErr.message);
   }
 
-  // Nhắc Điều phối viên gọi điện thông báo khách hàng & ghi nhận cuộc gọi (BF-04)
+  // Nhắc Điều phối viên gọi điện thông báo khách hàng / bổ sung thông tin (BF-04)
   await notifyDispatchers({
     claimId: numId,
-    message: isApprove
+    message: isNeedInfo
+      ? `[MSG63][${detailedAfter.claim_code}] Quản lý yêu cầu BỔ SUNG THÔNG TIN/CHỨNG TỪ cho đơn ${detailedAfter.order_code}: ${updateData.review_comment}`
+      : isApprove
       ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để mở khóa thanh toán.`
       : `[${detailedAfter.claim_code}] Quản lý đã TỪ CHỐI bồi thường cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện thông báo lý do cho khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để đóng hồ sơ.`
   });
 
-  return { claim: detailedAfter, email_result: emailResult };
+  return {
+    claim: detailedAfter,
+    email_result: emailResult,
+    ...(isNeedInfo ? { code: 'MSG63' } : {})
+  };
 };
 
 /**

@@ -401,7 +401,7 @@ const markDriverShiftsOnDatesAsLeaveApproved = async (driverProfileId, dates = [
     where: {
       driver_id: toBigInt(driverProfileId),
       date: { in: dateObjs },
-      status: { in: ["Requested", "Approved"] },
+      status: { in: ["Requested", "Approved", "LEAVE_REQUESTED"] },
     },
     select: { id: true, date: true, status: true },
   });
@@ -410,18 +410,31 @@ const markDriverShiftsOnDatesAsLeaveApproved = async (driverProfileId, dates = [
 
   const shiftIds = existingShifts.map((s) => s.id);
   const now = new Date();
-  const rejectMsg = `[Đã duyệt nghỉ đột xuất] ${String(reason || "").trim()}`.slice(0, 240);
+  const rejectMsg = `[Đã duyệt nghỉ phép] ${String(reason || "").trim()}`.slice(0, 240);
 
-  await prisma.driver_shifts.updateMany({
-    where: { id: { in: shiftIds } },
-    data: {
-      status: "Rejected",
-      rejection_reason: rejectMsg,
-      reviewed_by: toBigInt(reviewerId),
-      reviewed_at: now,
-      updated_at: now,
-    },
-  });
+  try {
+    await prisma.driver_shifts.updateMany({
+      where: { id: { in: shiftIds } },
+      data: {
+        status: "ON_LEAVE",
+        rejection_reason: rejectMsg,
+        reviewed_by: toBigInt(reviewerId),
+        reviewed_at: now,
+        updated_at: now,
+      },
+    });
+  } catch (statusErr) {
+    await prisma.driver_shifts.updateMany({
+      where: { id: { in: shiftIds } },
+      data: {
+        status: "Rejected",
+        rejection_reason: rejectMsg,
+        reviewed_by: toBigInt(reviewerId),
+        reviewed_at: now,
+        updated_at: now,
+      },
+    });
+  }
 
   return shiftIds.length;
 };

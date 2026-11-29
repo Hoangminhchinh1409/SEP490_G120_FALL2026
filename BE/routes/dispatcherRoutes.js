@@ -18,6 +18,7 @@ router.use(requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1], [
 ]));
 
 const requireDispatcherOrAdmin = requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1]);
+const requireManagerOrAdmin = requireRole(['MANAGER', 2, 'ADMINISTRATOR', 1]);
 const locationController = require('../controllers/locationController');
 const contractController = require('../controllers/contractController');
 const tripController = require('../controllers/tripController');
@@ -25,10 +26,10 @@ const incidentController = require('../controllers/incidentController');
 const oversightController = require('../controllers/oversightController');
 const orderWorkflowController = require('../controllers/order/orderWorkflowController');
 
-// 1. Fleet & Drivers
+// 1. Fleet & Drivers (BR-29: Dispatcher chỉ xem xe, chỉ Manager/Admin tạo/sửa xe)
 router.get('/fleet/trucks', fleetController.getFleetTrucks);
-router.post('/fleet/trucks', requireDispatcherOrAdmin, fleetController.createFleetTruck);
-router.patch('/fleet/trucks/:id', requireDispatcherOrAdmin, fleetController.updateFleetTruck);
+router.post('/fleet/trucks', requireManagerOrAdmin, fleetController.createFleetTruck);
+router.patch('/fleet/trucks/:id', requireManagerOrAdmin, fleetController.updateFleetTruck);
 router.get('/fleet/drivers', fleetController.getFleetDrivers);
 router.patch('/fleet/drivers/:id', requireDispatcherOrAdmin, fleetController.updateFleetDriver);
 router.get('/fleet/vendors', fleetController.getFleetVendors);

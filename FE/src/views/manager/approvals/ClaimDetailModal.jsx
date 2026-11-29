@@ -101,7 +101,7 @@ export default function ClaimDetailModal({
               <div>Giá trị khai báo: <strong className="font-mono text-error">{Number(selectedClaim.declared_value || 0).toLocaleString('vi-VN')} đ</strong></div>
               <div className="flex items-center justify-between pt-1">
                 <span>Chuyến: <strong className="font-mono">{selectedClaim.trip_code || 'Không gắn chuyến'}</strong></span>
-                {selectedClaim.trip_id && (
+                {selectedClaim.trip_id && !selectedClaim.is_vendor_order && (
                   <button
                     type="button"
                     onClick={() => onOpenTripReplay(selectedClaim.trip_id)}
@@ -370,14 +370,14 @@ export default function ClaimDetailModal({
             </div>
           )}
 
-          {/* FORM THẨM ĐỊNH CỦA MANAGER (khi PENDING và không phải readOnly) */}
-          {!isReadOnly && selectedStatus === 'PENDING' && (
+          {/* FORM THẨM ĐỊNH CỦA MANAGER (khi PENDING hoặc NEED_INFO và không phải readOnly) */}
+          {!isReadOnly && (selectedStatus === 'PENDING' || selectedStatus === 'NEED_INFO') && (
             <div className="p-4 bg-white rounded-xl border-2 border-primary/20 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
                 <span className="font-bold text-primary uppercase text-[11px]">
                   Quyết định của Quản lý (Manager Review)
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="small"
                     type={decisionMode === 'APPROVE' ? 'primary' : 'default'}
@@ -386,6 +386,14 @@ export default function ClaimDetailModal({
                     onClick={() => setDecisionMode('APPROVE')}
                   >
                     Phê duyệt bồi thường
+                  </Button>
+                  <Button
+                    size="small"
+                    type={decisionMode === 'NEED_INFO' ? 'primary' : 'default'}
+                    className={decisionMode === 'NEED_INFO' ? 'bg-amber-600 hover:bg-amber-700' : 'border-amber-400 text-amber-700'}
+                    onClick={() => setDecisionMode('NEED_INFO')}
+                  >
+                    Yêu cầu bổ sung (MSG63)
                   </Button>
                   <Button
                     size="small"
@@ -409,7 +417,17 @@ export default function ClaimDetailModal({
                 />
               </div>
 
-              {decisionMode === 'APPROVE' ? (
+              {decisionMode === 'NEED_INFO' ? (
+                <div>
+                  <label className="font-bold text-amber-800 block mb-1">Nội dung yêu cầu bổ sung chứng từ / biên bản (MSG63) *:</label>
+                  <Input.TextArea
+                    rows={3}
+                    value={claimComment}
+                    onChange={(e) => setClaimComment(e.target.value)}
+                    placeholder="Ghi rõ chứng từ, hóa đơn hoặc ảnh giám định cần bổ sung..."
+                  />
+                </div>
+              ) : decisionMode === 'APPROVE' ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
@@ -513,11 +531,19 @@ export default function ClaimDetailModal({
                   danger={decisionMode === 'REJECT'}
                   loading={decidingClaim}
                   onClick={onDecideClaim}
-                  className={decisionMode === 'APPROVE' ? 'bg-emerald-600 hover:bg-emerald-700 font-bold' : 'font-bold'}
+                  className={
+                    decisionMode === 'APPROVE'
+                      ? 'bg-emerald-600 hover:bg-emerald-700 font-bold'
+                      : decisionMode === 'NEED_INFO'
+                        ? 'bg-amber-600 hover:bg-amber-700 font-bold'
+                        : 'font-bold'
+                  }
                 >
                   {decisionMode === 'APPROVE'
                     ? 'Xác nhận Phê duyệt (Chờ ĐPV gọi khách)'
-                    : 'Xác nhận Từ chối (Chờ ĐPV gọi khách)'}
+                    : decisionMode === 'NEED_INFO'
+                      ? 'Gửi yêu cầu bổ sung (MSG63)'
+                      : 'Xác nhận Từ chối (Chờ ĐPV gọi khách)'}
                 </Button>
               </div>
             </div>

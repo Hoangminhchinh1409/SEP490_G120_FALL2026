@@ -153,6 +153,38 @@ export async function clearOfflineQueue() {
 }
 
 /**
+ * Chỉ xóa những hành động đã đồng bộ thành công (giữ lại action lỗi để tránh mất dữ liệu)
+ */
+export async function removeActionsByClientIds(clientActionIds = []) {
+  const idSet = new Set((clientActionIds || []).filter(Boolean));
+  if (idSet.size === 0) return false;
+
+  const currentLs = getLocalStorageQueue();
+  saveLocalStorageQueue(currentLs.filter((item) => !idSet.has(item.clientActionId)));
+
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_QUEUE, "readwrite");
+      const store = tx.objectStore(STORE_QUEUE);
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const items = getAllReq.result || [];
+        items.forEach((item) => {
+          if (idSet.has(item.clientActionId) && item.id !== undefined) {
+            store.delete(item.id);
+          }
+        });
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    return true;
+  }
+}
+
+/**
  * Lưu bộ chứng từ chuyến xe (Waybill, giấy tờ hải quan) để đọc ngoại tuyến (Mục 6781)
  */
 export async function cacheTripDocuments(tripId, documents) {

@@ -7,32 +7,30 @@ import { uploadApi } from '../../api/uploadApi';
 const { Option } = Select;
 
 const INCIDENT_TYPE_OPTIONS = [
-  { value: 'BREAKDOWN', label: 'Hỏng xe giữa đường (BREAKDOWN)' },
-  { value: 'ACCIDENT', label: 'Va chạm giao thông (ACCIDENT)' },
-  { value: 'CARGO_DAMAGED', label: 'Hư hỏng hàng hóa (CARGO_DAMAGED)' },
-  { value: 'CARGO_LOST', label: 'Thất lạc hàng hóa / niêm phong (CARGO_LOST)' },
-  { value: 'HELD_BY_AUTHORITIES', label: 'Kiểm tra hải quan / CSGT (HELD_BY_AUTHORITIES)' },
-  { value: 'ROAD_BAN', label: 'Cấm đường / Kẹt xe (ROAD_BAN)' },
-  { value: 'FAILED_DELIVERY', label: 'Giao hàng không thành công (FAILED_DELIVERY)' },
-  { value: 'OTHER', label: 'Sự cố khác (OTHER)' }
+  { value: 'Mechanical Breakdown', label: 'Hỏng xe giữa đường (Mechanical Breakdown)' },
+  { value: 'Traffic Accident', label: 'Tai nạn giao thông (Traffic Accident)' },
+  { value: 'Cargo Damage', label: 'Hư hỏng hàng hóa (Cargo Damage)' },
+  { value: 'Cargo Theft/Loss', label: 'Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)' },
+  { value: 'Traffic Congestion', label: 'Ùn tắc / Cấm đường (Traffic Congestion)' },
+  { value: 'Weather Delay', label: 'Chậm trễ do thời tiết (Weather Delay)' },
+  { value: 'Other', label: 'Sự cố khác (Other)' }
 ];
 
 const normalizeTypeCode = (rawType) => {
-  const norm = String(rawType || 'OTHER').trim().toUpperCase().replace(/\s+/g, '_');
-  if (norm === 'VEHICLE_ISSUE' || norm === 'ENGINE_BREAKDOWN') return 'BREAKDOWN';
-  if (norm === 'TRAFFIC') return 'ROAD_BAN';
-  if (norm === 'TRAFFIC_ACCIDENT') return 'ACCIDENT';
-  if (norm === 'DAMAGED_CARGO' || norm === 'DAMAGED_LOST_CARGO') return 'CARGO_DAMAGED';
-  if (norm === 'CARGO_HELD' || norm === 'SEIZED_BY_AUTHORITY') return 'HELD_BY_AUTHORITIES';
-  if (INCIDENT_TYPE_OPTIONS.some((o) => o.value === norm)) return norm;
-  return 'OTHER';
+  const norm = String(rawType || 'OTHER').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  if (norm === 'MECHANICAL_BREAKDOWN' || norm === 'BREAKDOWN' || norm === 'VEHICLE_ISSUE' || norm === 'ENGINE_BREAKDOWN') return 'Mechanical Breakdown';
+  if (norm === 'TRAFFIC_ACCIDENT' || norm === 'ACCIDENT') return 'Traffic Accident';
+  if (norm === 'CARGO_DAMAGE' || norm === 'CARGO_DAMAGED' || norm === 'DAMAGED_CARGO' || norm === 'DAMAGED_LOST_CARGO') return 'Cargo Damage';
+  if (norm === 'CARGO_THEFT_LOSS' || norm === 'CARGO_LOST') return 'Cargo Theft/Loss';
+  if (norm === 'TRAFFIC_CONGESTION' || norm === 'TRAFFIC' || norm === 'ROAD_BAN' || norm === 'CARGO_HELD' || norm === 'HELD_BY_AUTHORITIES' || norm === 'SEIZED_BY_AUTHORITY') return 'Traffic Congestion';
+  if (norm === 'WEATHER_DELAY') return 'Weather Delay';
+  return 'Other';
 };
 
 const ESCALATION_ELIGIBLE_TYPES = [
-  'CARGO_DAMAGED',
-  'CARGO_LOST',
-  'ACCIDENT',
-  'HELD_BY_AUTHORITIES'
+  'Cargo Damage',
+  'Cargo Theft/Loss',
+  'Traffic Accident'
 ];
 
 const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onClaimCreated, isReadOnly = false }) => {
@@ -113,7 +111,6 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
 
   const isAlreadyResolved = incident.status === 'RESOLVED';
   const isDecisionLocked = ['RESOLVED', 'APPROVED', 'REJECTED', 'PAID'].includes(incident.status);
-  const initialType = normalizeTypeCode(incident.raw_type || incident.type);
   const canEscalateToManager = ESCALATION_ELIGIBLE_TYPES.includes(selectedType);
   const pendingCallClaim = (Array.isArray(incident.claims) ? incident.claims : []).find(
     (cl) => ['APPROVED', 'REJECTED'].includes(String(cl.status || '').toUpperCase()) && !cl.called_at
@@ -264,21 +261,30 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
 
   const handleEndTripTotalLoss = () => {
     Modal.confirm({
-      title: 'Xác nhận kết thúc chuyến (Mất toàn bộ hàng)?',
-      content: 'Chuyến xe sẽ chuyển sang Hoàn thành, đơn hàng chuyển sang Giao hàng ngoại lệ (Delivered Exception), xe và tài xế sẽ được giải phóng.',
+      title: 'Xác nhận kết thúc chuyến (Tổn thất 100%)?',
+      content: 'Chuyến xe sẽ chuyển sang Hoàn thành, đơn hàng chuyển sang Giao hàng ngoại lệ (Delivered Exception), xe/tài xế được giải phóng và hồ sơ sự cố sẽ chuyển lên Quản lý (BR-25).',
       okText: 'Xác nhận kết thúc chuyến',
       okType: 'danger',
       cancelText: 'Hủy',
       onOk: async () => {
         setSubmitting(true);
         try {
-          await onResolveSuccess?.(incident.raw_id || incident.id, {
+          const noteText =
+            escalationReason.trim() ||
+            resolutionNote.trim() ||
+            'Tổn thất toàn bộ hàng hóa - kết thúc chuyến khẩn cấp (BR-25)';
+          const payload = {
             status: 'END_TRIP_TOTAL_LOSS',
-            resolution_note: resolutionNote.trim() || 'Kết thúc chuyến do mất toàn bộ hàng hóa.'
-          });
+            type: selectedType,
+            reason: noteText,
+            resolution_note: noteText
+          };
+          await onResolveSuccess?.(incident.raw_id || incident.id, payload);
           onCancel();
         } catch (err) {
-          message.error(err.message || 'Lỗi khi kết thúc chuyến');
+          if (!err?._handledToast) {
+            message.error(err.message || 'Lỗi khi kết thúc chuyến khẩn cấp');
+          }
         } finally {
           setSubmitting(false);
         }
@@ -397,6 +403,16 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
             Tạo yêu cầu bồi thường (Pending)
           </Button>
         ),
+        !isDecisionLocked && canEscalateToManager && (
+          <Button
+            key="endTripTotalLoss"
+            danger
+            loading={submitting}
+            onClick={handleEndTripTotalLoss}
+          >
+            Kết thúc chuyến (Tổn thất 100%)
+          </Button>
+        ),
         !isDecisionLocked && mode !== 'REPLACE' && (
           <Button
             key="replaceMode"
@@ -421,16 +437,6 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
         !isDecisionLocked && mode !== 'RESOLVE' && (
           <Button key="backResolve" onClick={() => setMode('RESOLVE')}>
             Xử lý tại chỗ
-          </Button>
-        ),
-        !isDecisionLocked && canEscalateToManager && mode === 'RESOLVE' && (
-          <Button
-            key="endTripTotalLoss"
-            danger
-            loading={submitting}
-            onClick={handleEndTripTotalLoss}
-          >
-            Kết thúc chuyến (Mất toàn bộ hàng)
           </Button>
         ),
         !isDecisionLocked && mode === 'RESOLVE' && (

@@ -245,11 +245,12 @@ export default function ReportIncidentPage() {
             rules={[{ required: true, message: "Vui lòng chọn loại sự cố" }]}
           >
             <Select placeholder="Chọn phân loại sự cố..." className="w-full">
-              <Select.Option value="Breakdown">Hỏng xe / Nổ lốp (Breakdown)</Select.Option>
-              <Select.Option value="Accident">Tai nạn giao thông (Accident)</Select.Option>
-              <Select.Option value="Cargo Damaged">Hàng hóa hư hỏng (Cargo Damaged)</Select.Option>
-              <Select.Option value="Cargo Lost">Thất thoát niêm phong / Hàng hóa (Cargo Lost)</Select.Option>
-              <Select.Option value="Road Ban">Cấm đường / Ngập lụt (Road Ban)</Select.Option>
+              <Select.Option value="Mechanical Breakdown">Hỏng xe / Nổ lốp (Mechanical Breakdown)</Select.Option>
+              <Select.Option value="Traffic Accident">Tai nạn giao thông (Traffic Accident)</Select.Option>
+              <Select.Option value="Cargo Damage">Hàng hóa hư hỏng (Cargo Damage)</Select.Option>
+              <Select.Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Select.Option>
+              <Select.Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Select.Option>
+              <Select.Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Select.Option>
               <Select.Option value="Other">Sự cố vận hành khác (Other)</Select.Option>
             </Select>
           </Form.Item>

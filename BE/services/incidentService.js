@@ -5,8 +5,10 @@ const claimService = require('./claimService');
 const COMPENSATION_ELIGIBLE_NORMALIZED_TYPES = [
   'DAMAGED_LOST_CARGO',
   'DAMAGED_CARGO',
+  'CARGO_DAMAGE',
   'CARGO_DAMAGED',
   'CARGO_LOST',
+  'CARGO_THEFT_LOSS',
   'ACCIDENT',
   'TRAFFIC_ACCIDENT',
   'CARGO_HELD',
@@ -15,16 +17,22 @@ const COMPENSATION_ELIGIBLE_NORMALIZED_TYPES = [
 ];
 
 const isCompensationEligibleType = (type) => {
-  const normalized = String(type || '').trim().toUpperCase().replace(/\s+/g, '_');
+  const normalized = String(type || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
   return COMPENSATION_ELIGIBLE_NORMALIZED_TYPES.includes(normalized);
 };
 
 const formatIncident = (inc) => {
   const typeDisplayMap = {
+    MECHANICAL_BREAKDOWN: 'HỎNG XE GIỮA ĐƯỜNG',
     BREAKDOWN: 'HỎNG XE GIỮA ĐƯỜNG',
+    TRAFFIC_ACCIDENT: 'TAI NẠN GIAO THÔNG',
     ACCIDENT: 'VA CHẠM GIAO THÔNG',
+    CARGO_DAMAGE: 'HƯ HỎNG HÀNG HÓA',
     CARGO_DAMAGED: 'HƯ HỎNG HÀNG HÓA',
+    CARGO_THEFT_LOSS: 'THẤT THOÁT / MẤT CẮP HÀNG HÓA',
     CARGO_LOST: 'THẤT LẠC NIÊM PHONG',
+    TRAFFIC_CONGESTION: 'ÙN TẮC / CẤM ĐƯỜNG',
+    WEATHER_DELAY: 'CHẬM TRỄ DO THỜI TIẾT',
     HELD_BY_AUTHORITIES: 'KIỂM TRA HẢI QUAN / CSGT',
     ROAD_BAN: 'CẤM ĐƯỜNG / KẸT XE',
     FAILED_DELIVERY: 'GIAO HÀNG KHÔNG THÀNH CÔNG',
@@ -59,7 +67,7 @@ const formatIncident = (inc) => {
     feStatus = 'PAID';
   }
 
-  const upperType = String(inc.type || 'OTHER').toUpperCase().replace(/\s+/g, '_');
+  const upperType = String(inc.type || 'OTHER').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 
   return {
     id: `INC-${inc.id}`,
@@ -98,9 +106,17 @@ const getAllIncidents = async () => {
 };
 
 const VALID_INCIDENT_TYPES = [
+  // 7 chuẩn chính thức (SRS BF-04)
+  'MECHANICAL_BREAKDOWN',
+  'TRAFFIC_ACCIDENT',
+  'CARGO_DAMAGE',
+  'CARGO_THEFT_LOSS',
+  'TRAFFIC_CONGESTION',
+  'WEATHER_DELAY',
+  'OTHER',
+  // Legacy aliases giữ tương thích ngược
   'BREAKDOWN',
   'ACCIDENT',
-  'TRAFFIC_ACCIDENT',
   'CARGO_DAMAGED',
   'DAMAGED_CARGO',
   'DAMAGED_LOST_CARGO',
@@ -109,14 +125,13 @@ const VALID_INCIDENT_TYPES = [
   'HELD_BY_AUTHORITIES',
   'SEIZED_BY_AUTHORITY',
   'ROAD_BAN',
-  'FAILED_DELIVERY',
-  'OTHER'
+  'FAILED_DELIVERY'
 ];
 
 const normalizeIncidentTypeForValidation = (rawType) => {
   const trimmed = String(rawType || '').trim();
   if (!trimmed) return null;
-  const normalized = trimmed.toUpperCase().replace(/\s+/g, '_');
+  const normalized = trimmed.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
   if (!VALID_INCIDENT_TYPES.includes(normalized)) {
     const error = new Error(`Loại sự cố không hợp lệ: ${rawType}`);
     error.statusCode = 400;
@@ -173,7 +188,7 @@ const createIncident = async (payload = {}, userId = 1) => {
 
   // Validate incident type
   if (payload.type) {
-    const normalizedType = String(payload.type).toUpperCase().replace(/\s+/g, '_');
+    const normalizedType = String(payload.type).toUpperCase().replace(/[^A-Z0-9]+/g, '_');
     if (!VALID_INCIDENT_TYPES.includes(normalizedType)) {
       const error = new Error(`Loại sự cố không hợp lệ: ${payload.type}`);
       error.statusCode = 400;
@@ -266,119 +281,13 @@ const updateIncidentStatus = async (id, payload = {}, userId = 1) => {
     };
   }
 
-  // 1b. BF-04: Kết thúc chuyến khi mất toàn bộ hàng (Total-loss End Trip -> Trip Completed, Order DELIVERED_EXCEPTION, giải phóng xe/tài xế)
-  if (rawAction === 'END_TRIP_TOTAL_LOSS') {
-    const existingInc = await prisma.incidents.findUnique({
-      where: { id: BigInt(realId) },
-      select: { id: true, trip_id: true, type: true }
-    });
-    if (!existingInc) {
-      const error = new Error('Không tìm thấy sự cố.');
-      error.statusCode = 404;
-      throw error;
-    }
-    const nowDate = new Date();
-    const actorBigId = BigInt(Number(userId || 1));
-    const noteText = String(
-      payload.resolution_note || 'Kết thúc chuyến sớm do mất toàn bộ hàng hóa theo quy trình BF-04.'
-    ).slice(0, 500);
-    const incTypeUpper = String(nextType || existingInc.type || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    const isVehicleDamaged =
-      incTypeUpper.includes('ACCIDENT') ||
-      incTypeUpper.includes('BREAKDOWN') ||
-      incTypeUpper === 'VEHICLE_ISSUE';
-
-    await prisma.$transaction(async (tx) => {
-      if (existingInc.trip_id) {
-        await tx.trips.updateMany({
-          where: { id: existingInc.trip_id },
-          data: { status: 'Completed', updated_at: nowDate }
-        });
-        const stops = await tx.trip_stops.findMany({
-          where: { trip_id: existingInc.trip_id },
-          select: { order_id: true }
-        });
-        const orderIds = [...new Set(stops.map((s) => s.order_id).filter(Boolean))];
-        if (orderIds.length > 0) {
-          await tx.orders.updateMany({
-            where: {
-              id: { in: orderIds },
-              status: { notIn: ['CANCELLED', 'Cancelled', 'CLOSED', 'Closed'] }
-            },
-            data: { status: 'DELIVERED_EXCEPTION', is_closed: false, updated_at: nowDate }
-          });
-          for (const oid of orderIds) {
-            await tx.order_status_history.create({
-              data: {
-                order_id: oid,
-                status: 'DELIVERED_EXCEPTION',
-                changed_by: actorBigId
-              }
-            });
-          }
-        }
-        const tripTrucks = await tx.trip_trucks.findMany({
-          where: { trip_id: existingInc.trip_id },
-          select: { truck_id: true }
-        });
-        const truckIds = tripTrucks.map((tt) => tt.truck_id).filter(Boolean);
-        if (truckIds.length > 0) {
-          await tx.trucks.updateMany({
-            where: { id: { in: truckIds }, deleted_at: null },
-            data: { status: isVehicleDamaged ? 'MAINTENANCE' : 'AVAILABLE', updated_at: nowDate }
-          });
-        }
-        const activeTripDrivers = await tx.trip_drivers.findMany({
-          where: { trip_id: existingInc.trip_id, released_time: null },
-          select: { driver_id: true }
-        });
-        const driverIds = activeTripDrivers.map((td) => td.driver_id).filter(Boolean);
-        if (driverIds.length > 0) {
-          await tx.driver_profiles.updateMany({
-            where: { id: { in: driverIds } },
-            data: { status: 'Active', updated_at: nowDate }
-          });
-        }
-        await tx.trip_trucks.updateMany({
-          where: { trip_id: existingInc.trip_id, released_time: null },
-          data: { released_time: nowDate }
-        });
-        await tx.trip_drivers.updateMany({
-          where: { trip_id: existingInc.trip_id, released_time: null },
-          data: { released_time: nowDate }
-        });
-      }
-      await tx.incidents.update({
-        where: { id: BigInt(realId) },
-        data: {
-          status: 'Resolved',
-          cargo_affected: true,
-          resolution_note: noteText,
-          resolved_by: actorBigId,
-          resolved_time: nowDate,
-          updated_at: nowDate
-        }
-      });
-      await tx.activity_logs.create({
-        data: {
-          actor_id: actorBigId,
-          actor_type: 'DISPATCHER',
-          action: 'END_TRIP_TOTAL_LOSS',
-          target_type: 'INCIDENT',
-          target_id: BigInt(realId),
-          changes: {
-            trip_id: existingInc.trip_id ? Number(existingInc.trip_id) : null,
-            order_status: 'DELIVERED_EXCEPTION',
-            cargo_affected: true
-          },
-          reason: noteText.slice(0, 255),
-          created_time: nowDate
-        }
-      });
-    });
-
-    const refreshed = await incidentModel.findById(realId);
-    return formatIncident(refreshed);
+  // 1b. Kết thúc chuyến khẩn cấp do mất/hư hỏng toàn bộ hàng hóa (BR-25 / BF-04)
+  if (rawAction === 'END_TRIP_TOTAL_LOSS' || rawAction === 'TOTAL_LOSS') {
+    return await endTripForTotalLoss(
+      realId,
+      { ...payload, ...(nextType ? { type: nextType } : {}) },
+      userId
+    );
   }
 
   // 2. Chuyển tiếp sự cố nghiêm trọng lên Quản lý (UC-16) — chỉ áp dụng cho sự cố có thể phát sinh bồi thường
@@ -537,9 +446,164 @@ const updateIncidentStatus = async (id, payload = {}, userId = 1) => {
   throw error;
 };
 
+// BR-25: Kết thúc chuyến khẩn cấp khi hàng hóa bị tổn thất toàn bộ (Total Loss)
+const endTripForTotalLoss = async (incidentId, payload = {}, userId = 1) => {
+  const realId = typeof incidentId === 'number'
+    ? incidentId
+    : parseInt(String(incidentId || '').replace(/^INC-/i, '').trim(), 10);
+  if (!Number.isFinite(realId) || realId <= 0) {
+    const err = new Error('Mã sự cố không hợp lệ.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existingIncident = await incidentModel.findById(realId);
+  if (!existingIncident) {
+    const err = new Error('Không tìm thấy sự cố.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const now = new Date();
+  const actorBigId = BigInt(Number(userId || 1));
+  const tripId = existingIncident.trip_id ? BigInt(existingIncident.trip_id) : null;
+  const nextType = payload.type !== undefined ? normalizeIncidentTypeForValidation(payload.type) : undefined;
+  const reasonText = String(payload.reason || payload.resolution_note || 'Kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa (BR-25).').trim();
+  const incTypeUpper = String(nextType || existingIncident.raw_type || existingIncident.type || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const isVehicleDamaged = incTypeUpper.includes('ACCIDENT') || incTypeUpper.includes('BREAKDOWN') || incTypeUpper === 'VEHICLE_ISSUE';
+
+  await prisma.$transaction(async (tx) => {
+    if (tripId) {
+      await tx.trips.update({
+        where: { id: tripId },
+        data: { status: 'Completed', updated_at: now }
+      });
+
+      const stops = await tx.trip_stops.findMany({
+        where: { trip_id: tripId },
+        select: { id: true, order_id: true }
+      });
+      const orderIds = [...new Set((stops || []).map((s) => s.order_id).filter(Boolean))];
+      if (orderIds.length > 0) {
+        await tx.orders.updateMany({
+          where: {
+            id: { in: orderIds },
+            status: { notIn: ['CANCELLED', 'Cancelled', 'CLOSED', 'Closed'] }
+          },
+          data: {
+            status: 'DELIVERED_EXCEPTION',
+            is_closed: false,
+            updated_at: now
+          }
+        });
+        for (const oid of orderIds) {
+          await tx.order_status_history.create({
+            data: {
+              order_id: oid,
+              status: 'DELIVERED_EXCEPTION',
+              changed_by: actorBigId
+            }
+          });
+        }
+      }
+
+      const activeTrucks = await tx.trip_trucks.findMany({
+        where: { trip_id: tripId, released_time: null },
+        select: { id: true, truck_id: true }
+      });
+      await tx.trip_trucks.updateMany({
+        where: { trip_id: tripId, released_time: null },
+        data: { released_time: now, replacement_reason: reasonText }
+      });
+      const tIds = activeTrucks.map((t) => t.truck_id).filter(Boolean);
+      if (tIds.length > 0) {
+        await tx.trucks.updateMany({
+          where: { id: { in: tIds }, deleted_at: null },
+          data: { status: isVehicleDamaged ? 'MAINTENANCE' : 'Available', updated_at: now }
+        });
+      }
+
+      const activeDrivers = await tx.trip_drivers.findMany({
+        where: { trip_id: tripId, released_time: null },
+        select: { id: true, driver_id: true }
+      });
+      await tx.trip_drivers.updateMany({
+        where: { trip_id: tripId, released_time: null },
+        data: { released_time: now, replacement_reason: reasonText }
+      });
+      const dIds = activeDrivers.map((d) => d.driver_id).filter(Boolean);
+      if (dIds.length > 0) {
+        await tx.driver_profiles.updateMany({
+          where: { id: { in: dIds } },
+          data: { status: 'Active', updated_at: now }
+        });
+      }
+    }
+
+    await tx.incidents.update({
+      where: { id: BigInt(realId) },
+      data: {
+        status: 'Escalated',
+        ...(nextType ? { type: nextType } : {}),
+        cargo_affected: true,
+        escalated_by: actorBigId,
+        escalated_time: now,
+        escalation_reason: reasonText.slice(0, 500),
+        updated_at: now
+      }
+    });
+
+    await tx.activity_logs.create({
+      data: {
+        actor_id: actorBigId,
+        actor_type: 'DISPATCHER',
+        action: 'END_TRIP_TOTAL_LOSS',
+        target_type: 'INCIDENT',
+        target_id: BigInt(realId),
+        changes: {
+          trip_id: tripId ? Number(tripId) : null,
+          order_status: 'DELIVERED_EXCEPTION',
+          cargo_affected: true
+        },
+        reason: reasonText.slice(0, 255),
+        created_time: now
+      }
+    });
+  });
+
+  try {
+    const managers = await prisma.users.findMany({
+      where: { role_id: 2n, status: { in: ['ACTIVE', 'Active'] } },
+      select: { id: true }
+    });
+    if (managers && managers.length > 0) {
+      await prisma.notifications.createMany({
+        data: managers.map((m) => ({
+          user_account_id: m.id,
+          target_type: 'INCIDENT',
+          target_id: BigInt(realId),
+          message: `[INC-${String(realId).padStart(3, '0')}] Điều phối viên đã kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa (BR-25): ${reasonText}`,
+          created_time: now
+        }))
+      });
+    }
+  } catch (nErr) {
+    console.warn('[endTripForTotalLoss] notify manager warning:', nErr.message);
+  }
+
+  const refreshed = await incidentModel.findById(realId);
+  return {
+    ...formatIncident(refreshed || existingIncident),
+    trip_completed: true,
+    order_status: 'DELIVERED_EXCEPTION',
+    message: 'Đã kết thúc chuyến khẩn cấp (BR-25), chuyển đơn sang DELIVERED_EXCEPTION và chuyển hồ sơ lên Quản lý.'
+  };
+};
+
 module.exports = {
   formatIncident,
   getAllIncidents,
   createIncident,
-  updateIncidentStatus
+  updateIncidentStatus,
+  endTripForTotalLoss
 };

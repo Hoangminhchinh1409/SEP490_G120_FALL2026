@@ -1,5 +1,6 @@
 const prisma = require("../../config/prisma");
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require("../../utils/prismaHelper");
+const { computeContinuousDrivingA7 } = require("../../utils/drivingMetricsHelper");
 
 const normalizeStopDirection = (s) => {
   const raw = String(s.stop_type || s.type || "").trim().toUpperCase();
@@ -490,16 +491,35 @@ const getDriverDrivingTimeStats = async (driverProfileId) => {
   const activeTripRes = await getActiveTrip(driverProfileId);
   const activeTrip = activeTripRes?.activeTrip || null;
   if (activeTrip && activeTrip.status === "In Progress") {
-    const firstStopArrive = (activeTrip.stops || []).find((s) => s.actual_arrival);
-    if (firstStopArrive && firstStopArrive.actual_arrival) {
-      const startedAt = new Date(firstStopArrive.actual_arrival).getTime();
-      const currentActiveMin = Math.max(
-        0,
-        Math.round((now.getTime() - startedAt) / 60000)
-      );
-      continuousMinutes = currentActiveMin;
-      todayDrivenMinutes += currentActiveMin;
-      weekDrivenMinutes += currentActiveMin;
+    let a7Minutes = 0;
+    if (prisma.trip_events?.findMany && activeTrip.id) {
+      const evRows = await prisma.trip_events
+        .findMany({
+          where: { trip_id: toBigInt(activeTrip.id) },
+          select: { event_type: true, trip_stop_id: true, phone_time: true, created_at: true },
+          orderBy: { phone_time: "asc" },
+        })
+        .catch(() => []);
+      if (Array.isArray(evRows) && evRows.length > 0) {
+        a7Minutes = computeContinuousDrivingA7(evRows, now).continuousMinutes;
+      }
+    }
+    if (a7Minutes > 0) {
+      continuousMinutes = a7Minutes;
+      todayDrivenMinutes += a7Minutes;
+      weekDrivenMinutes += a7Minutes;
+    } else {
+      const firstStopArrive = (activeTrip.stops || []).find((s) => s.actual_arrival);
+      if (firstStopArrive && firstStopArrive.actual_arrival) {
+        const startedAt = new Date(firstStopArrive.actual_arrival).getTime();
+        const currentActiveMin = Math.max(
+          0,
+          Math.round((now.getTime() - startedAt) / 60000)
+        );
+        continuousMinutes = currentActiveMin;
+        todayDrivenMinutes += currentActiveMin;
+        weekDrivenMinutes += currentActiveMin;
+      }
     }
   }
 

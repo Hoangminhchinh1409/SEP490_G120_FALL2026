@@ -295,7 +295,9 @@ const buildBr34Warnings = async (driverId, dateStr, shiftDurationHours) => {
     driverModel.calculateDriverDailyHours(driverId, dateStr),
     driverModel.calculateDriverWeeklyHours(driverId, dateStr)
   ]);
-  if (totalDailyHours > 10) {
+  if (totalDailyHours > 12) {
+    warnings.push(`MSG67: tổng giờ làm việc trong ngày đạt ${totalDailyHours}h (> 12 giờ/ngày)`);
+  } else if (totalDailyHours > 10) {
     warnings.push(`tổng giờ trong ngày đạt ${totalDailyHours}h (> 10 giờ/ngày)`);
   }
   if (totalWeeklyHours > 48) {

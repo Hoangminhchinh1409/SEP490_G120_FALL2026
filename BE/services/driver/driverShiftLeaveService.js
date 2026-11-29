@@ -1,3 +1,4 @@
+const prisma = require("../../config/prisma");
 const driverModel = require("../../models/driverModel");
 const leaveModel = require("../../models/leaveModel");
 const {
@@ -193,7 +194,7 @@ const getMyLeaveRequests = async (userId) => {
 
 const submitSuddenLeaveRequest = async (
   userId,
-  { dates = [], reason = "" } = {},
+  { dates = [], reason = "", leave_type = "SUDDEN" } = {},
 ) => {
   const profile = await getMyProfile(userId);
   const rawDates = Array.isArray(dates) ? dates : [];
@@ -223,6 +224,21 @@ const submitSuddenLeaveRequest = async (
         `Không thể chọn ngày trong quá khứ (${dStr}). Tài xế chỉ được báo nghỉ từ hôm nay trở đi.`,
       );
       err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  // BR-33 / MSG66: Nghỉ phép theo kế hoạch (PLANNED) phải đăng ký trước tối thiểu 24 giờ
+  const normalizedLeaveType = String(leave_type || "SUDDEN").trim().toUpperCase();
+  if (normalizedLeaveType === "PLANNED") {
+    const earliestDateStart = new Date(`${cleanDates[0]}T00:00:00+07:00`).getTime();
+    const hoursNotice = (earliestDateStart - Date.now()) / (1000 * 60 * 60);
+    if (hoursNotice < 24) {
+      const err = new Error(
+        "Đơn nghỉ phép theo kế hoạch phải được gửi trước thời điểm nghỉ tối thiểu 24 giờ (MSG66).",
+      );
+      err.statusCode = 400;
+      err.code = "MSG66";
       throw err;
     }
   }
@@ -289,6 +305,23 @@ const submitSuddenLeaveRequest = async (
     isUrgent,
     affectedTrips,
   });
+
+  // Cập nhật trạng thái ca trực trong các ngày xin nghỉ sang LEAVE_REQUESTED (best-effort)
+  if (prisma.driver_shifts?.updateMany) {
+    try {
+      const dateObjs = cleanDates.map((d) => new Date(`${d}T00:00:00.000Z`));
+      await prisma.driver_shifts.updateMany({
+        where: {
+          driver_id: BigInt(profile.id),
+          date: { in: dateObjs },
+          status: { in: ["Requested", "Approved"] },
+        },
+        data: { status: "LEAVE_REQUESTED" },
+      });
+    } catch (shiftErr) {
+      console.warn("Update driver_shifts to LEAVE_REQUESTED skipped:", shiftErr.message);
+    }
+  }
 
   const driverName =
     profile.user?.full_name ||
