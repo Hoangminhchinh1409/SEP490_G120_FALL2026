@@ -1,31 +1,165 @@
-const CANDIDATE_MODELS = [
+const MUSE_API_URL =
+  process.env.MUSE_API_URL || "https://api.meta.ai/v1/responses";
+const MUSE_DEFAULT_MODEL = process.env.MUSE_MODEL || "muse-ember-1.0";
+const MUSE_REASONING_EFFORT = process.env.MUSE_REASONING_EFFORT || "low";
+
+const CANDIDATE_GEMINI_MODELS = [
   "gemini-3.6-flash",
   "gemini-flash-lite-latest",
   "gemini-3.8-flash",
   "gemini-3.5-flash",
 ];
 
+const getMuseApiKey = () =>
+  String(process.env.MUSE_API_KEY || process.env.MODEL_API_KEY || "").trim();
+
+const isMuseEnabled = () => {
+  if (String(process.env.MUSE_ENABLED || "").toLowerCase() === "false") {
+    return false;
+  }
+  return Boolean(getMuseApiKey());
+};
+
 const isGeminiEnabled = () => {
   if (String(process.env.GEMINI_ENABLED || "").toLowerCase() === "false") {
     return false;
   }
-  return Boolean(process.env.GEMINI_API_KEY && String(process.env.GEMINI_API_KEY).trim());
+  return Boolean(
+    process.env.GEMINI_API_KEY && String(process.env.GEMINI_API_KEY).trim(),
+  );
+};
+
+const isAnyAiEnabled = () => isMuseEnabled() || isGeminiEnabled();
+
+const parseJsonFromAiText = (rawText) => {
+  const cleaned = String(rawText || "")
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("AI không trả về định dạng JSON hợp lệ.");
+  }
+};
+
+const extractMuseOutputText = (data) => {
+  if (!data || typeof data !== "object") return "";
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+  if (Array.isArray(data.output)) {
+    const chunks = [];
+    for (const item of data.output) {
+      if (item?.type === "message" && Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (typeof part?.text === "string" && part.text.trim()) {
+            chunks.push(part.text);
+          }
+        }
+      }
+    }
+    if (chunks.length > 0) return chunks.join("\n").trim();
+  }
+  return "";
 };
 
 /**
- * Gọi Google Gemini Generative Language API với cơ chế tự động fallback model
+ * Gọi Meta Muse Responses API (mặc định model muse-ember-1.0)
  */
-const callGeminiGenerateContent = async (promptText, responseJson = true) => {
-  if (!isGeminiEnabled()) {
-    const err = new Error("Tính năng kết nối Gemini AI đang tạm dừng (GEMINI_ENABLED=false hoặc chưa cấu hình GEMINI_API_KEY).");
+const callMuseResponses = async (
+  promptText,
+  responseJson = true,
+  options = {},
+) => {
+  const apiKey = getMuseApiKey();
+  if (!isMuseEnabled() || !apiKey) {
+    const err = new Error("Chưa cấu hình MUSE_API_KEY cho Meta Muse AI.");
     err.statusCode = 400;
     throw err;
   }
-  const apiKey = process.env.GEMINI_API_KEY;
+
+  const model = options.model || MUSE_DEFAULT_MODEL;
+  const maxOutputTokens = Number(options.maxOutputTokens) || 2048;
+  const effort = options.reasoningEffort || MUSE_REASONING_EFFORT;
+
+  const inputPrompt = responseJson
+    ? `${String(promptText || "")}\n\nCHỈ trả về duy nhất 1 JSON object hợp lệ, không kèm giải thích ngoài JSON và không dùng markdown fence.`
+    : String(promptText || "");
+
+  const res = await fetch(MUSE_API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      reasoning: { effort },
+      input: inputPrompt,
+      max_output_tokens: maxOutputTokens,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Muse API (${model}) HTTP ${res.status}: ${errBody}`);
+  }
+
+  const data = await res.json();
+  const rawText = extractMuseOutputText(data);
+  if (!rawText) {
+    throw new Error(`Muse API (${model}) returned empty content`);
+  }
+
+  if (responseJson) {
+    return {
+      model: data.model || model,
+      data: parseJsonFromAiText(rawText),
+    };
+  }
+
+  return {
+    model: data.model || model,
+    text: rawText,
+  };
+};
+
+/**
+ * Gọi AI tạo nội dung: ưu tiên Meta Muse (muse-ember-1.0), tự động fallback sang Gemini nếu cần
+ */
+const callGeminiGenerateContent = async (promptText, responseJson = true) => {
   let lastError = null;
+
+  if (isMuseEnabled()) {
+    try {
+      return await callMuseResponses(promptText, responseJson);
+    } catch (museErr) {
+      console.warn("[AI] Meta Muse call failed, checking Gemini fallback:", museErr.message);
+      lastError = museErr;
+    }
+  }
+
+  if (!isGeminiEnabled()) {
+    if (lastError) throw lastError;
+    const err = new Error(
+      "Chưa cấu hình MUSE_API_KEY hoặc GEMINI_API_KEY cho tính năng AI.",
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
   const parts = [{ text: String(promptText || "") }];
 
-  for (const modelName of CANDIDATE_MODELS) {
+  for (const modelName of CANDIDATE_GEMINI_MODELS) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
       const bodyPayload = {
@@ -73,14 +207,9 @@ const callGeminiGenerateContent = async (promptText, responseJson = true) => {
       }
 
       if (responseJson) {
-        const cleaned = rawText
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/\s*```$/i, "")
-          .trim();
         return {
           model: data.modelVersion || modelName,
-          data: JSON.parse(cleaned),
+          data: parseJsonFromAiText(rawText),
         };
       }
 
@@ -93,7 +222,7 @@ const callGeminiGenerateContent = async (promptText, responseJson = true) => {
     }
   }
 
-  throw lastError || new Error("Không thể kết nối tới Google Gemini AI");
+  throw lastError || new Error("Không thể kết nối tới dịch vụ AI");
 };
 
 /**
@@ -120,7 +249,7 @@ const extractProvinceOnly = (address = "") => {
 const analyzeCustomsDocuments = async (payload = {}) => {
   const { cargoDesc = "", order = {} } = payload;
 
-  if (!isGeminiEnabled()) {
+  if (!isAnyAiEnabled()) {
     const text = `${cargoDesc} ${order.cargo_name || ""} ${order.cargo_type || ""}`.toLowerCase();
     let categoryKey = "GENERAL";
     let categoryName = "1. Hàng thông thường (Tiêu dùng, linh kiện điện tử mới, thời trang...)";
@@ -217,6 +346,8 @@ Yêu cầu trả về đúng định dạng JSON với cấu trúc sau:
 };
 
 module.exports = {
+  callMuseResponses,
   callGeminiGenerateContent,
+  callAiGenerateContent: callGeminiGenerateContent,
   analyzeCustomsDocuments,
 };

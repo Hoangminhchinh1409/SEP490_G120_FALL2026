@@ -134,12 +134,11 @@ export default function DocumentAssistantDrawer({ open, onClose, onApplyRecommen
         specializedDocs: aiDocs
       });
       setAiInsight({
-        model: aiRes.model || 'gemini-3.8-flash',
         hsCodeSuggestion: aiRes.hsCodeSuggestion,
         aiSummary: aiRes.aiSummary,
         riskNotes: Array.isArray(aiRes.riskNotes) ? aiRes.riskNotes : []
       });
-      message.success(`Gemini AI (${aiRes.model || 'Gemini Pro'}) đã phân tích xong hồ sơ chứng từ!`);
+      message.success('Trợ lý AI đã phân tích xong hồ sơ chứng từ!');
     } catch (err) {
       const text = cargoDesc.toLowerCase();
       let matched = SPECIALIZED_CARGO_CATEGORIES[0];
@@ -199,10 +198,10 @@ export default function DocumentAssistantDrawer({ open, onClose, onApplyRecommen
           </div>
           <div>
             <span className="font-bold text-gray-800 text-base block leading-tight">
-              Trợ lý AI Chứng từ Xuất Nhập Khẩu (Google Gemini)
+              Trợ lý AI Chứng từ Xuất Nhập Khẩu
             </span>
             <span className="text-[11px] text-gray-400 font-normal">
-              Phân tích mã HS, kiểm tra chuyên ngành &amp; gợi ý chứng từ tự động bằng Gemini AI
+              Phân tích mã HS, kiểm tra chuyên ngành &amp; gợi ý chứng từ tự động
             </span>
           </div>
         </div>
@@ -213,22 +212,22 @@ export default function DocumentAssistantDrawer({ open, onClose, onApplyRecommen
       open={open}
     >
       <div className="space-y-4">
-        {/* Ô nhập mô tả tự do để Gemini AI tự động phân tích */}
+        {/* Ô nhập mô tả tự do để Trợ lý AI tự động phân tích */}
         <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-200 space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
               <Bot size={15} className="text-indigo-600" />
-              Phân tích chuyên sâu bằng Google Gemini AI:
+              Phân tích chuyên sâu bằng Trợ lý AI:
             </label>
             <Tag color="purple" className="m-0 text-[10px] font-bold">
-              Gemini AI Active
+              AI Active
             </Tag>
           </div>
           <Input.TextArea 
             autoSize={{ minRows: 3, maxRows: 8 }}
             value={cargoDesc} 
             onChange={(e) => setCargoDesc(e.target.value)}
-            placeholder="Nhập mô tả chi tiết lô hàng để Gemini AI phân tích chính sách mặt hàng & chứng từ..."
+            placeholder="Nhập mô tả chi tiết lô hàng để phân tích chính sách mặt hàng & chứng từ..."
             className="text-xs bg-white"
           />
           <div className="flex justify-end">
@@ -239,7 +238,7 @@ export default function DocumentAssistantDrawer({ open, onClose, onApplyRecommen
               onClick={handleAskAI}
               className="bg-indigo-600 hover:bg-indigo-700 text-xs h-8 font-bold shadow-xs"
             >
-              Phân tích bằng Gemini AI
+              Phân tích bằng AI
             </Button>
           </div>
         </div>
@@ -274,22 +273,23 @@ export default function DocumentAssistantDrawer({ open, onClose, onApplyRecommen
         {loading ? (
           <div className="py-12 text-center space-y-2">
             <Spin size="large" />
-            <p className="text-xs text-indigo-600 font-medium">Google Gemini AI đang phân tích mã HS &amp; quy định hải quan chuyên ngành...</p>
+            <p className="text-xs text-indigo-600 font-medium">Trợ lý AI đang phân tích mã HS &amp; quy định hải quan chuyên ngành...</p>
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Kết quả phân tích chuyên sâu từ Gemini AI */}
+            {/* Kết quả phân tích chuyên sâu từ Trợ lý AI */}
             {aiInsight && (
-              <div className="p-3.5 bg-gradient-to-br from-purple-50 via-indigo-50 to-white rounded-xl border border-indigo-200 text-xs space-y-2 shadow-2xs">
-                <div className="flex items-center justify-between">
+              <div className="p-3.5 bg-gradient-to-br from-purple-50 via-indigo-50 to-white rounded-xl border border-indigo-200 text-xs space-y-2 shadow-2xs overflow-hidden">
+                <div className="flex flex-col gap-1.5">
                   <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-purple-600" />
-                    Nhận định từ Google Gemini ({aiInsight.model})
+                    <Sparkles size={14} className="text-purple-600 shrink-0" />
+                    Nhận định từ Trợ lý AI
                   </span>
                   {aiInsight.hsCodeSuggestion && (
-                    <Tag color="geekblue" className="m-0 font-mono text-[10px]">
+                    <div className="px-2.5 py-1.5 rounded-lg bg-blue-50/90 border border-blue-200 text-blue-800 font-mono text-[11px] leading-relaxed whitespace-normal break-words">
+                      <span className="font-sans font-semibold text-blue-900 mr-1">Mã HS gợi ý:</span>
                       {aiInsight.hsCodeSuggestion}
-                    </Tag>
+                    </div>
                   )}
                 </div>
                 {aiInsight.aiSummary && (

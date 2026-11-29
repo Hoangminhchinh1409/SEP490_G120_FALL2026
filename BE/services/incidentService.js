@@ -245,11 +245,14 @@ const updateIncidentStatus = async (id, payload = {}, userId = 1) => {
       throw error;
     }
 
+    const sealSuffix = payload.new_seal_number && String(payload.new_seal_number).trim()
+      ? ` | Số niêm phong chì mới (chuyển tải): ${String(payload.new_seal_number).trim()}`
+      : '';
     const replaced = await incidentModel.dispatchReplacementWithTransaction({
       incidentId: realId,
       newTruckPlate: newTruck,
       newDriverName: payload.new_driver || payload.relief_driver_name,
-      replacementReason: payload.replacement_reason || payload.resolution_note || 'Điều xe cứu hộ chuyển tải giữa đường',
+      replacementReason: `${payload.replacement_reason || payload.resolution_note || 'Điều xe cứu hộ chuyển tải giữa đường'}${sealSuffix}`,
       incidentType: nextType,
       userId
     });
@@ -258,8 +261,82 @@ const updateIncidentStatus = async (id, payload = {}, userId = 1) => {
       new_waybill_version: replaced.new_waybill_version,
       new_waybill_number: replaced.new_waybill_number,
       new_truck: replaced.new_truck_plate,
-      new_driver: replaced.new_driver_name
+      new_driver: replaced.new_driver_name,
+      new_seal_number: payload.new_seal_number ? String(payload.new_seal_number).trim() : null
     };
+  }
+
+  // 1b. BF-04: Kết thúc chuyến khi mất toàn bộ hàng (Total-loss End Trip -> Trip Completed, Order DELIVERED_EXCEPTION, giải phóng xe/tài xế)
+  if (rawAction === 'END_TRIP_TOTAL_LOSS') {
+    const existingInc = await prisma.incidents.findUnique({
+      where: { id: BigInt(realId) },
+      select: { id: true, trip_id: true }
+    });
+    if (!existingInc) {
+      const error = new Error('Không tìm thấy sự cố.');
+      error.statusCode = 404;
+      throw error;
+    }
+    const nowDate = new Date();
+    const actorBigId = BigInt(Number(userId || 1));
+    const noteText = String(
+      payload.resolution_note || 'Kết thúc chuyến sớm do mất toàn bộ hàng hóa theo quy trình BF-04.'
+    ).slice(0, 500);
+
+    await prisma.$transaction(async (tx) => {
+      if (existingInc.trip_id) {
+        await tx.trips.updateMany({
+          where: { id: existingInc.trip_id },
+          data: { status: 'Completed', updated_at: nowDate }
+        });
+        const stops = await tx.trip_stops.findMany({
+          where: { trip_id: existingInc.trip_id },
+          select: { order_id: true }
+        });
+        const orderIds = [...new Set(stops.map((s) => s.order_id).filter(Boolean))];
+        if (orderIds.length > 0) {
+          await tx.orders.updateMany({
+            where: {
+              id: { in: orderIds },
+              status: { notIn: ['CANCELLED', 'Cancelled', 'CLOSED', 'Closed'] }
+            },
+            data: { status: 'DELIVERED_EXCEPTION', updated_at: nowDate }
+          });
+        }
+        const tripTrucks = await tx.trip_trucks.findMany({
+          where: { trip_id: existingInc.trip_id },
+          select: { truck_id: true }
+        });
+        const truckIds = tripTrucks.map((tt) => tt.truck_id).filter(Boolean);
+        if (truckIds.length > 0) {
+          await tx.trucks.updateMany({
+            where: { id: { in: truckIds }, deleted_at: null },
+            data: { status: 'AVAILABLE', updated_at: nowDate }
+          });
+        }
+        await tx.trip_trucks.updateMany({
+          where: { trip_id: existingInc.trip_id, released_time: null },
+          data: { released_time: nowDate }
+        });
+        await tx.trip_drivers.updateMany({
+          where: { trip_id: existingInc.trip_id, released_time: null },
+          data: { released_time: nowDate }
+        });
+      }
+      await tx.incidents.update({
+        where: { id: BigInt(realId) },
+        data: {
+          status: 'Resolved',
+          resolution_note: noteText,
+          resolved_by: actorBigId,
+          resolved_time: nowDate,
+          updated_at: nowDate
+        }
+      });
+    });
+
+    const refreshed = await incidentModel.findById(realId);
+    return formatIncident(refreshed);
   }
 
   // 2. Chuyển tiếp sự cố nghiêm trọng lên Quản lý (UC-16) — chỉ áp dụng cho sự cố có thể phát sinh bồi thường

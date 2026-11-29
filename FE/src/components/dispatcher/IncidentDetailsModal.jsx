@@ -43,6 +43,7 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
   const [mode, setMode] = useState('RESOLVE'); // 'RESOLVE' | 'REPLACE' | 'ESCALATE' | 'CREATE_CLAIM' | 'RECORD_CALL'
   const [replacementTruck, setReplacementTruck] = useState(null);
   const [replacementDriver, setReplacementDriver] = useState(null);
+  const [newSealNumber, setNewSealNumber] = useState('');
   const [replacementReason, setReplacementReason] = useState('Hỏng xe giữa đường cần chuyển tải gấp');
   const [claimOrderId, setClaimOrderId] = useState(null);
   const [claimType, setClaimType] = useState('Damage');
@@ -153,6 +154,7 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
         type: selectedType,
         new_truck: replacementTruck,
         new_driver: replacementDriver,
+        new_seal_number: newSealNumber.trim() || undefined,
         replacement_reason: replacementReason.trim()
       };
       await onResolveSuccess?.(incident.raw_id || incident.id, payload);
@@ -257,6 +259,30 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleEndTripTotalLoss = () => {
+    Modal.confirm({
+      title: 'Xác nhận kết thúc chuyến (Mất toàn bộ hàng)?',
+      content: 'Chuyến xe sẽ chuyển sang Hoàn thành, đơn hàng chuyển sang Giao hàng ngoại lệ (Delivered Exception), xe và tài xế sẽ được giải phóng.',
+      okText: 'Xác nhận kết thúc chuyến',
+      okType: 'danger',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        setSubmitting(true);
+        try {
+          await onResolveSuccess?.(incident.raw_id || incident.id, {
+            status: 'END_TRIP_TOTAL_LOSS',
+            resolution_note: resolutionNote.trim() || 'Kết thúc chuyến do mất toàn bộ hàng hóa.'
+          });
+          onCancel();
+        } catch (err) {
+          message.error(err.message || 'Lỗi khi kết thúc chuyến');
+        } finally {
+          setSubmitting(false);
+        }
+      }
+    });
   };
 
   const handleMarkResolved = async () => {
@@ -394,6 +420,16 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
         !isDecisionLocked && mode !== 'RESOLVE' && (
           <Button key="backResolve" onClick={() => setMode('RESOLVE')}>
             Xử lý tại chỗ
+          </Button>
+        ),
+        !isDecisionLocked && canEscalateToManager && mode === 'RESOLVE' && (
+          <Button
+            key="endTripTotalLoss"
+            danger
+            loading={submitting}
+            onClick={handleEndTripTotalLoss}
+          >
+            Kết thúc chuyến (Mất toàn bộ hàng)
           </Button>
         ),
         !isDecisionLocked && mode === 'RESOLVE' && (
@@ -588,6 +624,16 @@ const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onCl
                   ))}
                 </Select>
               </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-gray-700 block mb-1">Số niêm phong chì mới khi chuyển tải (nếu có):</label>
+              <Input
+                className="text-xs font-mono"
+                value={newSealNumber}
+                onChange={e => setNewSealNumber(e.target.value)}
+                placeholder="VD: SEAL-2026-9988"
+              />
             </div>
 
             <div>
