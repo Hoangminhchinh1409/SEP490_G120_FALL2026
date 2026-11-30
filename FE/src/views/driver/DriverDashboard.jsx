@@ -988,56 +988,9 @@ export default function DriverDashboard() {
         <div className="absolute top-0 -left-10 w-64 h-64 bg-indigo-500/15 rounded-full blur-3xl"></div>
       </div>
 
-      {/* PWA Connection Status Bar with Safe Area support & One-Click Offline Test Toggle */}
-      <button
-        type="button"
-        onClick={async () => {
-          const willBeOffline = !isOffline;
-          setIsOffline(willBeOffline);
-          if (willBeOffline) {
-            message.warning(
-              "Đã bật chế độ Ngoại Tuyến (Offline). Mọi thao tác và ảnh upload sẽ được lưu vào máy!",
-            );
-          } else {
-            message.success(
-              "Đã bật lại Trực Tuyến. Đang tự động đồng bộ lên máy chủ...",
-            );
-            try {
-              const syncRes = await driverApi.syncPendingQueue();
-              if (syncRes && syncRes.syncedCount > 0) {
-                message.success(
-                  `Đã đồng bộ thành công ${syncRes.syncedCount} tác vụ lên máy chủ!`,
-                );
-              }
-            } catch (err) {
-              console.error("Auto sync failed:", err);
-            }
-            void fetchDashboardData();
-          }
-        }}
-        title="Bấm vào đây để Bật/Tắt chế độ Mất Mạng để Test cực dễ"
-        className={`fixed top-0 left-0 right-0 max-w-md mx-auto z-40 px-3 pt-[max(0.4rem,env(safe-area-inset-top,0px))] pb-1.5 text-center text-xs font-bold text-white transition-all backdrop-blur-md border-b flex items-center justify-center gap-1.5 shadow-md cursor-pointer hover:opacity-95 active:scale-98 ${
-          isOffline
-            ? "bg-amber-600/95 border-amber-500/50"
-            : "bg-emerald-600/90 border-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.3)]"
-        }`}
-      >
-        {isOffline ? (
-          <>
-            <CloudOff size={13} className="animate-pulse" /> NGOẠI TUYẾN (BẤM
-            VÀO ĐÂY ĐỂ BẬT LẠI MẠNG)
-          </>
-        ) : (
-          <>
-            <Cloud size={13} /> KẾT NỐI MẠNG ỔN ĐỊNH (BẤM ĐỂ TEST MẤT MẠNG)
-          </>
-        )}
-      </button>
-
-      <div className="w-full pt-[calc(3rem+env(safe-area-inset-top,0px))] px-3.5 relative z-10">
-        {/* Header Hero Card (Blue-Purple Gradient Element) */}
-        <div className="bg-gradient-to-br from-blue-600 via-indigo-700 to-indigo-900 border border-blue-400/25 rounded-3xl p-4 mb-3 shadow-xl relative overflow-hidden">
-          <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-xl pointer-events-none"></div>
+      <div className="w-full pt-3 px-3.5 relative z-10">
+        {/* Header Hero Card (NEXLOG Navy-Blue Gradient) */}
+        <div className="bg-gradient-to-br from-[#00163d] via-[#0f2b5c] to-[#1d4ed8] border border-blue-400/30 rounded-3xl p-4 mb-3 shadow-xl relative overflow-hidden">
           <div className="flex items-center justify-between relative z-10 gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 mb-0.5">
@@ -1069,14 +1022,8 @@ export default function DriverDashboard() {
                 <RefreshCw className="w-4 h-4" />
               </button>
               <button
-                onClick={async () => {
-                  try {
-                    const count = await getPendingCount();
-                    setPendingOfflineCount(count);
-                  } catch {
-                    setPendingOfflineCount(0);
-                  }
-                  setLogoutModalOpen(true);
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent("nexlog:driver-logout"));
                 }}
                 className="w-9 h-9 bg-red-500/20 hover:bg-red-500/35 active:scale-95 backdrop-blur-md rounded-2xl border border-red-400/30 flex items-center justify-center shadow-md transition-all text-red-100 hover:text-white"
                 title="Đăng xuất"
@@ -1706,7 +1653,7 @@ export default function DriverDashboard() {
                       size="large"
                       loading={actionLoading}
                       onClick={() => handleArriveStop(trip.id, currentStop.id)}
-                      className="w-full bg-blue-600 hover:bg-blue-500 border-none font-bold rounded-xl h-auto py-2.5 shadow-lg shadow-blue-600/30 flex items-center justify-center text-center text-white"
+                      className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none font-bold rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
                     >
                       <div className="flex flex-col items-center justify-center w-full leading-tight">
                         <span className="text-xs font-black flex items-center gap-1.5">

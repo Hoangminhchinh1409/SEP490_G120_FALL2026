@@ -70,15 +70,15 @@
   --font-headline-lg: var(--font-plus-jakarta-sans);
   --font-headline-md: var(--font-plus-jakarta-sans);
   --font-headline-sm: var(--font-plus-jakarta-sans);
-  
+
   --font-body-lg: var(--font-inter);
   --font-body-md: var(--font-inter);
   --font-body-sm: var(--font-inter);
-  
+
   --font-label-lg: var(--font-inter);
   --font-label-md: var(--font-inter);
   --font-label-sm: var(--font-inter);
-  
+
   --font-data-mono: var(--font-inter);
 
   /* Font Sizes */
@@ -155,7 +155,8 @@
 }
 
 /* Mobile Touch & PWA Ergonomics */
-html, body {
+html,
+body {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
@@ -182,3 +183,167 @@ body {
   z-index: 99999 !important;
 }
 
+/* Driver PWA Light & Dark Theme Synchronization with NEXLOG Palette */
+.driver-shell[data-driver-theme="light"] main > div.min-h-screen,
+.driver-shell[data-driver-theme="light"] .min-h-screen[class*="bg-slate-9"] {
+  background-color: #f4f7ff !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.driver-shell[data-driver-theme="light"]
+  .pointer-events-none[class*="bg-gradient-to-b"] {
+  display: none !important;
+}
+
+/* Parent cards -> crisp white matching Manager/Dispatcher UI */
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-9"]:not(.min-h-screen):not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-8"]:not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  .bg-white\/10:not(.pointer-events-none) {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 1px 4px rgba(15, 43, 92, 0.05) !important;
+}
+
+/* Nested child boxes inside parent cards -> soft NEXLOG ice-blue (#eff4ff) */
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-9"]:not(.min-h-screen)
+  [class*="bg-slate-9"]:not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-9"]:not(.min-h-screen)
+  [class*="bg-slate-8"]:not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-8"]
+  [class*="bg-slate-9"]:not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-8"]
+  [class*="bg-slate-8"]:not([class*="bg-gradient"]) {
+  background-color: #eff4ff !important;
+  border-color: #dbe6fa !important;
+  box-shadow: none !important;
+}
+
+/* 3rd-level boxes (e.g. 4 step tiles inside Tiến trình điểm dừng) */
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-8"]
+  [class*="bg-slate-9"]
+  .grid
+  > [class*="bg-slate-8"]:not([class*="bg-gradient"]),
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-slate-8"]
+  [class*="bg-slate-9"]
+  [class*="bg-slate-8"]:not([class*="bg-gradient"]) {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 43, 92, 0.04) !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="border-slate-8"],
+.driver-shell[data-driver-theme="light"] [class*="border-slate-7"],
+.driver-shell[data-driver-theme="light"] .border-white\/15,
+.driver-shell[data-driver-theme="light"] .border-white\/10 {
+  border-color: #cbd5e1 !important;
+}
+
+.driver-shell[data-driver-theme="light"]
+  [class*="divide-slate-8"]
+  > :not(:last-child) {
+  border-color: #dbe6fa !important;
+}
+
+.driver-shell[data-driver-theme="light"] .text-white,
+.driver-shell[data-driver-theme="light"] .text-slate-100,
+.driver-shell[data-driver-theme="light"] .text-slate-200 {
+  color: #0b1c30 !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="text-slate-3"],
+.driver-shell[data-driver-theme="light"] [class*="text-slate-4"],
+.driver-shell[data-driver-theme="light"] [class*="text-slate-5"] {
+  color: #334155 !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="text-blue-1"],
+.driver-shell[data-driver-theme="light"] [class*="text-blue-2"],
+.driver-shell[data-driver-theme="light"] [class*="text-blue-3"],
+.driver-shell[data-driver-theme="light"] [class*="text-blue-4"],
+.driver-shell[data-driver-theme="light"] [class*="text-indigo-1"],
+.driver-shell[data-driver-theme="light"] [class*="text-indigo-2"],
+.driver-shell[data-driver-theme="light"] [class*="text-indigo-3"],
+.driver-shell[data-driver-theme="light"] [class*="text-indigo-4"],
+.driver-shell[data-driver-theme="light"] [class*="text-sky-"] {
+  color: #1e3a8a !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="text-emerald-2"],
+.driver-shell[data-driver-theme="light"] [class*="text-emerald-3"],
+.driver-shell[data-driver-theme="light"] [class*="text-emerald-4"] {
+  color: #047857 !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="bg-blue-950"] {
+  background-color: #eff6ff !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="bg-amber-950"] {
+  background-color: #fffbeb !important;
+}
+
+.driver-shell[data-driver-theme="light"] .text-amber-200,
+.driver-shell[data-driver-theme="light"] .text-amber-300,
+.driver-shell[data-driver-theme="light"] .text-amber-300\/80 {
+  color: #92400e !important;
+}
+
+.driver-shell[data-driver-theme="light"] [class*="bg-rose-950"] {
+  background-color: #fff1f2 !important;
+}
+
+.driver-shell[data-driver-theme="light"] .text-rose-300 {
+  color: #be123c !important;
+}
+
+/* Preserve white text inside gradient hero cards & solid colored buttons in Light Mode */
+.driver-shell[data-driver-theme="light"] [class*="bg-gradient-to"],
+.driver-shell[data-driver-theme="light"] [class*="bg-gradient-to"] .text-white,
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-gradient-to"]
+  .text-slate-100,
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-gradient-to"]
+  [class*="text-blue-1"],
+.driver-shell[data-driver-theme="light"]
+  [class*="bg-gradient-to"]
+  [class*="text-blue-2"],
+.driver-shell[data-driver-theme="light"] .bg-blue-600,
+.driver-shell[data-driver-theme="light"] .bg-blue-600 .text-white,
+.driver-shell[data-driver-theme="light"] .bg-emerald-600,
+.driver-shell[data-driver-theme="light"] .bg-emerald-600 .text-white,
+.driver-shell[data-driver-theme="light"] .bg-amber-600,
+.driver-shell[data-driver-theme="light"] .bg-amber-600 .text-white,
+.driver-shell[data-driver-theme="light"] .bg-red-500,
+.driver-shell[data-driver-theme="light"] .bg-red-500 .text-white,
+.driver-shell[data-driver-theme="light"] .bg-red-600,
+.driver-shell[data-driver-theme="light"] .bg-red-600 .text-white,
+.driver-shell[data-driver-theme="light"] .ant-btn-primary {
+  color: #ffffff !important;
+}
+
+/* NEXLOG Navy Dark Mode harmonization */
+.driver-shell[data-driver-theme="dark"] .bg-slate-900,
+.driver-shell[data-driver-theme="dark"] .bg-slate-900\/90,
+.driver-shell[data-driver-theme="dark"] .bg-slate-800\/90 {
+  background-color: #0f1d36 !important;
+}
+
+.driver-shell[data-driver-theme="dark"] .border-slate-800,
+.driver-shell[data-driver-theme="dark"] .border-slate-700\/60 {
+  border-color: #1e3358 !important;
+}

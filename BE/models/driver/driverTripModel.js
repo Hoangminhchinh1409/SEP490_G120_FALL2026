@@ -438,7 +438,7 @@ const getTripDetail = async (tripId, driverProfileId, { requireActive = false } 
 // 12. DRIVING HOURS CALCULATION (BR-34)
 // ==========================================
 
-const getDriverDrivingTimeStats = async (driverProfileId) => {
+const getDriverDrivingTimeStats = async (driverProfileId, preloadedActiveTripRes = undefined) => {
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -450,10 +450,15 @@ const getDriverDrivingTimeStats = async (driverProfileId) => {
     now.getDate() - diffToMonday
   );
 
-  const assignments = await prisma.trip_drivers.findMany({
-    where: { driver_id: toBigInt(driverProfileId) },
-    select: { trip_id: true },
-  });
+  const [assignments, activeTripRes] = await Promise.all([
+    prisma.trip_drivers.findMany({
+      where: { driver_id: toBigInt(driverProfileId) },
+      select: { trip_id: true },
+    }),
+    preloadedActiveTripRes !== undefined
+      ? Promise.resolve(preloadedActiveTripRes)
+      : getActiveTrip(driverProfileId),
+  ]);
 
   const tripIds = [...new Set((assignments || []).map((a) => a.trip_id))];
 
@@ -488,7 +493,6 @@ const getDriverDrivingTimeStats = async (driverProfileId) => {
     }
   }
 
-  const activeTripRes = await getActiveTrip(driverProfileId);
   const activeTrip = activeTripRes?.activeTrip || null;
   if (activeTrip && activeTrip.status === "In Progress") {
     let a7Minutes = 0;

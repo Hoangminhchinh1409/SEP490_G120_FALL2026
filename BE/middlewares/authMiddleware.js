@@ -7,9 +7,33 @@ let maintenanceCache = {
     timestamp: 0
 };
 
+const sessionStateCache = new Map();
+const SESSION_STATE_TTL_MS = 15000;
+
+const getCachedSessionState = async (userId, expectedPwdv) => {
+    const key = String(userId);
+    const now = Date.now();
+    const cached = sessionStateCache.get(key);
+    if (cached && cached.expiresAt > now) {
+        const cachedPwdv = cached.state?.password_changed_at
+            ? new Date(cached.state.password_changed_at).getTime()
+            : 0;
+        if (Number(expectedPwdv || 0) === cachedPwdv) {
+            return cached.state;
+        }
+    }
+    const state = await userModel.getAuthSessionState(userId);
+    if (sessionStateCache.size > 500) {
+        const oldestKey = sessionStateCache.keys().next().value;
+        sessionStateCache.delete(oldestKey);
+    }
+    sessionStateCache.set(key, { state, expiresAt: now + SESSION_STATE_TTL_MS });
+    return state;
+};
+
 const isMaintenanceActive = async () => {
     const now = Date.now();
-    if (now - maintenanceCache.timestamp < 5000) {
+    if (now - maintenanceCache.timestamp < 30000) {
         return maintenanceCache.value;
     }
     try {
@@ -51,7 +75,7 @@ const requireAuth = async (req, res, next) => {
     }
 
     try {
-        const sessionState = await userModel.getAuthSessionState(decoded.id);
+        const sessionState = await getCachedSessionState(decoded.id, decoded.pwdv);
         const passwordChangedAt = sessionState?.password_changed_at
             ? new Date(sessionState.password_changed_at).getTime()
             : 0;
