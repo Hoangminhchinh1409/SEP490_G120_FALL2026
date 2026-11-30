@@ -21,7 +21,7 @@ export function ConsultationReceiverSection({
             label={<span className="text-xs font-semibold">Tên người nhận hàng <span className="text-red-500">*</span></span>}
             name="receiver_name"
             rules={[
-              { required: true, message: 'Nhập tên người nhận' },
+              { required: true, whitespace: true, message: 'Nhập tên người nhận' },
               { max: 100, message: 'Tên người nhận tối đa 100 ký tự' }
             ]}
             className="mb-0"

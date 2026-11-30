@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Tag } from 'antd';
+import { useAuth } from '../../../providers/AuthProvider';
 
 const Chart = dynamic(() => import('react-apexcharts'), { ssr: false });
 
@@ -55,6 +56,11 @@ const getGaugeOptions = (label, color, subLabel) => ({
 
 export default function DispatcherAnalyticsCharts({ computed, periodMode, displayPeriod }) {
   const router = useRouter();
+  const { user, hasPermission } = useAuth();
+  // Cùng điều kiện với trang /dispatcher/incidents: chỉ dẫn link khi có quyền xem, tránh rơi vào trang 403
+  const roleId = Number(user?.role_id);
+  const canViewIncidents =
+    roleId === 1 || roleId === 2 || Boolean(hasPermission && hasPermission('INCIDENT_MANAGE'));
 
   const fleetReadyColor =
     computed.fleetReadyPercent >= 40
@@ -155,11 +161,13 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
       chart: {
         type: 'donut',
         fontFamily: 'inherit',
-        events: {
-          dataPointSelection: () => {
-            router.push('/dispatcher/incidents');
-          }
-        }
+        events: canViewIncidents
+          ? {
+              dataPointSelection: () => {
+                router.push('/dispatcher/incidents');
+              }
+            }
+          : {}
       },
       labels: list.map((item) => item.label),
       colors: list.map((item) => item.color),
@@ -183,10 +191,10 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
         }
       },
       tooltip: {
-        y: { formatter: (val) => `${val} vụ (Bấm để xem chi tiết)` }
+        y: { formatter: (val) => (canViewIncidents ? `${val} vụ (Bấm để xem chi tiết)` : `${val} vụ`) }
       }
     };
-  }, [computed.incidentsChart, router]);
+  }, [computed.incidentsChart, router, canViewIncidents]);
 
   const incidentsDonutSeries = useMemo(
     () => computed.incidentsChart.map((i) => i.count),
@@ -436,17 +444,21 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
               <h4 className="text-sm font-extrabold text-primary">
                 Sự cố theo loại (Incidents)
               </h4>
-              <Link
-                href="/dispatcher/incidents"
-                className="text-xs text-secondary font-bold hover:underline flex items-center gap-0.5"
-              >
-                <span>Chi tiết</span>
-                <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-              </Link>
+              {canViewIncidents && (
+                <Link
+                  href="/dispatcher/incidents"
+                  className="text-xs text-secondary font-bold hover:underline flex items-center gap-0.5"
+                >
+                  <span>Chi tiết</span>
+                  <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                </Link>
+              )}
             </div>
-            <p className="text-[11px] text-on-surface-variant mb-2">
-              Bấm lát cắt để mở trang quản lý sự cố.
-            </p>
+            {canViewIncidents && (
+              <p className="text-[11px] text-on-surface-variant mb-2">
+                Bấm lát cắt để mở trang quản lý sự cố.
+              </p>
+            )}
 
             {computed.incidentsChart.length > 0 ? (
               <div className="w-full flex justify-center my-1">

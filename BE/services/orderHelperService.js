@@ -161,6 +161,55 @@ const resolveAlsLocationIdIfValid = async (locationId, db = prisma) => {
 };
 
 // Helper tìm hoặc tạo Location theo chuẩn schema mới (locations)
+// Nhận diện Tỉnh/Thành từ địa chỉ. Ưu tiên đoạn cuối "Tỉnh X" / "Thành phố X"; sau đó dò danh sách
+// tỉnh (cả tên trước sáp nhập 2025 vẫn xuất hiện trong địa chỉ), lấy tên đứng gần cuối địa chỉ nhất.
+const UNKNOWN_PROVINCE = 'Chưa xác định';
+const PROVINCE_NAMES = [
+  'Hà Nội', 'Hồ Chí Minh', 'Hải Phòng', 'Đà Nẵng', 'Cần Thơ', 'Huế', 'Thừa Thiên Huế',
+  'An Giang', 'Bà Rịa - Vũng Tàu', 'Bà Rịa Vũng Tàu', 'Bạc Liêu', 'Bắc Giang', 'Bắc Kạn', 'Bắc Ninh', 'Bến Tre',
+  'Bình Dương', 'Bình Định', 'Bình Phước', 'Bình Thuận', 'Cà Mau', 'Cao Bằng', 'Đắk Lắk', 'Đắk Nông',
+  'Điện Biên', 'Đồng Nai', 'Đồng Tháp', 'Gia Lai', 'Hà Giang', 'Hà Nam', 'Hà Tĩnh', 'Hải Dương',
+  'Hậu Giang', 'Hòa Bình', 'Hưng Yên', 'Khánh Hòa', 'Kiên Giang', 'Kon Tum', 'Lai Châu', 'Lâm Đồng',
+  'Lạng Sơn', 'Lào Cai', 'Long An', 'Nam Định', 'Nghệ An', 'Ninh Bình', 'Ninh Thuận', 'Phú Thọ',
+  'Phú Yên', 'Quảng Bình', 'Quảng Nam', 'Quảng Ngãi', 'Quảng Ninh', 'Quảng Trị', 'Sóc Trăng', 'Sơn La',
+  'Tây Ninh', 'Thái Bình', 'Thái Nguyên', 'Thanh Hóa', 'Tiền Giang', 'Trà Vinh', 'Tuyên Quang',
+  'Vĩnh Long', 'Vĩnh Phúc', 'Yên Bái',
+];
+const PROVINCE_ALIASES = [
+  ['tp.hcm', 'Hồ Chí Minh'], ['tp hcm', 'Hồ Chí Minh'], ['tphcm', 'Hồ Chí Minh'], ['sài gòn', 'Hồ Chí Minh'],
+  ['thanh hoá', 'Thanh Hóa'], ['hoà bình', 'Hòa Bình'], ['khánh hoà', 'Khánh Hòa'],
+];
+const canonicalProvince = (raw) => {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (!lower) return null;
+  const alias = PROVINCE_ALIASES.find(([a]) => lower === a);
+  if (alias) return alias[1];
+  const exact = PROVINCE_NAMES.find((p) => p.toLowerCase() === lower);
+  if (!exact) return null;
+  return exact === 'Thừa Thiên Huế' ? 'Huế' : exact.replace('Bà Rịa Vũng Tàu', 'Bà Rịa - Vũng Tàu');
+};
+const detectProvinceFromAddress = (address) => {
+  const text = String(address || '').normalize('NFC').trim();
+  if (!text) return UNKNOWN_PROVINCE;
+  const lastPart = text.split(',').map((p) => p.trim()).filter(Boolean).pop() || '';
+  const prefixed = /^(?:tỉnh|thành phố|tp\.?)\s+(.+)$/i.exec(lastPart);
+  const fromSuffix = canonicalProvince(prefixed ? prefixed[1] : lastPart);
+  if (fromSuffix) return fromSuffix;
+
+  const lower = text.toLowerCase();
+  let best = null;
+  let bestPos = -1;
+  for (const name of PROVINCE_NAMES) {
+    const pos = lower.lastIndexOf(name.toLowerCase());
+    if (pos > bestPos) { best = name; bestPos = pos; }
+  }
+  for (const [alias, name] of PROVINCE_ALIASES) {
+    const pos = lower.lastIndexOf(alias);
+    if (pos > bestPos) { best = name; bestPos = pos; }
+  }
+  return best ? canonicalProvince(best) || best : UNKNOWN_PROVINCE;
+};
+
 const getOrCreateLocation = async ({
   name,
   address,
@@ -231,20 +280,9 @@ const getOrCreateLocation = async ({
       if (alsGl) return Number(alsGl.id);
     }
 
-    // 2. Tự động bóc tách Tỉnh/Thành từ địa chỉ nếu có
-    let detectedProvince = 'Hà Nội';
-    if (cleanAddrLower.includes('bắc ninh')) detectedProvince = 'Bắc Ninh';
-    else if (cleanAddrLower.includes('hải phòng')) detectedProvince = 'Hải Phòng';
-    else if (cleanAddrLower.includes('thái nguyên')) detectedProvince = 'Thái Nguyên';
-    else if (cleanAddrLower.includes('hưng yên')) detectedProvince = 'Hưng Yên';
-    else if (cleanAddrLower.includes('hà nam')) detectedProvince = 'Hà Nam';
-    else if (cleanAddrLower.includes('hải dương')) detectedProvince = 'Hải Dương';
-    else if (cleanAddrLower.includes('vĩnh phúc')) detectedProvince = 'Vĩnh Phúc';
-    else if (cleanAddrLower.includes('phú thọ')) detectedProvince = 'Phú Thọ';
-    else if (cleanAddrLower.includes('lạng sơn')) detectedProvince = 'Lạng Sơn';
-    else if (cleanAddrLower.includes('lào cai')) detectedProvince = 'Lào Cai';
-    else if (cleanAddrLower.includes('quảng ninh')) detectedProvince = 'Quảng Ninh';
-    else if (cleanAddrLower.includes('bắc giang')) detectedProvince = 'Bắc Giang';
+    // 2. Tự động bóc tách Tỉnh/Thành từ địa chỉ (không mặc định Hà Nội khi không nhận diện được)
+    const detectedProvince = detectProvinceFromAddress(cleanAddr);
+    const provinceKnown = detectedProvince !== UNKNOWN_PROVINCE;
 
     // 3. Kiểm tra xem địa chỉ này đã tồn tại trong database chưa (với cùng khách hàng hoặc chung)
     if (cleanAddr) {
@@ -264,7 +302,7 @@ const getOrCreateLocation = async ({
           updateFields.latitude = parseFloat(lat);
           updateFields.longitude = parseFloat(lng);
         }
-        if (detectedProvince && matchedLoc.province !== detectedProvince) {
+        if (provinceKnown && matchedLoc.province !== detectedProvince) {
           updateFields.province = detectedProvince;
         }
         if (Object.keys(updateFields).length > 0) {
@@ -284,6 +322,9 @@ const getOrCreateLocation = async ({
       .trim();
 
     const fallbackName = cleanName || (cleanAddr || 'Địa chỉ khách hàng');
+    const latNum = parseFloat(lat);
+    const lngNum = parseFloat(lng);
+    const hasValidCoords = Number.isFinite(latNum) && Number.isFinite(lngNum) && latNum !== 0 && lngNum !== 0;
 
     const newLoc = await db.locations.create({
       data: {
@@ -292,8 +333,9 @@ const getOrCreateLocation = async ({
         customer_id: bigCustomerId,
         address: (cleanAddr || 'Hà Nội').slice(0, 255),
         province: detectedProvince,
-        latitude: lat ? parseFloat(lat) : 21.0285,
-        longitude: lng ? parseFloat(lng) : 105.8542,
+        // MSG38: không có toạ độ thì lưu trống, không dùng toạ độ mặc định (trung tâm Hà Nội)
+        latitude: hasValidCoords ? parseFloat(lat) : null,
+        longitude: hasValidCoords ? parseFloat(lng) : null,
         contact_name: contactName ? String(contactName).trim().slice(0, 100) : null,
         contact_phone: contactPhone ? String(contactPhone).trim().slice(0, 15) : null,
         created_by: 1n
@@ -607,6 +649,7 @@ const recordOrderStatusHistory = async (orderId, status, changedBy = null, db = 
 };
 
 module.exports = {
+  detectProvinceFromAddress,
   recordOrderStatusHistory,
   ORDER_CODE_PREFIX,
   generateNexOrderCode,

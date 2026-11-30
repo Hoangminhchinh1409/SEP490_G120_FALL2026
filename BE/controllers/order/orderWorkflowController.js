@@ -1544,7 +1544,7 @@ const handleVendorStatusWebhook = async (req, res) => {
     });
   } catch (err) {
     console.error("handleVendorStatusWebhook Exception:", err);
-    return res.status(500).json({ message: "Lỗi xử lý Webhook Vendor", error: err.message });
+    return res.status(500).json({ message: "Lỗi xử lý Webhook Vendor" });
   }
 };
 

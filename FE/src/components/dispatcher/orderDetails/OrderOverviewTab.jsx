@@ -60,6 +60,8 @@ export default function OrderOverviewTab({
   const isClosed = order.status === 'CANCELLED' || order.status === 'CLOSED';
   const isLocked = isClosed || ['READY_FOR_PLANNING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'HANDED_OVER_VENDOR', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(order.status);
   const canEditPrice = order.status === 'DRAFT' && !isClosed && !isLocked;
+  // Giá đã gửi khách trước đó: đổi giá phải ghi lý do (UC-03 bước 7a)
+  const previousQuotedPrice = Number(order.web_workflow?.agreed_price || order.agreed_price || 0);
 
   const currentProposedSpec = getVehicleSpecByKey(proposedVehicleType || order.vehicle_type_required || 'TRUCK_2.5T') || VEHICLE_SPECS[1];
   const customerInitialSpec = vehicleRecommendation?.customerSpec || getVehicleSpecByKey(order.customer_requested_vehicle || order.vehicle_type_required || 'TRUCK_2.5T') || VEHICLE_SPECS[1];
@@ -571,8 +573,18 @@ export default function OrderOverviewTab({
                     min={0}
                   />
                   <span className="text-xs text-gray-500 font-medium">VNĐ</span>
-                  <Button 
-                    type="primary" 
+                  {previousQuotedPrice > 0 && currentAgreedPrice !== previousQuotedPrice && (
+                    <Input
+                      className="w-64 text-xs"
+                      value={adjustmentReason}
+                      onChange={(e) => setAdjustmentReason(e.target.value)}
+                      placeholder="Lý do điều chỉnh giá (bắt buộc)"
+                      maxLength={500}
+                      status={adjustmentReason.trim() ? '' : 'error'}
+                    />
+                  )}
+                  <Button
+                    type="primary"
                     size="middle" 
                     loading={savingPrice}
                     icon={<CheckCircle2 size={14} />}

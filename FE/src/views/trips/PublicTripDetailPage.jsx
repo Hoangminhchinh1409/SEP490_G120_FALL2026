@@ -52,7 +52,11 @@ export default function PublicTripDetailPage() {
   const fetchTripDetails = useCallback(async () => {
     if (!tripCode) return;
     try {
-      const res = await fetchWithoutAuth(`/trips/public/${tripCode}`);
+      // Link công khai gửi Group Zalo Ops có chữ ký ?sig=...; BE từ chối nếu thiếu/sai chữ ký
+      const sig = new URLSearchParams(window.location.search).get('sig') || '';
+      const res = await fetchWithoutAuth(
+        `/trips/public/${encodeURIComponent(tripCode)}?sig=${encodeURIComponent(sig)}`
+      );
       if (res && res.trip) {
         setTrip(res.trip);
         setError(null);

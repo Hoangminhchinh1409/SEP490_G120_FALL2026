@@ -132,11 +132,11 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
       order_notes: []
     }));
 
-    const captchaRes = makeRes();
-    await orderPublicCaptchaController.getPublicCaptcha({}, captchaRes);
+    // API không trả mã captcha dạng văn bản; test lấy mã + token trực tiếp từ hàm tạo challenge
+    const challenge = orderPublicCaptchaController.createCaptchaChallenge();
     const captcha = {
-      captcha_code: captchaRes.body.captcha_code,
-      captcha_token: captchaRes.body.captcha_token,
+      captcha_code: challenge.code,
+      captcha_token: challenge.token,
     };
 
     const noCaptchaRes = makeRes();

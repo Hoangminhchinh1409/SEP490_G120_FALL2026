@@ -246,6 +246,30 @@ const validateSingleDriverEligibility = async ({
   }
 };
 
+// MSG31: trong danh sách điểm dừng, điểm giao của một đơn không được nằm trước điểm lấy của chính đơn đó
+const assertDeliveryAfterPickup = (stops = [], defaultOrderId = null) => {
+  const firstPickupIdx = new Map();
+  const firstDropoffIdx = new Map();
+  stops.forEach((s, idx) => {
+    const sType = String(s.type || s.stop_type || "").toUpperCase();
+    const orderKey = String(s.order_id ?? defaultOrderId ?? "");
+    if (!orderKey) return;
+    if (sType === "PICKUP" && !firstPickupIdx.has(orderKey)) firstPickupIdx.set(orderKey, idx);
+    if ((sType === "DROPOFF" || sType === "DROP-OFF") && !firstDropoffIdx.has(orderKey)) {
+      firstDropoffIdx.set(orderKey, idx);
+    }
+  });
+  for (const [orderKey, dropIdx] of firstDropoffIdx) {
+    const pickIdx = firstPickupIdx.get(orderKey);
+    if (pickIdx !== undefined && dropIdx < pickIdx) {
+      const err = new Error("Điểm giao phải nằm sau điểm lấy hàng của đơn.");
+      err.statusCode = 400;
+      err.code = "MSG31";
+      throw err;
+    }
+  }
+};
+
 const createTrip = async (payload, userId = 1) => {
   const {
     order_id,
@@ -689,6 +713,9 @@ const createTrip = async (payload, userId = 1) => {
 
   const resolvedStopsData = [];
 
+  // MSG31: với mỗi đơn, điểm giao phải nằm sau điểm lấy hàng (kiểm tra trước mọi thao tác ghi)
+  assertDeliveryAfterPickup(rawStops, resolvedOrderId);
+
   if (rawStops.length > 0) {
     for (let i = 0; i < rawStops.length; i++) {
       const s = rawStops[i];
@@ -945,4 +972,5 @@ module.exports = {
   getLeaveReassignments,
   reassignTripDriver,
   getPublicTripByCode,
+  assertDeliveryAfterPickup,
 };

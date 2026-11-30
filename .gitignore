@@ -2,3 +2,7 @@
 *.md
 
 _rules_backup/
+
+# Graphify (knowledge graph local, khong day len GitHub)
+graphify-out/
+.graphifyignore

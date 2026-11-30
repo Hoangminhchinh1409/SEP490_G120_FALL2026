@@ -426,7 +426,7 @@ const createDirectOrder = async (req, res) => {
         const lookupConditions = [];
         if (cleanTaxCode) lookupConditions.push({ tax_code: cleanTaxCode });
         if (cleanCustomerEmail)
-          lookupConditions.push({ email: cleanCustomerEmail });
+          lookupConditions.push({ email: { equals: cleanCustomerEmail, mode: "insensitive" } });
 
         if (lookupConditions.length > 0) {
           const existingCust = await tx.customers.findFirst({
@@ -437,14 +437,23 @@ const createDirectOrder = async (req, res) => {
             customerId = Number(existingCust.id);
           }
         }
-      } else if (cleanTaxCode) {
+      } else if (cleanTaxCode || cleanCustomerEmail) {
+        // BR-02: khách được nhận diện theo MST hoặc email → không tạo "khách mới" trùng MST/email đã có
+        const duplicateConditions = [];
+        if (cleanTaxCode) duplicateConditions.push({ tax_code: cleanTaxCode });
+        if (cleanCustomerEmail)
+          duplicateConditions.push({ email: { equals: cleanCustomerEmail, mode: "insensitive" } });
         const duplicateCust = await tx.customers.findFirst({
-          where: { tax_code: cleanTaxCode },
-          select: { id: true, company_name: true },
+          where: { OR: duplicateConditions },
+          select: { id: true, company_name: true, tax_code: true },
         });
         if (duplicateCust) {
+          const matchedBy =
+            cleanTaxCode && duplicateCust.tax_code === cleanTaxCode
+              ? `Mã số thuế ${cleanTaxCode}`
+              : `Email ${cleanCustomerEmail}`;
           const err = new Error(
-            `Mã số thuế ${cleanTaxCode} đã tồn tại trong hệ thống (Công ty: ${duplicateCust.company_name}). Vui lòng bỏ chọn 'Khách hàng mới' để tiếp tục!`,
+            `${matchedBy} đã tồn tại trong hệ thống (Công ty: ${duplicateCust.company_name}). Vui lòng bỏ chọn 'Khách hàng mới' để tiếp tục!`,
           );
           err.statusCode = 400;
           throw err;

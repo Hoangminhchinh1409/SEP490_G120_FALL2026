@@ -7,6 +7,8 @@ const {
   isTruckOnActiveTrip,
   getTodayGMT7Str,
   parsePositiveNumber,
+  normalizeTruckPlate,
+  parseTruckBoxDimensionCm,
   parseValidDateStr,
   validateTruckStatusValue,
   validateLicenseClassValue,
@@ -182,17 +184,14 @@ const createTruck = async (req, res) => {
       status = 'AVAILABLE'
     } = body;
 
-    if (typeof plate_number !== 'string' || !plate_number.trim()) {
-      return res.status(400).json({ message: 'Biển số xe là bắt buộc.' });
-    }
-    const cleanPlate = plate_number.trim().toUpperCase();
+    const cleanPlate = normalizeTruckPlate(plate_number);
 
     const finalStatus = validateTruckStatusValue(status);
     const rawPayload = allowed_payload !== undefined ? allowed_payload : payload_kg;
     const payloadNum = parsePositiveNumber(rawPayload, 'Tải trọng cho phép (allowed_payload)');
-    const bLength = parsePositiveNumber(box_length, 'Chiều dài thùng xe (box_length)');
-    const bWidth = parsePositiveNumber(box_width, 'Chiều rộng thùng xe (box_width)');
-    const bHeight = parsePositiveNumber(box_height, 'Chiều cao thùng xe (box_height)');
+    const bLength = parseTruckBoxDimensionCm(box_length, 'box_length');
+    const bWidth = parseTruckBoxDimensionCm(box_width, 'box_width');
+    const bHeight = parseTruckBoxDimensionCm(box_height, 'box_height');
 
     const licClass = required_license_class !== undefined
       ? validateLicenseClassValue(required_license_class)
@@ -282,10 +281,7 @@ const updateTruck = async (req, res) => {
     const updateData = { updated_at: new Date() };
 
     if (plate_number !== undefined) {
-      if (typeof plate_number !== 'string' || !plate_number.trim()) {
-        return res.status(400).json({ message: 'Biển số xe không được để trống.' });
-      }
-      const cleanPlate = plate_number.trim().toUpperCase();
+      const cleanPlate = normalizeTruckPlate(plate_number);
       const dup = await prisma.trucks.findFirst({
         where: { plate_number: cleanPlate, id: { not: bigId } },
         select: { id: true }
@@ -308,9 +304,9 @@ const updateTruck = async (req, res) => {
       const rawPayload = allowed_payload !== undefined ? allowed_payload : payload_kg;
       updateData.allowed_payload = parsePositiveNumber(rawPayload, 'Tải trọng cho phép (allowed_payload)');
     }
-    if (box_length !== undefined) updateData.box_length = parsePositiveNumber(box_length, 'Chiều dài thùng xe (box_length)');
-    if (box_width !== undefined) updateData.box_width = parsePositiveNumber(box_width, 'Chiều rộng thùng xe (box_width)');
-    if (box_height !== undefined) updateData.box_height = parsePositiveNumber(box_height, 'Chiều cao thùng xe (box_height)');
+    if (box_length !== undefined) updateData.box_length = parseTruckBoxDimensionCm(box_length, 'box_length');
+    if (box_width !== undefined) updateData.box_width = parseTruckBoxDimensionCm(box_width, 'box_width');
+    if (box_height !== undefined) updateData.box_height = parseTruckBoxDimensionCm(box_height, 'box_height');
 
     if (required_license_class !== undefined) {
       updateData.required_license_class = validateLicenseClassValue(required_license_class);

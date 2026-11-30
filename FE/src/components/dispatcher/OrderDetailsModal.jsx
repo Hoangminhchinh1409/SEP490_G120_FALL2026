@@ -298,6 +298,11 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       message.error('Vui lòng nhập giá cước thỏa thuận đã chốt với khách hàng (> 0 VNĐ)!');
       return;
     }
+    const previousQuotedPrice = Number(order.web_workflow?.agreed_price || order.agreed_price || 0);
+    if (previousQuotedPrice > 0 && currentAgreedPrice !== previousQuotedPrice && !adjustmentReason.trim()) {
+      message.error('Vui lòng nhập lý do điều chỉnh giá cước so với báo giá đã gửi khách hàng.');
+      return;
+    }
 
     try {
       setSavingPrice(true);

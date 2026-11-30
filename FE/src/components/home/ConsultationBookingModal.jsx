@@ -525,13 +525,50 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               <User size={14} className="text-indigo-600" /> 1. Thông tin liên hệ &amp; Doanh nghiệp
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100 mb-4">
-              <Form.Item label="Họ tên / Doanh nghiệp" name="customer_name" rules={[{ required: true, message: 'Vui lòng nhập tên' }]} className="mb-0">
+              <Form.Item
+                label="Họ tên / Doanh nghiệp"
+                name="customer_name"
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập tên' },
+                  { max: 255, message: 'Tên tối đa 255 ký tự' }
+                ]}
+                className="mb-0"
+              >
                 <Input placeholder="VD: Công ty TNHH ADTEK" className="text-xs" />
               </Form.Item>
-              <Form.Item label="Mã số thuế" name="customer_tax_code" className="mb-0">
+              <Form.Item
+                label="Mã số thuế"
+                name="customer_tax_code"
+                rules={[
+                  {
+                    validator: (_, val) => {
+                      const clean = String(val || '').trim();
+                      if (!clean || /^[0-9]{10}(-[0-9]{3})?$|^[0-9]{13}$/.test(clean)) return Promise.resolve();
+                      return Promise.reject(new Error('Mã số thuế phải gồm 10 hoặc 13 chữ số'));
+                    }
+                  }
+                ]}
+                className="mb-0"
+              >
                 <Input placeholder="VD: 0101234567" className="text-xs font-mono" />
               </Form.Item>
-              <Form.Item label="Số điện thoại" name="customer_phone" rules={[{ required: true, message: 'Nhập số điện thoại' }]} className="mb-0">
+              <Form.Item
+                label="Số điện thoại"
+                name="customer_phone"
+                rules={[
+                  { required: true, whitespace: true, message: 'Nhập số điện thoại' },
+                  {
+                    validator: (_, val) => {
+                      if (!val || !String(val).trim()) return Promise.resolve();
+                      const clean = String(val).trim().replace(/[\s.-]/g, '');
+                      return /^(0[35789])[0-9]{8}$/.test(clean)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('SĐT gồm 10 số, bắt đầu bằng 03/05/07/08/09'));
+                    }
+                  }
+                ]}
+                className="mb-0"
+              >
                 <Input placeholder="VD: 0988 123 456" className="text-xs font-semibold" />
               </Form.Item>
               <Form.Item label="Email" name="customer_email" rules={[{ required: true, type: 'email', message: 'Email hợp lệ để nhận hợp đồng' }]} className="mb-0">

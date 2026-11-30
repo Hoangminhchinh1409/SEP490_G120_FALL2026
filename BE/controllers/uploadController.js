@@ -57,13 +57,28 @@ const validateDirectUploadPayload = (fileInput) => {
   return { valid: true };
 };
 
+const DEFAULT_UPLOAD_FOLDER = 'nexlog/uploads';
+const STAFF_FOLDER_PATTERN = /^nexlog(\/[A-Za-z0-9_-]+){1,5}$/;
+
+// Thư mục Cloudinary được phép ghi:
+// - Khách (tracking_token): chỉ trong thư mục của chính đơn hàng đó.
+// - Nhân viên: bên trong "nexlog/", chỉ ký tự an toàn (không "..", khoảng trắng).
+const resolveUploadFolder = (req) => {
+  const requested = String(req.body?.folder || '').trim();
+  if (req.guestOrderId !== undefined && req.guestOrderId !== null) {
+    const orderId = String(req.guestOrderId);
+    const ownOrderPattern = new RegExp(`^nexlog/orders/${orderId}/[A-Za-z0-9_-]+$`);
+    return ownOrderPattern.test(requested) ? requested : `nexlog/orders/${orderId}/guest`;
+  }
+  return STAFF_FOLDER_PATTERN.test(requested) ? requested : DEFAULT_UPLOAD_FOLDER;
+};
+
 /**
  * Controller xử lý Upload và sinh chữ ký upload Cloudinary
  */
 const getUploadSignature = async (req, res) => {
   try {
-    const { folder } = req.body || {};
-    const signData = cloudinaryService.generateUploadSignature(folder || 'nexlog/uploads');
+    const signData = cloudinaryService.generateUploadSignature(resolveUploadFolder(req));
     return res.status(200).json({
       success: true,
       ...signData
@@ -80,7 +95,7 @@ const getUploadSignature = async (req, res) => {
 
 const uploadDirect = async (req, res) => {
   try {
-    const { file, folder } = req.body || {};
+    const { file } = req.body || {};
     const validation = validateDirectUploadPayload(file);
     if (!validation.valid) {
       return res.status(400).json({
@@ -90,7 +105,7 @@ const uploadDirect = async (req, res) => {
       });
     }
 
-    const result = await cloudinaryService.uploadFile(file, folder || 'nexlog/uploads');
+    const result = await cloudinaryService.uploadFile(file, resolveUploadFolder(req));
     return res.status(200).json({
       success: true,
       message: 'Tải tệp lên Cloudinary thành công',
@@ -111,5 +126,6 @@ const uploadDirect = async (req, res) => {
 module.exports = {
   getUploadSignature,
   uploadDirect,
-  validateDirectUploadPayload
+  validateDirectUploadPayload,
+  resolveUploadFolder
 };
