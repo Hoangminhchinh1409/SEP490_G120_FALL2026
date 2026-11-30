@@ -24,6 +24,7 @@ import OrderDocumentsTab from './orderDetails/OrderDocumentsTab';
 import OrderContractTab from './orderDetails/OrderContractTab';
 import OrderFinancialTab from './orderDetails/OrderFinancialTab';
 import OrderDriverChatTab from './orderDetails/OrderDriverChatTab';
+import OrderHoldAndRedeliveryTab from './orderDetails/OrderHoldAndRedeliveryTab';
 import { RejectDocModal } from './orderDetails/RejectDocModal';
 import { useOrderDocumentActions } from './orderDetails/useOrderDocumentActions';
 import {
@@ -548,6 +549,21 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
         />
       )
     });
+
+    if (['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'IN_TRANSIT', 'CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE', 'DELIVERED_EXCEPTION'].includes(order.status)) {
+      tabItems.push({
+        key: '6',
+        label: <span className="font-semibold text-xs">Thông quan / Lưu kho &amp; Giao lại</span>,
+        children: (
+          <OrderHoldAndRedeliveryTab
+            order={order}
+            onOrderUpdated={() => {
+              onUpdateOrder?.();
+            }}
+          />
+        )
+      });
+    }
 
     if (['IN_TRANSIT', 'ASSIGNED'].includes(order.status)) {
       tabItems.push({

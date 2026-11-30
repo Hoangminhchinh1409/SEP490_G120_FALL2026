@@ -191,8 +191,8 @@ export default function OrderFormCargoSection({
           );
         })}
 
-        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-          Lưu ý (BR-01): Hệ thống <b>không nhận hàng nguy hiểm / chất dễ cháy nổ</b> và chỉ nhận tối đa 4.000 kg/đơn.
+        <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+          Lưu ý: Hệ thống <b>không nhận vận chuyển hàng nguy hiểm / chất dễ cháy nổ</b>. Lô hàng khối lượng lớn vượt tải 01 xe hoặc cần xe nhỏ vào ngõ hẹp có thể tách nhiều xe.
         </div>
 
         {/* Tổng kết */}

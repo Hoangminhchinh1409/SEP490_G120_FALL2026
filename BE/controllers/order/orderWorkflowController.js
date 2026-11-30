@@ -1606,9 +1606,40 @@ const recordDispatcherExtraFee = async (req, res) => {
       },
     });
 
+    // Tự động gửi email thông báo phụ phí đã xác nhận tới khách hàng
+    let emailResult = null;
+    try {
+      const { sendExtraFeeNotificationEmail } = require("../../services/emailService");
+      const { parseOrderMeta } = require("../../services/orderHelperService");
+      const orderWithCust = await prisma.orders.findUnique({
+        where: { id: currentOrder.id },
+        include: { customers: true, order_notes: true, extra_fees: true }
+      });
+      const meta = parseOrderMeta(orderWithCust || {});
+      const customerEmail = meta.customer_email || orderWithCust?.customers?.email || meta.accounting_email || null;
+      const totalConfirmedExtras = (orderWithCust?.extra_fees || [])
+        .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
+        .reduce((s, f) => s + Number(f.amount || 0), 0);
+      if (customerEmail) {
+        emailResult = await sendExtraFeeNotificationEmail({
+          customerEmail,
+          customerName: orderWithCust?.customers?.company_name || currentOrder.receiver_name || "Quý khách",
+          orderCode: currentOrder.order_code,
+          fees: [{ fee_type: canonicalType, label: rawType, amount: parsedAmount, reason: combinedReason }],
+          baseAgreedPrice: Number(currentOrder.agreed_price || 0),
+          totalExtraFees: totalConfirmedExtras
+        });
+      }
+    } catch (mailErr) {
+      console.warn("recordDispatcherExtraFee email warning:", mailErr.message);
+    }
+
     return res.status(201).json({
       success: true,
-      message: "Đã ghi nhận phụ phí vào đơn hàng",
+      message: emailResult?.success
+        ? "Đã xác nhận phụ phí và gửi email thông báo tới khách hàng."
+        : "Đã ghi nhận phụ phí vào đơn hàng",
+      email_sent: Boolean(emailResult?.success),
       extra_fee: {
         id: Number(created.id),
         order_id: Number(created.order_id),

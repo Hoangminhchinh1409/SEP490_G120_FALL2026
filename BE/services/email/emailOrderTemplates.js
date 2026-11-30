@@ -661,6 +661,110 @@ const sendConsultationReceivedEmail = async ({
   }
 };
 
+/**
+ * Gửi email thông báo phụ phí phát sinh đã được Điều phối xác nhận với Khách hàng
+ */
+const sendExtraFeeNotificationEmail = async ({
+  customerEmail,
+  customerName,
+  orderCode,
+  fees = [],
+  baseAgreedPrice = 0,
+  totalExtraFees = 0,
+  note = ''
+}) => {
+  if (!customerEmail || !String(customerEmail).trim()) {
+    return { success: false, skipped: true, reason: 'Không có email khách hàng' };
+  }
+  const mailTransporter = await getTransporter();
+  const safe = (v) => escapeHtml(v ?? '');
+  const feeRowsHtml = (Array.isArray(fees) ? fees : []).map((f) => `
+    <tr>
+      <td style="padding: 8px 6px; border-bottom: 1px solid #e2e8f0; color: #334155;">${safe(f.label || f.fee_type || 'Phụ phí phát sinh')}</td>
+      <td style="padding: 8px 6px; border-bottom: 1px solid #e2e8f0; color: #475569;">${safe(f.reason || 'Theo thực tế vận hành')}</td>
+      <td style="padding: 8px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 700; font-family: monospace; color: #0f172a;">${Number(f.amount || 0).toLocaleString('vi-VN')} VNĐ</td>
+    </tr>
+  `).join('');
+
+  const sumNewFees = (Array.isArray(fees) ? fees : []).reduce((s, f) => s + Number(f.amount || 0), 0);
+  const grandTotal = Number(baseAgreedPrice || 0) + Number(totalExtraFees || sumNewFees);
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 20px 10px; color: #1e293b; }
+        .container { max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; }
+        .header { background: #1e293b; color: #ffffff; padding: 24px 28px; text-align: center; }
+        .header h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.4px; }
+        .header p { margin: 6px 0 0; font-size: 13px; color: #cbd5e1; }
+        .content { padding: 26px 28px; font-size: 14px; line-height: 1.6; }
+        .fee-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px; }
+        .fee-table th { background: #f1f5f9; color: #0f172a; text-align: left; padding: 9px 6px; border-bottom: 2px solid #cbd5e1; }
+        .summary-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin-top: 16px; font-size: 13px; }
+        .footer { background: #f1f5f9; padding: 16px 24px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <h1>THÔNG BÁO XÁC NHẬN PHỤ PHÍ PHÁT SINH</h1>
+          <p>Đơn hàng vận chuyển #${safe(orderCode)} — Công ty TNHH Vận tải &amp; Logistics Hàng không ALS</p>
+        </div>
+        <div class="content">
+          <p>Kính gửi Quý khách hàng <b>${safe(customerName || 'Quý đối tác')}</b>,</p>
+          <p>Bộ phận Điều phối vận tải ALS trân trọng thông báo các khoản phụ phí phát sinh đã được trao đổi và xác nhận áp dụng cho đơn hàng <b>#${safe(orderCode)}</b> như sau:</p>
+          <table class="fee-table">
+            <thead>
+              <tr>
+                <th>Loại phụ phí</th>
+                <th>Lý do / Ghi chú</th>
+                <th style="text-align: right;">Số tiền</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${feeRowsHtml}
+            </tbody>
+          </table>
+          ${note ? `<p style="font-size: 13px; color: #475569;"><b>Ghi chú điều phối:</b> ${safe(note)}</p>` : ''}
+          <div class="summary-box">
+            <div>Cước phí thỏa thuận ban đầu: <b style="font-family: monospace;">${Number(baseAgreedPrice || 0).toLocaleString('vi-VN')} VNĐ</b></div>
+            <div>Tổng phụ phí phát sinh đã xác nhận: <b style="font-family: monospace; color: #b91c1c;">${Number(totalExtraFees || sumNewFees).toLocaleString('vi-VN')} VNĐ</b></div>
+            <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1; font-size: 14px;">
+              Tổng giá trị thanh toán cập nhật: <b style="font-family: monospace; color: #0f172a;">${grandTotal.toLocaleString('vi-VN')} VNĐ</b>
+            </div>
+          </div>
+          <p style="font-size: 13px; color: #475569; margin-top: 18px;">
+            Mọi thắc mắc hoặc yêu cầu đối soát chi tiết, Quý khách vui lòng liên hệ Bộ phận Điều phối ALS qua đường dây nóng <b>1900 3133</b> hoặc phản hồi trực tiếp thư điện tử này.
+          </p>
+        </div>
+        <div class="footer">
+          <div>CÔNG TY TNHH VẬN TẢI &amp; LOGISTICS HÀNG KHÔNG ALS — HỆ THỐNG ĐIỀU VẬN NEXLOG</div>
+          <div>Cảng Hàng không Quốc tế Nội Bài, Sóc Sơn, Hà Nội</div>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  try {
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG Logistics <${process.env.SMTP_USER || 'dispatch@nexlog.vn'}>`;
+    const info = await mailTransporter.sendMail({
+      from: fromAddress,
+      to: customerEmail,
+      subject: `[ALS - NEXLOG] Thông báo xác nhận phụ phí phát sinh — Đơn hàng #${orderCode}`,
+      html: htmlContent
+    });
+    console.log('[EmailService] Extra fee notification email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('[EmailService] Error sending extra fee notification email:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 module.exports = {
   sendConsultationReceivedEmail,
   sendOrderPriceConfirmationEmail,
@@ -668,5 +772,6 @@ module.exports = {
   sendContractSigningEmail,
   sendPasswordResetEmail,
   sendContractToCustomerEmail,
-  sendOrderCancellationEmail
+  sendOrderCancellationEmail,
+  sendExtraFeeNotificationEmail
 };

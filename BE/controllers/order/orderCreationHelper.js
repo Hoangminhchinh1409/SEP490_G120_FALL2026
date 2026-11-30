@@ -567,10 +567,9 @@ const validateConsultationOrderInput = (body = {}) => {
   if (effectiveWeight <= 0) {
     return { error: "Trọng lượng hàng hóa không hợp lệ (phải lớn hơn 0 kg)" };
   }
-  if (effectiveWeight > 4000) {
+  if (effectiveWeight > 500000) {
     return {
-      error: `Đơn hàng trên 4.000 kg (${effectiveWeight.toLocaleString("vi-VN")} kg). Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.`,
-      code: "MSG52",
+      error: `Tổng trọng lượng đơn hàng (${effectiveWeight.toLocaleString("vi-VN")} kg) vượt quá giới hạn hệ thống (500 tấn).`,
     };
   }
 
@@ -766,9 +765,9 @@ const validateDirectOrderInput = (body) => {
       error: "Trọng lượng hàng hóa không hợp lệ (phải lớn hơn 0 kg)",
     };
   }
-  if (parsedWeight > 4000) {
+  if (parsedWeight > 500000) {
     return {
-      error: `Tổng trọng lượng đơn hàng (${parsedWeight.toLocaleString("vi-VN")} kg) vượt quá giới hạn tối đa 4.000 kg cho mỗi đơn hàng`,
+      error: `Tổng trọng lượng đơn hàng (${parsedWeight.toLocaleString("vi-VN")} kg) vượt quá giới hạn hệ thống (500 tấn)`,
     };
   }
 

@@ -38,6 +38,8 @@ const statusColors = {
   'IN_TRANSIT': 'purple',
   'HANDED_OVER_VENDOR': 'volcano',
   'DELIVERED': 'green',
+  'CUSTOMS_HOLD': 'volcano',
+  'STORED_IN_WAREHOUSE': 'gold',
   'DELIVERED_EXCEPTION': 'error',
   'CANCELLED': 'red',
   'CLOSED': 'default'
@@ -53,6 +55,8 @@ const statusLabels = {
   'IN_TRANSIT': 'Đang vận chuyển',
   'HANDED_OVER_VENDOR': 'Đã giao nhà xe ngoài',
   'DELIVERED': 'Đã giao hàng',
+  'CUSTOMS_HOLD': 'Tắc thông quan / Chờ chứng từ',
+  'STORED_IN_WAREHOUSE': 'Đang lưu kho ALS',
   'DELIVERED_EXCEPTION': 'Từ chối nhận hàng',
   'CANCELLED': 'Đã hủy',
   'CLOSED': 'Đã đóng'
@@ -730,10 +734,12 @@ const OrderManagement = () => {
                   { value: 'PICKED_UP', label: 'Đã lấy hàng (PICKED_UP)' },
                   { value: 'IN_TRANSIT', label: 'Đang vận chuyển (IN_TRANSIT)' },
                   { value: 'HANDED_OVER_VENDOR', label: 'Giao nhà xe ngoài (HANDED_OVER_VENDOR)' },
-                  { value: 'DELIVERED', label: 'Đã giao (DELIVERED)' },
-                  { value: 'DELIVERED_EXCEPTION', label: 'Từ chối nhận hàng (DELIVERED_EXCEPTION)' },
-                  { value: 'CANCELLED', label: 'Đã hủy (CANCELLED)' },
-                  { value: 'CLOSED', label: 'Đã đóng (CLOSED)' }
+                  { value: 'CUSTOMS_HOLD', label: 'Tắc thông quan / Chờ chứng từ' },
+                  { value: 'STORED_IN_WAREHOUSE', label: 'Đang lưu kho ALS' },
+                  { value: 'DELIVERED', label: 'Đã giao hàng' },
+                  { value: 'DELIVERED_EXCEPTION', label: 'Từ chối nhận hàng' },
+                  { value: 'CANCELLED', label: 'Đã hủy' },
+                  { value: 'CLOSED', label: 'Đã đóng' }
                 ]} 
               />
             </Col>

@@ -72,6 +72,12 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
   ) {
     return order?.is_closed ? 'CLOSED' : 'DELIVERED_EXCEPTION';
   }
+  if (upperStatus === 'CUSTOMS_HOLD') {
+    return 'CUSTOMS_HOLD';
+  }
+  if (upperStatus === 'STORED_IN_WAREHOUSE') {
+    return 'STORED_IN_WAREHOUSE';
+  }
   if (upperStatus === 'DELIVERED') {
     return order?.is_closed ? 'CLOSED' : 'DELIVERED';
   }

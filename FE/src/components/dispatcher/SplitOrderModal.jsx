@@ -8,7 +8,7 @@ import { orderApi } from '../../api/orderApi';
 const { Option } = Select;
 
 const createInitialSplits = (totalWeight, totalPackages, totalPrice, count = 2, vehicleType = 'TRUCK_2.5T') => {
-  const safeCount = Math.max(2, Math.min(5, count));
+  const safeCount = Math.max(2, Math.min(10, count));
   const perWeight = Math.round(totalWeight / safeCount);
   const perPackages = Math.max(1, Math.round(totalPackages / safeCount));
   const perPrice = Math.round(totalPrice / safeCount);
@@ -61,14 +61,14 @@ function SplitOrderModalContent({ open, order, onCancel, onSuccess }) {
 
   const initialRequestedCount = Math.max(
     2,
-    Math.min(4, Number(order.split_details?.split_count || order.web_workflow?.split_details?.split_count) || 2)
+    Math.min(10, Number(order.split_details?.split_count || order.web_workflow?.split_details?.split_count) || 2)
   );
   const initialRawTarget =
     order.split_details?.vehicle_target ||
     order.web_workflow?.split_details?.vehicle_target ||
-    'TRUCK_2.5T';
+    (totalWeight > 25000 ? 'CONTAINER_40' : totalWeight > 8000 ? 'CONTAINER_20' : 'TRUCK_2.5T');
   const initialMatchedKey = getVehicleSpecByKey(initialRawTarget)?.key || 'TRUCK_2.5T';
-  const initialSafeTarget = VEHICLE_SPECS.some(v => v.key === initialMatchedKey && v.maxPayloadKg <= 5000)
+  const initialSafeTarget = VEHICLE_SPECS.some(v => v.key === initialMatchedKey)
     ? initialMatchedKey
     : 'TRUCK_2.5T';
 
@@ -82,10 +82,22 @@ function SplitOrderModalContent({ open, order, onCancel, onSuccess }) {
   );
   const [submitting, setSubmitting] = useState(false);
 
-  // Tạo cấu hình phân bổ
-  const [splits, setSplits] = useState(() =>
-    createInitialSplits(totalWeight, totalPackages, totalPrice, initialRequestedCount, initialSafeTarget)
-  );
+  const initialSplitVehicles =
+    order.split_details?.split_vehicles ||
+    order.web_workflow?.split_details?.split_vehicles ||
+    null;
+
+  // Tạo cấu hình phân bổ (kế thừa danh sách từng loại xe khác nhau khách đã chọn nếu có)
+  const [splits, setSplits] = useState(() => {
+    const base = createInitialSplits(totalWeight, totalPackages, totalPrice, initialRequestedCount, initialSafeTarget);
+    if (Array.isArray(initialSplitVehicles) && initialSplitVehicles.length > 0) {
+      return base.map((row, idx) => ({
+        ...row,
+        vehicle_type: getVehicleSpecByKey(initialSplitVehicles[idx])?.key || row.vehicle_type
+      }));
+    }
+    return base;
+  });
 
   // Tự động phân bổ lại đều khi người dùng đổi số lượng xe
   const handleRecalculateEqually = (newCount, newVehicleType = vehicleTarget) => {
@@ -177,9 +189,9 @@ function SplitOrderModalContent({ open, order, onCancel, onSuccess }) {
             onChange={(newVal) => handleUpdateSplitField(record.id, 'vehicle_type', newVal)}
             className="w-full text-xs"
           >
-            {VEHICLE_SPECS.filter(v => v.maxPayloadKg <= 5000).map(v => (
+            {VEHICLE_SPECS.map(v => (
               <Option key={v.key} value={v.key}>
-                {v.label} (Max {v.maxPayloadKg.toLocaleString()} kg)
+                {v.label} · tối đa {v.maxPayloadKg.toLocaleString()} kg
               </Option>
             ))}
           </Select>
@@ -323,23 +335,29 @@ function SplitOrderModalContent({ open, order, onCancel, onSuccess }) {
                 }}
                 className="w-full text-xs font-semibold"
               >
-                <Option value="TRUCK_1.25T">Xe tải 1.25 tấn (Max 1,250 kg)</Option>
-                <Option value="TRUCK_2.5T">Xe tải 2.5 tấn (Max 2,500 kg)</Option>
-                <Option value="TRUCK_3.5T">Xe tải 3.5 tấn (Max 3,500 kg)</Option>
+                <Option value="TRUCK_1.25T">Xe tải 1.25 tấn (Max 1.250 kg)</Option>
+                <Option value="TRUCK_2.5T">Xe tải 2.5 tấn (Max 2.500 kg)</Option>
+                <Option value="TRUCK_3.5T">Xe tải 3.5 tấn (Max 3.500 kg)</Option>
+                <Option value="TRUCK_5T">Xe tải 5 tấn (Max 5.000 kg)</Option>
+                <Option value="TRUCK_8T">Xe tải 8 tấn (Max 8.000 kg)</Option>
+                <Option value="CONTAINER_20">Container 20ft (Max 20.000 kg)</Option>
+                <Option value="CONTAINER_40">Container 40ft (Max 38.000 kg)</Option>
               </Select>
             </div>
             <div>
               <span className="text-[11px] text-gray-600 block mb-1">Số lượng xe phân bổ:</span>
-              <Select
+              <InputNumber
                 size="small"
+                min={2}
+                max={10}
+                precision={0}
                 value={splitCount}
-                onChange={(val) => handleRecalculateEqually(val, vehicleTarget)}
+                onChange={(val) => {
+                  const n = Math.max(2, Math.min(10, Number(val) || 2));
+                  handleRecalculateEqually(n, vehicleTarget);
+                }}
                 className="w-full text-xs font-semibold"
-              >
-                <Option value={2}>Chia làm 2 xe con</Option>
-                <Option value={3}>Chia làm 3 xe con</Option>
-                <Option value={4}>Chia làm 4 xe con</Option>
-              </Select>
+              />
             </div>
             <div>
               <span className="text-[11px] text-gray-600 block mb-1">Quy tắc tuân thủ:</span>

@@ -53,6 +53,11 @@ const {
   recordDispatcherExtraFee
 } = require('./order/orderWorkflowController');
 
+const {
+  putOrderOnCustomsHold,
+  resumeOrderFromHoldOrWarehouse
+} = require('./order/orderExtraFeeWarehouseController');
+
 module.exports = {
   // Helpers
   mapDbStatusToFe,
@@ -92,5 +97,7 @@ module.exports = {
   redirectOrderToAlsWarehouse,
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
-  recordDispatcherExtraFee
+  recordDispatcherExtraFee,
+  putOrderOnCustomsHold,
+  resumeOrderFromHoldOrWarehouse
 };

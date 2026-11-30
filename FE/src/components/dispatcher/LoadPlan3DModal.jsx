@@ -14,6 +14,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
   const [packingMode, setPackingMode] = useState('AUTO');
   const [hiddenStopIds, setHiddenStopIds] = useState([]);
   const [selectedBlockId, setSelectedBlockId] = useState(null);
+  const [activeVehicleIdx, setActiveVehicleIdx] = useState(0);
   const [manualOverrides, setManualOverrides] = useState({});
 
   const orderStatusUpper = String(trip?.order?.status || trip?.status || '').trim().toUpperCase();
@@ -33,8 +34,8 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
       trip?.trip_code ||
       trip?.id ||
       'default';
-    return `nexlog_3d_layout_${primaryOrder}_${packingMode}`;
-  }, [trip, packingMode]);
+    return `nexlog_3d_layout_${primaryOrder}_${packingMode}_v${safeVehicleIdx}`;
+  }, [trip, packingMode, safeVehicleIdx]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +70,43 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
   const [dragStart, setDragStart] = useState(null);
   const resetThreeViewRef = useRef(null);
 
+  const splitVehiclesList = useMemo(() => {
+    const primaryOrd = trip?.order || trip?.orders?.[0] || {};
+    const list = primaryOrd?.split_details?.split_vehicles || primaryOrd?.web_workflow?.split_details?.split_vehicles;
+    return Array.isArray(list) ? list : [];
+  }, [trip]);
+
+  const activeVehicleKeyOverride = splitVehiclesList[activeVehicleIdx] || null;
+
   const truckSpec = useMemo(() => {
+    // 0. Nếu đơn tách nhiều xe với từng loại xe khác nhau -> áp dụng đúng kích thước thùng của Xe #activeVehicleIdx
+    if (activeVehicleKeyOverride) {
+      const k = String(activeVehicleKeyOverride).toUpperCase();
+      const mapDims = {
+        'TRUCK_1.25T': { l: 310, w: 160, h: 160, p: 1250 },
+        'TRUCK_1.5T': { l: 340, w: 170, h: 170, p: 1500 },
+        'TRUCK_2.5T': { l: 420, w: 190, h: 190, p: 2500 },
+        'TRUCK_3.5T': { l: 500, w: 205, h: 205, p: 3500 },
+        'TRUCK_5T': { l: 620, w: 220, h: 220, p: 5000 },
+        'TRUCK_8T': { l: 780, w: 235, h: 240, p: 8000 },
+        'CONTAINER_20': { l: 590, w: 235, h: 239, p: 20000 },
+        'CONTAINER_40': { l: 1200, w: 235, h: 239, p: 38000 }
+      };
+      const matched = mapDims[k];
+      if (matched) {
+        return {
+          length_cm: matched.l,
+          width_cm: matched.w,
+          height_cm: matched.h,
+          max_payload: matched.p,
+          is_multi_drop: trip?.is_multi_drop,
+          assignment_stops: trip?.assignment_stops,
+          order: trip?.order,
+          packingMode
+        };
+      }
+    }
+
     // 1. Nếu trip đã có đầy đủ kích thước từ selectedTruckSpec
     if (Number(trip?.truck_length_cm) > 0 && Number(trip?.truck_width_cm) > 0 && Number(trip?.truck_height_cm) > 0) {
       return {
@@ -106,18 +143,65 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
       order: trip?.order,
       packingMode
     };
-  }, [trip, packingMode]);
+  }, [trip, packingMode, activeVehicleKeyOverride]);
+
+  // Hỗ trợ mô phỏng N xe khi đơn hàng tách nhiều xe (ngõ nhỏ hoặc hàng siêu trọng > 1 xe)
+  const totalVehicleCount = useMemo(() => {
+    const primaryOrd = trip?.order || trip?.orders?.[0] || {};
+    const requestedSplit = Number(
+      trip?.vehicle_count ||
+      primaryOrd?.split_details?.split_count ||
+      primaryOrd?.web_workflow?.split_details?.split_count ||
+      primaryOrd?.split_truck_count ||
+      1
+    );
+    const totalW = Number(primaryOrd?.weight || primaryOrd?.actual_weight_kg || 0);
+    const maxPay = Number(truckSpec?.max_payload || 3500);
+    const autoNeed = totalW > maxPay && maxPay > 0 ? Math.ceil(totalW / maxPay) : 1;
+    return Math.max(1, Math.min(10, Math.max(requestedSplit, autoNeed)));
+  }, [trip, truckSpec]);
+
+  const safeVehicleIdx = Math.min(activeVehicleIdx, totalVehicleCount - 1);
 
   const autoPlan = useMemo(() => {
     if (!open) return null;
-    const orderList =
+    const rawOrderList =
       trip?.orders && Array.isArray(trip.orders) && trip.orders.length > 0
         ? trip.orders
         : trip?.order
           ? [trip.order]
           : [];
-    return calculate3DLoadPlan(orderList, truckSpec);
-  }, [open, trip, truckSpec]);
+    if (totalVehicleCount <= 1) {
+      return calculate3DLoadPlan(rawOrderList, truckSpec);
+    }
+    // Chia đều số kiện & trọng lượng đơn hàng cho từng xe (Xe 1/N .. Xe N/N) để mô phỏng riêng từng thùng xe
+    const slicedOrders = rawOrderList.map((o) => {
+      const totalPkgs = Math.max(1, Number(o.package_count || 1));
+      const basePkgs = Math.floor(totalPkgs / totalVehicleCount);
+      const extraPkg = safeVehicleIdx < (totalPkgs % totalVehicleCount) ? 1 : 0;
+      const slicePkgs = Math.max(1, basePkgs + extraPkg);
+      const ratio = totalPkgs > 0 ? slicePkgs / totalPkgs : 1 / totalVehicleCount;
+      const sliceItems = Array.isArray(o.items)
+        ? o.items.map((it) => {
+            const itCount = Math.max(1, Number(it.package_count || 1));
+            const itBase = Math.floor(itCount / totalVehicleCount);
+            const itExtra = safeVehicleIdx < (itCount % totalVehicleCount) ? 1 : 0;
+            return {
+              ...it,
+              package_count: Math.max(1, itBase + itExtra)
+            };
+          })
+        : o.items;
+      return {
+        ...o,
+        package_count: slicePkgs,
+        weight: Math.round(Number(o.weight || o.actual_weight_kg || 0) * ratio),
+        actual_weight_kg: Math.round(Number(o.actual_weight_kg || o.weight || 0) * ratio),
+        items: sliceItems
+      };
+    });
+    return calculate3DLoadPlan(slicedOrders, truckSpec);
+  }, [open, trip, truckSpec, totalVehicleCount, safeVehicleIdx]);
 
   if (!open) return null;
 
@@ -249,6 +333,34 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
             </Button>
           </div>
         </div>
+
+        {/* Thanh chọn từng xe khi đơn tách nhiều xe (N sơ đồ 3D độc lập) */}
+        {totalVehicleCount > 1 && (
+          <div className="mx-4 sm:mx-6 mt-3 p-2.5 bg-indigo-50/70 border border-indigo-200 rounded flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-indigo-950">
+              Đơn hàng tách {totalVehicleCount} xe — Chọn xe để xem và chỉnh sửa sơ đồ 3D riêng:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Array.from({ length: totalVehicleCount }).map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setActiveVehicleIdx(idx);
+                    setSelectedBlockId(null);
+                  }}
+                  className={`px-3 py-1 rounded text-xs font-bold border transition cursor-pointer ${
+                    safeVehicleIdx === idx
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                      : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-100'
+                  }`}
+                >
+                  Xe {idx + 1}/{totalVehicleCount}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Thông tin chuyến & Thông số */}
         <div className="mx-4 sm:mx-6 mt-4 p-3 bg-slate-50 border border-gray-300 rounded text-xs text-gray-800 space-y-2">

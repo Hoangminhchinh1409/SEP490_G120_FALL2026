@@ -317,12 +317,10 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         }
       }
 
-      // Giới hạn tối đa 4.000 kg / đơn hàng trên form khách hàng (BUG-OF-04: không chặn theo tải trọng xe khách chọn vì điều phối viên sẽ chốt xe sau)
+      // Cho phép tiếp nhận lô hàng lớn (> 4.000 kg) và tự động tính số xe cần tách nếu vượt tải trọng 1 xe
       const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
-      if (effectiveWeight > 4000) {
-        message.error(
-          `Tổng khối lượng đơn hàng (${effectiveWeight.toLocaleString('vi-VN')} kg) vượt quá giới hạn tối đa 4.000 kg của form trực tuyến. Vui lòng gọi trực tiếp điều phối viên để được hỗ trợ!`
-        );
+      if (effectiveWeight <= 0) {
+        message.error('Tổng khối lượng đơn hàng phải lớn hơn 0 kg.');
         return;
       }
 
@@ -397,12 +395,19 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         estimated_distance_km: routeInfo.distanceKm,
         estimated_duration_mins: routeInfo.durationMins,
         request_split_trucks: Boolean(formValues.request_split_trucks),
-        split_details: formValues.request_split_trucks ? {
-          split_count: formValues.split_truck_count || 2,
-          vehicle_target: formValues.split_target_vehicle || 'TRUCK_2.5T',
-          vehicle_target_label: getVehicleSpecByKey(formValues.split_target_vehicle || 'TRUCK_2.5T')?.label || formValues.split_target_vehicle || 'Xe tải 2.5 tấn',
-          reason: formValues.split_reason || 'Đường kho hẹp/cấm xe tải trọng lớn'
-        } : null
+        split_details: formValues.request_split_trucks ? (() => {
+          const cnt = Math.max(2, Math.min(10, Number(formValues.split_truck_count) || 2));
+          const fallbackVeh = formValues.split_target_vehicle || 'TRUCK_2.5T';
+          const rawList = Array.isArray(formValues.split_vehicles) ? formValues.split_vehicles : [];
+          const splitVehicles = Array.from({ length: cnt }, (_, idx) => rawList[idx] || fallbackVeh);
+          return {
+            split_count: cnt,
+            vehicle_target: splitVehicles[0] || fallbackVeh,
+            split_vehicles: splitVehicles,
+            vehicle_target_label: splitVehicles.map((k, idx) => `Xe ${idx + 1}: ${getVehicleSpecByKey(k)?.shortLabel || k}`).join(', '),
+            reason: formValues.split_reason || 'Đường kho hẹp/cấm xe tải trọng lớn'
+          };
+        })() : null
       };
 
       const newOrder = await orderApi.createConsultationOrder(payload);

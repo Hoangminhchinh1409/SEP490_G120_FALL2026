@@ -14,6 +14,8 @@ const {
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
   recordDispatcherExtraFee,
+  putOrderOnCustomsHold,
+  resumeOrderFromHoldOrWarehouse,
   getOrderByToken,
   publicQuickLookupOrder,
   submitGuestClaimByToken,
@@ -163,6 +165,12 @@ router.post('/:id/close', ...requireDispatcherOrAdmin, closeOrder);
 
 // 14. Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn ngoại lệ (Chỉ Điều phối viên / Quản trị)
 router.post('/:id/redirect-warehouse', ...requireDispatcherOrAdmin, redirectOrderToAlsWarehouse);
+
+// 15. Chuyển đơn sang Tắc thông quan / Lưu kho chờ chứng từ (+ tùy chọn rút xe về, phí chờ/lưu kho + gửi Gmail)
+router.post('/:id/customs-hold', ...requireDispatcherOrAdmin, putOrderOnCustomsHold);
+
+// 16. Xác nhận thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới + gửi Gmail phụ phí)
+router.post('/:id/resume-from-hold', ...requireDispatcherOrAdmin, resumeOrderFromHoldOrWarehouse);
 
 // 15. Điều phối viên cập nhật trạng thái đơn giao Vendor thủ công (BF-02 / BF-03)
 router.patch('/:id/vendor-status', ...requireDispatcherOrAdmin, updateVendorOrderStatus);

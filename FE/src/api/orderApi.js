@@ -173,6 +173,24 @@ export const orderApi = {
     return data;
   },
 
+  // 8b.1 Chuyển đơn sang Tắc thông quan / Lưu kho chờ bổ sung chứng từ (+ tùy chọn rút xe về & ghi nhận phụ phí)
+  putOrderOnCustomsHold: async (orderId, payload = {}) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/customs-hold`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    return data;
+  },
+
+  // 8b.2 Tiếp tục đơn sau khi thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới)
+  resumeOrderFromHold: async (orderId, payload = {}) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/resume-from-hold`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    return data;
+  },
+
   // 8c. Lấy danh sách hệ thống kho ALS
   getAlsWarehouses: async () => {
     try {
