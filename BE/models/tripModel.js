@@ -143,8 +143,9 @@ const mapTrip = (t) => {
   };
 };
 
-const findAllTrips = async () => {
+const findAllTrips = async ({ limit = 100 } = {}) => {
   const trips = await prisma.trips.findMany({
+    take: Math.min(200, Math.max(10, Number(limit) || 100)),
     include: {
       trip_trucks: {
         include: { trucks: true }
@@ -163,11 +164,11 @@ const findAllTrips = async () => {
           locations: true,
           orders: {
             include: {
-              customers: true,
-              order_cargos: true
+              customers: { select: { id: true, company_name: true, phone: true } },
+              order_cargos: { select: { id: true, cargo_name: true, quantity: true, actual_weight_kg: true, chargeable_weight_kg: true } }
             }
           },
-          delivery_evidences: true
+          delivery_evidences: { select: { id: true, type: true, file_link: true, seal_number: true, receiver_name: true, captured_time: true } }
         }
       },
       incidents: {
@@ -180,8 +181,8 @@ const findAllTrips = async () => {
           resolution_note: true
         }
       },
-      waybills: true,
-      trip_events: true
+      waybills: { select: { id: true, waybill_number: true, status: true, issue_time: true } },
+      trip_events: { select: { id: true, trip_stop_id: true, event_type: true, phone_time: true, created_at: true } }
     },
     orderBy: { id: 'desc' }
   });

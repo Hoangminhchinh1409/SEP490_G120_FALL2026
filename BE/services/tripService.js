@@ -4,9 +4,22 @@ const prisma = require("../config/prisma");
 const { getOrCreateLocation } = require("./orderHelperService");
 const { formatTrip } = require("./trip/tripFormatter");
 
+const TRIPS_CACHE_TTL_MS = 30000;
+let tripsListCache = { data: null, expiresAt: 0 };
+
+const invalidateTripsCache = () => {
+  tripsListCache = { data: null, expiresAt: 0 };
+};
+
 const getAllTrips = async () => {
+  const now = Date.now();
+  if (tripsListCache.data && tripsListCache.expiresAt > now) {
+    return tripsListCache.data;
+  }
   const trips = await tripModel.findAllTrips();
-  return (trips || []).map((t) => formatTrip(t));
+  const formatted = (trips || []).map((t) => formatTrip(t));
+  tripsListCache = { data: formatted, expiresAt: Date.now() + TRIPS_CACHE_TTL_MS };
+  return formatted;
 };
 
 const validateSingleDriverEligibility = async ({
@@ -896,6 +909,8 @@ const createTrip = async (payload, userId = 1) => {
     );
   }
 
+  invalidateTripsCache();
+
   return {
     id: tripCode,
     trip_id: tripCode,
@@ -938,6 +953,7 @@ const updateTripStatus = async (id, status, userId = 1) => {
     err.statusCode = 404;
     throw err;
   }
+  invalidateTripsCache();
   return formatTrip(updatedTrip);
 };
 
@@ -949,12 +965,14 @@ const reassignTripDriver = async (
   tripId,
   { newDriverId, dispatcherUserId, reason } = {},
 ) => {
-  return await leaveModel.reassignDriverOnTrip({
+  const res = await leaveModel.reassignDriverOnTrip({
     tripId,
     newDriverId,
     dispatcherUserId,
     reason,
   });
+  invalidateTripsCache();
+  return res;
 };
 
 const getPublicTripByCode = async (tripCode) => {
@@ -967,6 +985,7 @@ const getPublicTripByCode = async (tripCode) => {
 module.exports = {
   formatTrip,
   getAllTrips,
+  invalidateTripsCache,
   createTrip,
   updateTripStatus,
   getLeaveReassignments,
