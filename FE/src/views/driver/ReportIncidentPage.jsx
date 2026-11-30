@@ -251,6 +251,8 @@ export default function ReportIncidentPage() {
               <Select.Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Select.Option>
               <Select.Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Select.Option>
               <Select.Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Select.Option>
+              {/* "Giao trễ gây thiệt hại" do Điều phối viên ghi nhận (cần xác định thiệt hại của khách), không cho tài xế chọn */}
+              <Select.Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận (Wrong Delivery)</Select.Option>
               <Select.Option value="Other">Sự cố vận hành khác (Other)</Select.Option>
             </Select>
           </Form.Item>

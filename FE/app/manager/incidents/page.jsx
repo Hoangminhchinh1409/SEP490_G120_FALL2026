@@ -1,7 +1,21 @@
 "use client";
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import MajorIncidentListPage from '../../../src/views/manager/MajorIncidentListPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
 import AccessDenied from '../../../src/components/common/AccessDenied';
+
+// Đọc bộ lọc từ URL (vd. Dashboard → /manager/incidents?status=ALL&period=2026-11&type=TRAFFIC_ACCIDENT)
+function IncidentListWithUrlFilters() {
+  const searchParams = useSearchParams();
+  return (
+    <MajorIncidentListPage
+      initialStatus={searchParams.get('status')}
+      initialType={searchParams.get('type')}
+      initialPeriod={searchParams.get('period')}
+    />
+  );
+}
 
 export default function Page() {
   const { user, hasPermission } = useAuth();
@@ -13,5 +27,9 @@ export default function Page() {
     return <AccessDenied moduleName="Quản lý Sự cố & Khiếu nại (INCIDENT_MANAGE)" />;
   }
 
-  return <MajorIncidentListPage />;
+  return (
+    <Suspense fallback={<div className="p-4 text-center text-xs text-on-surface-variant">Đang tải danh sách sự cố...</div>}>
+      <IncidentListWithUrlFilters />
+    </Suspense>
+  );
 }

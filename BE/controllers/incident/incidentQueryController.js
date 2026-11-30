@@ -5,11 +5,17 @@ const { parseOrderMeta } = require('../../services/orderHelperService');
 const {
   INCIDENT_SAFE_SELECT,
   parseIncidentIdParam,
-  COMPENSATION_ELIGIBLE_DB_TYPES,
   INCIDENT_TYPE_MAP,
   mapOrderSummaryAliases,
   mapIncidentRelations
 } = require('./incidentHelper');
+const {
+  MAJOR_INCIDENT_GROUPS,
+  getMajorIncidentGroup,
+  getIncidentCompensationGroup,
+  MANAGER_HANDLED_PRISMA_WHERE
+} = require('../../utils/incidentTypeHelper');
+const { parsePeriodRange } = require('../../services/oversight/managerKpiService');
 
 // ==========================================
 // A. DISPATCHER INCIDENT OPERATIONS
@@ -53,36 +59,27 @@ const updateIncidentStatus = async (req, res) => {
 
 const getIncidents = async (req, res) => {
   try {
-    const { status, type } = req.query;
+    const { status, type, period } = req.query;
 
+    // Kỳ báo cáo (tuỳ chọn, vd. từ Dashboard ?period=2026-11): lọc theo created_at giống Dashboard
+    let dateRange = null;
+    try {
+      dateRange = period ? parsePeriodRange(period) : null;
+    } catch (periodErr) {
+      return res.status(periodErr.statusCode || 400).json({ message: periodErr.message });
+    }
+
+    // Loại sự cố KHÔNG lọc bằng so chuỗi thô trong DB (DB có nhiều cách viết: "Cargo Damage",
+    // "Cargo Damaged", "Traffic Accident"...) — lọc bằng getIncidentCompensationGroup() sau khi tải
+    // (xét cả hậu quả: cargo_affected = true thì loại khác vẫn thuộc diện bồi thường).
     const baseWhere = {
       AND: [
-        { type: { in: COMPENSATION_ELIGIBLE_DB_TYPES } },
-        {
-          OR: [
-            {
-              status: {
-                in: [
-                  'ESCALATED', 'Escalated',
-                  'APPROVED', 'Approved',
-                  'PAID', 'Paid',
-                  'RESOLVED', 'Resolved',
-                  'DONE', 'Done',
-                  'CLOSED', 'Closed',
-                  'REJECTED', 'Rejected',
-                  'IN_PROGRESS'
-                ]
-              }
-            },
-            { escalated_time: { not: null } },
-            { resolved_by: { not: null } },
-            { compensation_claims: { some: {} } }
-          ]
-        }
+        MANAGER_HANDLED_PRISMA_WHERE,
+        ...(dateRange ? [{ created_at: { gte: new Date(dateRange.start), lt: new Date(dateRange.end) } }] : [])
       ]
     };
 
-    const rawIncidents = await prisma.incidents.findMany({
+    const rawIncidentsAll = await prisma.incidents.findMany({
       where: baseWhere,
       orderBy: { id: 'desc' },
       select: {
@@ -130,7 +127,8 @@ const getIncidents = async (req, res) => {
       }
     });
 
-    const incidents = (rawIncidents || []).map(mapIncidentRelations);
+    const rawIncidents = (rawIncidentsAll || []).filter((i) => getIncidentCompensationGroup(i) !== null);
+    const incidents = rawIncidents.map(mapIncidentRelations);
     const tripIds = incidents.map((i) => i.trip_id).filter(Boolean);
     const incidentIds = incidents.map((i) => Number(i.id)).filter(Boolean);
     const orderMapByTrip = {};
@@ -234,10 +232,8 @@ const getIncidents = async (req, res) => {
         statusDisplay = rawStatus === 'IN_PROGRESS' ? 'Chờ bổ sung hồ sơ' : 'Chờ Quản lý xử lý';
       }
 
-      const rawType = i.type || 'OTHER';
-      const isMajor =
-        ['DAMAGED_LOST_CARGO', 'DAMAGED_CARGO', 'CARGO_DAMAGED', 'CARGO_LOST', 'Cargo Damaged', 'Cargo Lost', 'TRAFFIC_ACCIDENT', 'ACCIDENT', 'Accident', 'CARGO_HELD', 'SEIZED_BY_AUTHORITY', 'HELD_BY_AUTHORITIES'].includes(rawType) ||
-        normStatus === 'ESCALATED';
+      const majorGroup = getIncidentCompensationGroup(i);
+      const isMajor = majorGroup !== null || normStatus === 'ESCALATED';
 
       const orderCode = orderMapByTrip[i.trip_id] || null;
       const activeTruckAssign =
@@ -283,7 +279,11 @@ const getIncidents = async (req, res) => {
         driver_name: tripDriver || i.driver?.user?.full_name || null,
         driver_phone: tripDriverPhone || i.driver?.user?.phone || null,
         type: i.type,
-        type_display: INCIDENT_TYPE_MAP[i.type] || i.type || 'Khác',
+        type_group: majorGroup,
+        // Loại không thuộc diện bồi thường nhưng hàng bị ảnh hưởng (vd. Hỏng xe) → ghi rõ hậu quả
+        type_display: `${INCIDENT_TYPE_MAP[i.type] || MAJOR_INCIDENT_GROUPS[majorGroup]?.label || i.type || 'Khác'}${
+          majorGroup && !getMajorIncidentGroup(i.type) ? ' (hàng bị ảnh hưởng)' : ''
+        }`,
         is_major: isMajor,
         description: i.description,
         photos: i.photos || [],
@@ -358,18 +358,11 @@ const getIncidents = async (req, res) => {
 
     if (type && type !== 'ALL') {
       const t = type.toUpperCase();
-      if (t === 'DAMAGED_LOST_CARGO' || t === 'DAMAGED_CARGO') {
-        const group = ['DAMAGED_LOST_CARGO', 'DAMAGED_CARGO', 'CARGO_DAMAGED', 'CARGO_LOST', 'Cargo Damaged', 'Cargo Lost'];
-        filtered = filtered.filter((x) => group.includes(x.type));
-      } else if (t === 'TRAFFIC_ACCIDENT') {
-        const group = ['TRAFFIC_ACCIDENT', 'ACCIDENT', 'Accident'];
-        filtered = filtered.filter((x) => group.includes(x.type));
-      } else if (t === 'CARGO_HELD') {
-        const group = ['CARGO_HELD', 'SEIZED_BY_AUTHORITY', 'HELD_BY_AUTHORITIES'];
-        filtered = filtered.filter((x) => group.includes(x.type));
-      } else {
-        filtered = [];
-      }
+      // DAMAGED_CARGO giữ làm alias cũ của nhóm hàng hư hỏng/mất
+      const wantedGroup = t === 'DAMAGED_CARGO' ? 'DAMAGED_LOST_CARGO' : t;
+      filtered = MAJOR_INCIDENT_GROUPS[wantedGroup]
+        ? filtered.filter((x) => x.type_group === wantedGroup)
+        : [];
     }
 
     return res.json({

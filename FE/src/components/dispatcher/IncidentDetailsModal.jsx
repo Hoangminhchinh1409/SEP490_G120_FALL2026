@@ -13,6 +13,8 @@ const INCIDENT_TYPE_OPTIONS = [
   { value: 'Cargo Theft/Loss', label: 'Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)' },
   { value: 'Traffic Congestion', label: 'Ùn tắc / Cấm đường (Traffic Congestion)' },
   { value: 'Weather Delay', label: 'Chậm trễ do thời tiết (Weather Delay)' },
+  { value: 'Delivery Delay', label: 'Giao trễ gây thiệt hại cho khách (Delivery Delay)' },
+  { value: 'Wrong Delivery', label: 'Giao nhầm / sai địa chỉ / sai người nhận (Wrong Delivery)' },
   { value: 'Other', label: 'Sự cố khác (Other)' }
 ];
 
@@ -24,13 +26,19 @@ const normalizeTypeCode = (rawType) => {
   if (norm === 'CARGO_THEFT_LOSS' || norm === 'CARGO_LOST') return 'Cargo Theft/Loss';
   if (norm === 'TRAFFIC_CONGESTION' || norm === 'TRAFFIC' || norm === 'ROAD_BAN' || norm === 'CARGO_HELD' || norm === 'HELD_BY_AUTHORITIES' || norm === 'SEIZED_BY_AUTHORITY') return 'Traffic Congestion';
   if (norm === 'WEATHER_DELAY') return 'Weather Delay';
+  if (norm === 'DELIVERY_DELAY' || norm === 'DELIVERY_DELAY_DAMAGE' || norm === 'LATE_DELIVERY') return 'Delivery Delay';
+  if (norm === 'WRONG_DELIVERY' || norm === 'MISDELIVERY' || norm === 'MIS_DELIVERY') return 'Wrong Delivery';
   return 'Other';
 };
 
+// Loại tự động thuộc diện bồi thường (khớp BE utils/incidentTypeHelper.js).
+// Loại khác vẫn được chuyển Quản lý nếu Điều phối viên xác nhận HÀNG CỦA KHÁCH BỊ ẢNH HƯỞNG.
 const ESCALATION_ELIGIBLE_TYPES = [
   'Cargo Damage',
   'Cargo Theft/Loss',
-  'Traffic Accident'
+  'Traffic Accident',
+  'Delivery Delay',
+  'Wrong Delivery'
 ];
 
 const IncidentDetailsModal = ({ open, incident, onCancel, onResolveSuccess, onClaimCreated, isReadOnly = false }) => {
@@ -111,7 +119,9 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
 
   const isAlreadyResolved = incident.status === 'RESOLVED';
   const isDecisionLocked = ['RESOLVED', 'APPROVED', 'REJECTED', 'PAID'].includes(incident.status);
-  const canEscalateToManager = ESCALATION_ELIGIBLE_TYPES.includes(selectedType);
+  const isEligibleByType = ESCALATION_ELIGIBLE_TYPES.includes(selectedType);
+  // Loại không thuộc diện bồi thường (vd. Hỏng xe) nhưng hàng khách bị ảnh hưởng → vẫn chuyển Quản lý
+  const canEscalateToManager = isEligibleByType || cargoAffectedOnEscalate === true;
   const pendingCallClaim = (Array.isArray(incident.claims) ? incident.claims : []).find(
     (cl) => ['APPROVED', 'REJECTED'].includes(String(cl.status || '').toUpperCase()) && !cl.called_at
   );
@@ -516,6 +526,15 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
                   <Option key={opt.value} value={opt.value}>{opt.label}</Option>
                 ))}
               </Select>
+              {!isEligibleByType && (
+                <Checkbox
+                  className="mt-2 text-xs"
+                  checked={cargoAffectedOnEscalate === true}
+                  onChange={(e) => setCargoAffectedOnEscalate(e.target.checked ? true : null)}
+                >
+                  Hàng của khách bị ảnh hưởng (hư hỏng / mất / quá hạn) do sự cố này — cần chuyển Quản lý xét bồi thường
+                </Checkbox>
+              )}
             </div>
             {selectedType !== initialType && (
               <Button size="small" loading={submitting} onClick={handleSaveReclassifyOnly}>
@@ -680,10 +699,18 @@ function IncidentDetailsModalContent({ open, incident, onCancel, onResolveSucces
                 <Radio value={true}>
                   <b>Có</b> — Hàng khách bị ảnh hưởng (chuyển tiếp xong sẽ mở form thông báo khách &amp; tạo Claim)
                 </Radio>
-                <Radio value={false}>
-                  <b>Không</b> — Hàng khách không bị ảnh hưởng (chỉ chuyển Quản lý xác định lỗi)
-                </Radio>
+                {/* Loại không tự thuộc diện bồi thường chỉ được chuyển khi hàng bị ảnh hưởng (BE cũng kiểm tra) */}
+                {isEligibleByType && (
+                  <Radio value={false}>
+                    <b>Không</b> — Hàng khách không bị ảnh hưởng (chỉ chuyển Quản lý xác định lỗi)
+                  </Radio>
+                )}
               </Radio.Group>
+              {!isEligibleByType && (
+                <div className="mt-1.5 text-[11px] text-red-800/80">
+                  Loại sự cố này chỉ được chuyển Quản lý khi hàng của khách bị ảnh hưởng.
+                </div>
+              )}
             </div>
           </div>
         ) : mode === 'CREATE_CLAIM' ? (

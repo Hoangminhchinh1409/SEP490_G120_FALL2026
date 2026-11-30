@@ -222,6 +222,8 @@ export default function TripIncidentsTab({
               <Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Option>
               <Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Option>
               <Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Option>
+              <Option value="Delivery Delay">Giao trễ gây thiệt hại cho khách (Delivery Delay)</Option>
+              <Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận (Wrong Delivery)</Option>
               <Option value="Other">Sự cố khác (Other)</Option>
             </Select>
           </div>

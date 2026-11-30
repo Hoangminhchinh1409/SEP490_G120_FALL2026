@@ -28,7 +28,7 @@ async function getDriverPerformance(periodStr) {
       where: dateRange
         ? { phone_time: { gte: new Date(dateRange.start), lt: new Date(dateRange.end) } }
         : {},
-      select: { id: true, trip_id: true, trip_stop_id: true, driver_id: true, event_type: true, outside_radius_flag: true, phone_time: true }
+      select: { id: true, trip_id: true, driver_id: true, event_type: true, outside_radius_flag: true, phone_time: true }
     }),
     prisma.trip_drivers.findMany({
       select: {
@@ -171,26 +171,6 @@ async function getDriverPerformance(periodStr) {
     const speedingCount = driverEvents.filter((e) => e.event_type === 'SPEEDING').length;
     const outsideRadiusCount = driverEvents.filter((e) => Boolean(e.outside_radius_flag)).length;
 
-    // Tính thời gian ở điểm trung bình (ARRIVED -> DEPARTED)
-    const stopTimes = new Map();
-    driverEvents.forEach((ev) => {
-      if (!ev.trip_stop_id) return;
-      const key = Number(ev.trip_stop_id);
-      if (!stopTimes.has(key)) stopTimes.set(key, {});
-      const entry = stopTimes.get(key);
-      if (ev.event_type === 'ARRIVED' && !entry.arrived) entry.arrived = new Date(ev.phone_time).getTime();
-      if (ev.event_type === 'DEPARTED') entry.departed = new Date(ev.phone_time).getTime();
-    });
-    const dwellDurations = [];
-    stopTimes.forEach((v) => {
-      if (v.arrived && v.departed && v.departed >= v.arrived) {
-        dwellDurations.push((v.departed - v.arrived) / 60000);
-      }
-    });
-    const avgDwellTime = dwellDurations.length > 0
-      ? `${Math.round(dwellDurations.reduce((a, b) => a + b, 0) / dwellDurations.length)}'`
-      : "0'";
-
     const driverIncidents = (incidents || []).filter(
       (i) => Number(i.reported_by) === Number(d.id) || (i.trip_id && driverTripIds.has(Number(i.trip_id)))
     );
@@ -234,7 +214,6 @@ async function getDriverPerformance(periodStr) {
       limit_driving_count: limitDrivingCount,
       speeding_count: speedingCount,
       outside_radius_count: outsideRadiusCount,
-      avg_dwell_time: avgDwellTime,
       incident_claim_text: incidentClaimText,
       trips,
       status: d.status || 'Active'

@@ -45,6 +45,10 @@ const INCIDENT_TYPE_DISPLAY_MAP = {
   'SEIZED_BY_AUTHORITY': 'Cơ quan chức năng giữ xe',
   'HELD_BY_AUTHORITIES': 'Kiểm tra hải quan / CSGT',
   'FAILED_DELIVERY': 'Giao hàng không thành công',
+  'Delivery Delay': 'Giao trễ gây thiệt hại',
+  'DELIVERY_DELAY': 'Giao trễ gây thiệt hại',
+  'Wrong Delivery': 'Giao nhầm / giao sai',
+  'WRONG_DELIVERY': 'Giao nhầm / giao sai',
   'Other': 'Sự cố khác',
   'OTHER': 'Sự cố khác'
 };

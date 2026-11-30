@@ -502,6 +502,8 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     assert.equal(kpi.kpiCards.avgDispatcherSlaMinutes, 0);
     assert.equal(kpi.kpiCards.successfulDeliveries, 0);
     assert.equal(kpi.fleetGauges.emptyRunningPercent, 0);
-    assert.equal(kpi.dwellTimeByLocationChart.length, 0);
+    // Tầng "điểm nghẽn & lịch trễ" đã bỏ khỏi dashboard (ngoài phạm vi UC-25)
+    assert.equal(kpi.dwellTimeByLocationChart, undefined);
+    assert.equal(kpi.lateStopsByCauseChart, undefined);
   });
 });

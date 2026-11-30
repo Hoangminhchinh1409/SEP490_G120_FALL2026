@@ -86,6 +86,7 @@ export default function ManagerDriversTab({
   loading,
   loadError,
   onRetry,
+  totalDrivers = 0,
   driverSummary,
   driverSearch,
   setDriverSearch,
@@ -148,7 +149,9 @@ export default function ManagerDriversTab({
         </div>
       ) : filteredDrivers.length === 0 ? (
         <div className="py-12 text-center text-on-surface-variant text-sm">
-          Không tìm thấy hồ sơ tài xế nào trong cơ sở dữ liệu.
+          {totalDrivers > 0 && driverSearch
+            ? `Không có tài xế nào khớp với "${driverSearch}".`
+            : 'Chưa có dữ liệu tài xế trong kỳ này.'}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -163,7 +166,6 @@ export default function ManagerDriversTab({
                 <th className="py-3 px-4 text-center">Giờ lái (GPS)</th>
                 <th className="py-3 px-4 text-center">Chạm giới hạn lái</th>
                 <th className="py-3 px-4 text-center">Ngoài bán kính</th>
-                <th className="py-3 px-4 text-center">Ở điểm (TB)</th>
                 <th className="py-3 px-4 text-center">Sự cố · khiếu nại</th>
               </tr>
             </thead>
@@ -234,10 +236,6 @@ export default function ManagerDriversTab({
                     ) : (
                       <span className="text-on-surface-variant">0</span>
                     )}
-                  </td>
-
-                  <td className="py-3.5 px-4 text-center font-medium text-primary">
-                    {d.avg_dwell_time}
                   </td>
 
                   <td className="py-3.5 px-4 text-center font-bold">

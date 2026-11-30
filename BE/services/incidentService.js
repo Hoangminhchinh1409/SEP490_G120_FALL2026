@@ -2,24 +2,8 @@ const prisma = require('../config/prisma');
 const incidentModel = require('../models/incidentModel');
 const claimService = require('./claimService');
 
-const COMPENSATION_ELIGIBLE_NORMALIZED_TYPES = [
-  'DAMAGED_LOST_CARGO',
-  'DAMAGED_CARGO',
-  'CARGO_DAMAGE',
-  'CARGO_DAMAGED',
-  'CARGO_LOST',
-  'CARGO_THEFT_LOSS',
-  'ACCIDENT',
-  'TRAFFIC_ACCIDENT',
-  'CARGO_HELD',
-  'HELD_BY_AUTHORITIES',
-  'SEIZED_BY_AUTHORITY'
-];
-
-const isCompensationEligibleType = (type) => {
-  const normalized = String(type || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  return COMPENSATION_ELIGIBLE_NORMALIZED_TYPES.includes(normalized);
-};
+// Dùng chung với tab Sự cố của Quản lý & Dashboard để quyền escalate và danh sách luôn khớp nhau
+const { isCompensationEligibleIncident } = require('../utils/incidentTypeHelper');
 
 const formatIncident = (inc) => {
   const typeDisplayMap = {
@@ -36,6 +20,8 @@ const formatIncident = (inc) => {
     HELD_BY_AUTHORITIES: 'KIỂM TRA HẢI QUAN / CSGT',
     ROAD_BAN: 'CẤM ĐƯỜNG / KẸT XE',
     FAILED_DELIVERY: 'GIAO HÀNG KHÔNG THÀNH CÔNG',
+    DELIVERY_DELAY: 'GIAO TRỄ GÂY THIỆT HẠI',
+    WRONG_DELIVERY: 'GIAO NHẦM / GIAO SAI',
     OTHER: 'SỰ CỐ KHÁC'
   };
 
@@ -79,7 +65,8 @@ const formatIncident = (inc) => {
     phone: driverObj.phone || null,
     type: typeDisplayMap[upperType] || inc.type,
     raw_type: inc.type,
-    can_escalate_to_manager: isCompensationEligibleType(inc.type),
+    // Theo loại HOẶC hậu quả: hàng khách bị ảnh hưởng thì vẫn được chuyển Quản lý (vd. xe lạnh hỏng máy)
+    can_escalate_to_manager: isCompensationEligibleIncident(inc),
     severity: upperType === 'ACCIDENT' || upperType === 'BREAKDOWN' || upperType === 'CARGO_DAMAGED' ? 'HIGH' : 'MEDIUM',
     status: feStatus,
     db_status: inc.status,
@@ -114,6 +101,9 @@ const VALID_INCIDENT_TYPES = [
   'TRAFFIC_CONGESTION',
   'WEATHER_DELAY',
   'OTHER',
+  // Bổ sung: sự cố phát sinh bồi thường không gắn với hư hỏng hàng
+  'DELIVERY_DELAY',
+  'WRONG_DELIVERY',
   // Legacy aliases giữ tương thích ngược
   'BREAKDOWN',
   'ACCIDENT',
@@ -307,15 +297,18 @@ const updateIncidentStatus = async (id, payload = {}, userId = 1) => {
     }
 
     const effectiveType = nextType || existingIncident.raw_type || existingIncident.type;
-    if (!isCompensationEligibleType(effectiveType)) {
-      const error = new Error('Sự cố này không phát sinh duyệt bồi thường hàng hóa (thuộc thẩm quyền Điều phối viên xử lý tại chỗ hoặc điều xe thay thế), không thể chuyển lên Quản lý.');
+    const cargoAffected = typeof payload.cargo_affected === 'boolean' ? payload.cargo_affected : undefined;
+    const effectiveCargoAffected = cargoAffected !== undefined ? cargoAffected : existingIncident.cargo_affected;
+    // Được chuyển lên nếu LOẠI thuộc diện bồi thường, HOẶC hàng của khách bị ảnh hưởng
+    // (vd. hỏng máy lạnh làm hàng đông lạnh hỏng — loại là "Hỏng xe" nhưng vẫn phải bồi thường).
+    if (!isCompensationEligibleIncident({ type: effectiveType, cargo_affected: effectiveCargoAffected })) {
+      const error = new Error('Sự cố này không phát sinh duyệt bồi thường (hàng của khách không bị ảnh hưởng; thuộc thẩm quyền Điều phối viên xử lý tại chỗ hoặc điều xe thay thế), không thể chuyển lên Quản lý.');
       error.statusCode = 400;
       throw error;
     }
 
     const now = new Date();
     const escReason = payload.escalation_reason || payload.resolution_note || 'Sự cố mức độ nghiêm trọng vượt thẩm quyền Điều phối viên, chuyển Quản lý phê duyệt phương án xử lý.';
-    const cargoAffected = typeof payload.cargo_affected === 'boolean' ? payload.cargo_affected : undefined;
     const updated = await incidentModel.update(realId, {
       status: 'Escalated',
       ...(nextType ? { type: nextType } : {}),

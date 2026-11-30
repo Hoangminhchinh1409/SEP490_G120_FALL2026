@@ -8,7 +8,20 @@ import MajorIncidentDetailModal from './incident/MajorIncidentDetailModal';
 
 const { Option } = Select;
 
-export default function MajorIncidentListPage({ readOnly = false }) {
+const VALID_STATUS_FILTERS = ['ESCALATED', 'APPROVED', 'PAID', 'REJECTED', 'RESOLVED', 'ALL'];
+const VALID_TYPE_FILTERS = ['ALL', 'DAMAGED_LOST_CARGO', 'TRAFFIC_ACCIDENT', 'CARGO_HELD', 'DELIVERY_DELAY', 'WRONG_DELIVERY'];
+
+const pickFilter = (value, allowed, fallback) => {
+  const v = String(value || '').toUpperCase();
+  return allowed.includes(v) ? v : fallback;
+};
+
+// Kỳ dạng YYYY-MM (cùng định dạng Dashboard gửi sang)
+const pickPeriod = (value) => (/^\d{4}-\d{2}$/.test(String(value || '')) ? String(value) : null);
+const formatPeriodLabel = (p) => `Tháng ${p.slice(5, 7)}/${p.slice(0, 4)}`;
+
+// initialStatus / initialType / initialPeriod: bộ lọc ban đầu (vd. từ Dashboard qua URL ?status=&type=&period=)
+export default function MajorIncidentListPage({ readOnly = false, initialStatus, initialType, initialPeriod }) {
   const { user } = useAuth();
   const isReadOnly = readOnly || (Number(user?.role_id) !== 1 && Number(user?.role_id) !== 2);
   const [loading, setLoading] = useState(true);
@@ -16,8 +29,9 @@ export default function MajorIncidentListPage({ readOnly = false }) {
   const [summary, setSummary] = useState({ total: 0, pending: 0, escalated: 0, approved: 0, paid: 0, rejected: 0, resolved: 0 });
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState('ESCALATED'); // 'ESCALATED' (mặc định), 'RESOLVED', 'ALL'
-  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(() => pickFilter(initialStatus, VALID_STATUS_FILTERS, 'ESCALATED')); // mặc định: chờ xét duyệt
+  const [typeFilter, setTypeFilter] = useState(() => pickFilter(initialType, VALID_TYPE_FILTERS, 'ALL'));
+  const [periodFilter, setPeriodFilter] = useState(() => pickPeriod(initialPeriod)); // null = mọi kỳ
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal Chi tiết sự cố (Screen 14)
@@ -30,6 +44,7 @@ export default function MajorIncidentListPage({ readOnly = false }) {
       const params = {};
       if (statusFilter !== 'ALL') params.status = statusFilter;
       if (typeFilter !== 'ALL') params.type = typeFilter;
+      if (periodFilter) params.period = periodFilter;
 
       const data = await managerApi.getIncidents(params);
       setIncidents(data.incidents || []);
@@ -42,7 +57,7 @@ export default function MajorIncidentListPage({ readOnly = false }) {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter, typeFilter, periodFilter]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -309,8 +324,25 @@ export default function MajorIncidentListPage({ readOnly = false }) {
                 <option value="DAMAGED_LOST_CARGO">Hàng hư hỏng / mất (Damaged/Lost)</option>
                 <option value="TRAFFIC_ACCIDENT">Tai nạn giao thông (Traffic Accident)</option>
                 <option value="CARGO_HELD">Hàng bị giữ (Cargo Held)</option>
+                <option value="DELIVERY_DELAY">Giao trễ gây thiệt hại (Delivery Delay)</option>
+                <option value="WRONG_DELIVERY">Giao nhầm / giao sai (Wrong Delivery)</option>
               </select>
             </div>
+
+            {periodFilter && (
+              <Tag
+                closable
+                onClose={(e) => {
+                  e.preventDefault();
+                  setPeriodFilter(null);
+                }}
+                color="blue"
+                className="h-9 flex items-center gap-1 px-3 rounded-xl text-xs font-bold m-0"
+              >
+                <span className="material-symbols-outlined text-[14px]">calendar_month</span>
+                Phát sinh trong {formatPeriodLabel(periodFilter)}
+              </Tag>
+            )}
           </div>
 
           <div className="w-full sm:w-72">

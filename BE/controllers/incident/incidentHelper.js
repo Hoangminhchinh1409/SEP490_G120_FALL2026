@@ -45,20 +45,7 @@ const parseIncidentIdParam = (rawId) => {
   return num;
 };
 
-const COMPENSATION_ELIGIBLE_DB_TYPES = [
-  'DAMAGED_LOST_CARGO',
-  'DAMAGED_CARGO',
-  'CARGO_DAMAGED',
-  'CARGO_LOST',
-  'Cargo Damaged',
-  'Cargo Lost',
-  'TRAFFIC_ACCIDENT',
-  'ACCIDENT',
-  'Accident',
-  'CARGO_HELD',
-  'SEIZED_BY_AUTHORITY',
-  'HELD_BY_AUTHORITIES'
-];
+// Danh sách loại sự cố được bồi thường: xem utils/incidentTypeHelper.js (chuẩn hoá mọi cách viết)
 
 const INCIDENT_TYPE_MAP = {
   'DAMAGED_LOST_CARGO': 'Hàng hư hỏng / mất',
@@ -79,6 +66,18 @@ const INCIDENT_TYPE_MAP = {
   'ROAD_BAN': 'Cấm đường / Ùn tắc',
   'Road Ban': 'Cấm đường / Ùn tắc',
   'Traffic': 'Cấm đường / Ùn tắc',
+  // Giá trị app Tài xế / Điều phối viên đang ghi vào DB
+  'Cargo Damage': 'Hàng hư hỏng',
+  'Cargo Theft/Loss': 'Mất cắp / thất thoát hàng hóa',
+  'Traffic Accident': 'Tai nạn giao thông',
+  'Mechanical Breakdown': 'Hỏng xe',
+  'MECHANICAL_BREAKDOWN': 'Hỏng xe',
+  'Traffic Congestion': 'Ùn tắc / Cấm đường',
+  'Weather Delay': 'Chậm trễ do thời tiết',
+  'Delivery Delay': 'Giao trễ gây thiệt hại',
+  'DELIVERY_DELAY': 'Giao trễ gây thiệt hại',
+  'Wrong Delivery': 'Giao nhầm / giao sai',
+  'WRONG_DELIVERY': 'Giao nhầm / giao sai',
   'OTHER': 'Khác',
   'Other': 'Khác'
 };
@@ -96,6 +95,10 @@ const CLAIM_TYPE_DISPLAY_MAP = {
   'SEIZED_BY_AUTHORITY': 'Cơ quan chức năng giữ xe',
   'HELD_BY_AUTHORITIES': 'Kiểm tra hải quan / CSGT',
   'FAILED_DELIVERY': 'Giao hàng không thành công',
+  'Delivery Delay': 'Giao trễ gây thiệt hại',
+  'DELIVERY_DELAY': 'Giao trễ gây thiệt hại',
+  'Wrong Delivery': 'Giao nhầm / giao sai',
+  'WRONG_DELIVERY': 'Giao nhầm / giao sai',
   'OTHER': 'Sự cố khác'
 };
 
@@ -143,7 +146,6 @@ const mapIncidentRelations = (row) => {
 module.exports = {
   INCIDENT_SAFE_SELECT,
   parseIncidentIdParam,
-  COMPENSATION_ELIGIBLE_DB_TYPES,
   INCIDENT_TYPE_MAP,
   CLAIM_TYPE_DISPLAY_MAP,
   mapOrderSummaryAliases,

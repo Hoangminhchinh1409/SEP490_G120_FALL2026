@@ -25,6 +25,9 @@ export default function ManagerDashboard() {
   // 1. Dashboard State — Cấu trúc chuẩn Hybrid BI (Screen 16)
   const [dashboardData, setDashboardData] = useState(() => initialCache?.dashboardData || {
     period: initialPeriod,
+    generatedAt: null,
+    previousPeriod: null,
+    previousKpiCards: null,
     kpiCards: {
       revenueVnd: 0,
       revenueFormatted: '0 đ',
@@ -42,8 +45,6 @@ export default function ManagerDashboard() {
       vehicleFillPercent: 0,
       emptyRunningPercent: 0
     },
-    dwellTimeByLocationChart: [],
-    lateStopsByCauseChart: [],
     incidentsByTypeChart: [],
     revenueTrendChart: []
   });
@@ -107,10 +108,11 @@ export default function ManagerDashboard() {
 
         nextDashboardData = {
           period: statsRes.period || queryPeriod,
+          generatedAt: statsRes.generatedAt || new Date().toISOString(),
+          previousPeriod: statsRes.previousPeriod || null,
+          previousKpiCards: statsRes.previousKpiCards || null,
           kpiCards,
           fleetGauges,
-          dwellTimeByLocationChart: Array.isArray(statsRes.dwellTimeByLocationChart) ? statsRes.dwellTimeByLocationChart : [],
-          lateStopsByCauseChart: Array.isArray(statsRes.lateStopsByCauseChart) ? statsRes.lateStopsByCauseChart : [],
           incidentsByTypeChart: Array.isArray(statsRes.incidentsByTypeChart) ? statsRes.incidentsByTypeChart : [],
           revenueTrendChart: Array.isArray(statsRes.revenueTrendChart) ? statsRes.revenueTrendChart : []
         };
@@ -173,33 +175,39 @@ export default function ManagerDashboard() {
 
     if (activeTab === 'DRIVERS') {
       filename = `hieu-suat-tai-xe-${period}.csv`;
-      rows.push(['Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến hoàn thành', 'Tỷ lệ đúng giờ (%)', 'Giờ lái (GPS)', 'Chạm giới hạn 4h', 'Quá tốc độ', 'Ngoài bán kính', 'Ở điểm (TB)', 'Sự cố · Khiếu nại']);
-      driversPerformance.forEach((d) => {
+      // Cùng thứ tự cột với bảng trên màn hình (ManagerDriversTab); tách thêm SĐT/GPLX/Hạng cho dễ lọc trong Excel
+      rows.push(['Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến', 'Tổng km', 'Ước tính công (VNĐ)', 'Đúng giờ (%)', 'Giờ lái (GPS)', 'Chạm giới hạn lái', 'Ngoài bán kính', 'Sự cố · khiếu nại']);
+      filteredDrivers.forEach((d) => {
         rows.push([
           d.name,
           d.phone,
           d.license_number,
           d.license_class,
           d.completed_trips,
-          d.on_time_rate != null ? `${d.on_time_rate}%` : 'Chưa có dữ liệu',
+          d.total_distance_km || 0,
+          d.estimated_trip_pay || 0,
+          d.on_time_rate != null ? d.on_time_rate : 'Chưa có dữ liệu',
           d.gps_driving_hours,
           d.limit_driving_count,
-          d.speeding_count,
           d.outside_radius_count ?? 0,
-          d.avg_dwell_time,
           d.incident_claim_text
         ]);
       });
     } else {
+      const k = dashboardData.kpiCards;
+      const g = dashboardData.fleetGauges;
       rows.push(['Chỉ số', 'Giá trị']);
       rows.push(['Kỳ báo cáo', displayPeriod]);
-      rows.push(['Doanh thu (VNĐ)', dashboardData.kpiCards.revenueVnd]);
-      rows.push(['Doanh thu / km (VNĐ)', dashboardData.kpiCards.revenuePerKmVnd]);
-      rows.push(['Đơn giao thành công', dashboardData.kpiCards.successfulDeliveries]);
-      rows.push(['Tỷ lệ đơn hoàn hảo (%)', dashboardData.kpiCards.perfectOrderRatePercent]);
-      rows.push(['Sử dụng xe (%)', dashboardData.fleetGauges.truckUsePercent]);
-      rows.push(['Độ đầy xe (%)', dashboardData.fleetGauges.vehicleFillPercent]);
-      rows.push(['Km chạy rỗng (%)', dashboardData.fleetGauges.emptyRunningPercent]);
+      rows.push(['Doanh thu (VNĐ)', k.revenueVnd]);
+      rows.push(['Doanh thu / km (VNĐ)', k.revenuePerKmVnd]);
+      rows.push(['SLA điều phối TB (phút)', k.avgDispatcherSlaMinutes]);
+      rows.push(['Đơn giao thành công', k.successfulDeliveries]);
+      rows.push(['Nhận đơn → giao (TB)', k.orderCycleTime]);
+      rows.push(['Tỷ lệ đơn hoàn hảo (%)', k.perfectOrderRatePercent]);
+      rows.push(['Đơn hoàn hảo / tổng đơn',`${k.perfectOrderCount || 0}/${k.perfectOrderBase || 0}`]);
+      rows.push(['Sử dụng xe (%)', g.truckUsePercent]);
+      rows.push(['Độ đầy xe (%)', g.vehicleFillPercent]);
+      rows.push(['Km chạy rỗng (%)', g.emptyRunningPercent]);
     }
 
     const csvContent = '\uFEFF' + rows.map((r) => r.map(csvEscape).join(',')).join('\n');
@@ -226,6 +234,10 @@ export default function ManagerDashboard() {
     );
   });
 
+  const updatedAtText = dashboardData.generatedAt
+    ? dayjs(dashboardData.generatedAt).format('HH:mm DD/MM')
+    : null;
+
   return (
     <div className="flex flex-col w-full space-y-5">
       {loadError && activeTab === 'OVERVIEW' && (
@@ -247,13 +259,15 @@ export default function ManagerDashboard() {
             <h1 className="text-2xl lg:text-3xl font-black text-primary tracking-tight">
               Tổng quan hiệu suất
             </h1>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Hybrid BI Telemetry
-            </span>
+            {updatedAtText && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/40 text-xs font-semibold">
+                <span className="material-symbols-outlined text-[14px]">update</span>
+                Cập nhật lúc {updatedAtText}
+              </span>
+            )}
           </div>
           <p className="text-xs text-on-surface-variant max-w-2xl">
-            Kết hợp Thẻ số liệu lớn (KPI Cards) và Biểu đồ trực quan (ApexCharts) phân tích điểm nghẽn và hiệu suất khai thác.
+            Doanh thu, hiệu suất đội xe, điểm nghẽn và sự cố của {displayPeriod}, so sánh với tháng trước.
           </p>
         </div>
 
@@ -352,6 +366,7 @@ export default function ManagerDashboard() {
           loading={loading}
           loadError={loadError}
           onRetry={() => loadData(period, { refresh: true })}
+          totalDrivers={driversPerformance.length}
           driverSummary={driverSummary}
           driverSearch={driverSearch}
           setDriverSearch={setDriverSearch}
