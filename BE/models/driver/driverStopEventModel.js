@@ -1,6 +1,45 @@
 const crypto = require("crypto");
 const prisma = require("../../config/prisma");
 const { serializePrisma, toBigInt } = require("../../utils/prismaHelper");
+const { calculateHaversineKm } = require("../../utils/drivingMetricsHelper");
+
+const DEFAULT_GEOFENCE_RADIUS_M = 500;
+
+/**
+ * Thao tác tại điểm dừng có được bấm khi điện thoại ở NGOÀI bán kính điểm dừng không.
+ * Chỉ cần vị trí tại thời điểm bấm (không cần GPS liên tục).
+ * Bán kính: locations.geofence_radius → system_settings.geofence_radius_meters → 500 m.
+ * Thiếu tọa độ điện thoại hoặc điểm dừng → không kết luận (false).
+ */
+const isOutsideStopRadius = async (tripStopId, latitude, longitude) => {
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (!tripStopId || latitude === null || latitude === undefined || longitude === null || longitude === undefined) return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  try {
+    const stop = await prisma.trip_stops.findUnique({
+      where: { id: toBigInt(tripStopId) },
+      select: { locations: { select: { latitude: true, longitude: true, geofence_radius: true } } },
+    });
+    const loc = stop?.locations;
+    if (!loc || loc.latitude === null || loc.longitude === null) return false;
+
+    let radiusM = Number(loc.geofence_radius) > 0 ? Number(loc.geofence_radius) : null;
+    if (!radiusM) {
+      const setting = await prisma.system_settings
+        .findUnique({ where: { key: "geofence_radius_meters" }, select: { value: true } })
+        .catch(() => null);
+      const raw = typeof setting?.value === "object" ? setting?.value?.value : setting?.value;
+      radiusM = Number(raw) > 0 ? Number(raw) : DEFAULT_GEOFENCE_RADIUS_M;
+    }
+
+    const distanceM = calculateHaversineKm(lat, lng, loc.latitude, loc.longitude) * 1000;
+    return distanceM > radiusM;
+  } catch (err) {
+    console.warn("isOutsideStopRadius warning:", err.message);
+    return false;
+  }
+};
 
 const ensureUUID = (val) => {
   if (!val) return crypto.randomUUID();
@@ -190,6 +229,7 @@ const recordTripEvent = async ({
   payload = null,
 }) => {
   const actionUuid = ensureUUID(clientActionId);
+  const outsideRadius = await isOutsideStopRadius(tripStopId, latitude, longitude);
   try {
     const created = await prisma.trip_events.create({
       data: {
@@ -202,6 +242,7 @@ const recordTripEvent = async ({
         received_time: new Date(),
         latitude: latitude !== null && latitude !== undefined ? Number(latitude) : null,
         longitude: longitude !== null && longitude !== undefined ? Number(longitude) : null,
+        outside_radius_flag: outsideRadius,
         payload: payload ?? undefined,
       },
     });

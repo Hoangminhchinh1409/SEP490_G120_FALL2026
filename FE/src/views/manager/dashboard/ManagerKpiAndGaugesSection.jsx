@@ -22,12 +22,8 @@ export const FLEET_THRESHOLDS = {
   vehicleFill: (v) => {
     if (v >= 60) return { level: 'good', label: 'Hiệu quả cao' };
     return { level: 'warn', label: 'Nên ghép thêm' };
-  },
-  emptyRunning: (v) => {
-    if (v > 25) return { level: 'bad', label: 'Lãng phí cao' };
-    if (v > 18) return { level: 'warn', label: 'Cần theo dõi' };
-    return { level: 'good', label: 'Tiết kiệm' };
   }
+  // "Km chạy rỗng" đã bỏ: cần GPS liên tục (hộp đen); GPS điện thoại mất điểm khi tắt máy.
 };
 
 // Component hiệu ứng số đếm mượt mà (Animated Counter)
@@ -219,10 +215,10 @@ export default function ManagerKpiAndGaugesSection({ dashboardData, period }) {
             delta={<DeltaLine current={kpiCards.revenueVnd} previous={prevValue('revenueVnd')} previousLabel={previousLabel} />}
           />
           <KpiCard
-            title="Doanh thu / km"
+            title="Doanh thu / km kế hoạch"
             icon="trending_up"
             value={kpiCards.revenuePerKmFormatted}
-            hint="Doanh thu nội bộ ÷ tổng km"
+            hint="Doanh thu nội bộ ÷ km kế hoạch (VietMap)"
             delta={<DeltaLine current={kpiCards.revenuePerKmVnd} previous={prevValue('revenuePerKmVnd')} previousLabel={previousLabel} />}
           />
           <KpiCard
@@ -286,15 +282,19 @@ export default function ManagerKpiAndGaugesSection({ dashboardData, period }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <FleetGauge
             chartKey={`gauge-truck-${period}`}
-            title="Sử dụng xe"
+            title="Sử dụng xe (ngày-xe)"
             chartLabel="Sử dụng"
             value={fleetGauges.truckUsePercent}
             status={FLEET_THRESHOLDS.truckUse(fleetGauges.truckUsePercent)}
-            formula="Giờ chạy ÷ giờ xe sẵn sàng"
-            note="Ngưỡng: <40% dư xe · 40–85% tối ưu · >85% quá tải"
+            formula="Số ngày xe có chuyến ÷ số ngày xe sẵn sàng trong kỳ"
+            note={
+              fleetGauges.truckDaysAvailable > 0
+                ? `${fleetGauges.truckDaysUsed}/${fleetGauges.truckDaysAvailable} ngày-xe có chuyến · Ngưỡng: <40% dư xe · 40–85% tối ưu · >85% quá tải`
+                : 'Chưa có xe hoặc chưa có ngày nào trong kỳ'
+            }
           />
           <FleetGauge
             chartKey={`gauge-fill-${period}`}
@@ -304,15 +304,6 @@ export default function ManagerKpiAndGaugesSection({ dashboardData, period }) {
             status={FLEET_THRESHOLDS.vehicleFill(fleetGauges.vehicleFillPercent)}
             formula="Khối lượng thực chở ÷ tải trọng cho phép"
             note="Ngưỡng: ≥60% hiệu quả · <60% nên ghép thêm hàng"
-          />
-          <FleetGauge
-            chartKey={`gauge-empty-${period}`}
-            title="Km chạy rỗng"
-            chartLabel="Chạy rỗng"
-            value={fleetGauges.emptyRunningPercent}
-            status={FLEET_THRESHOLDS.emptyRunning(fleetGauges.emptyRunningPercent)}
-            formula="Km không chở hàng ÷ tổng km"
-            note="Ngưỡng: ≤18% tốt · 18–25% theo dõi · >25% lãng phí (càng thấp càng tốt)"
           />
         </div>
       </div>

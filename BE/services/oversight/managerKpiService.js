@@ -1,7 +1,6 @@
 const prisma = require('../../config/prisma');
 const { parseOrderMeta } = require('../orderHelperService');
 const { serializePrisma } = require('../../utils/prismaHelper');
-const { computeTripDistancesA8 } = require('../../utils/drivingMetricsHelper');
 const {
   MAJOR_INCIDENT_GROUPS,
   getIncidentCompensationGroup,
@@ -162,8 +161,6 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
         id: true,
         trip_code: true,
         status: true,
-        actual_distance: true,
-        actual_duration: true,
         planned_distance: true,
         planned_duration: true,
         planned_start: true,
@@ -199,14 +196,15 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   const trips = serializePrisma(tripsRaw || []);
   const incidents = serializePrisma(incidentsRaw || []);
 
-  // Lấy chi tiết chuyến: trip_stops, trip_drivers, trip_track_points
+  // Lấy chi tiết chuyến: trip_stops, trip_drivers, trip_trucks
+  // (KHÔNG lấy trip_track_points: GPS điện thoại không liên tục, không dùng cho KPI)
   const bigTripIds = (tripsRaw || []).map((t) => t.id);
   let tripDrivers = [];
   let tripStops = [];
-  let tripTrackPoints = [];
+  let tripTrucks = [];
 
   if (bigTripIds.length > 0) {
-    const [tdData, tsData, tpData] = await Promise.all([
+    const [tdData, tsData, ttData] = await Promise.all([
       prisma.trip_drivers.findMany({
         where: { trip_id: { in: bigTripIds } },
         select: { trip_id: true, driver_id: true, assigned_time: true }
@@ -229,17 +227,14 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
           status: true
         }
       }),
-      prisma.trip_track_points?.findMany
-        ? prisma.trip_track_points.findMany({
-            where: { trip_id: { in: bigTripIds } },
-            select: { trip_id: true, latitude: true, longitude: true, recorded_time: true },
-            orderBy: { recorded_time: 'asc' }
-          }).catch(() => [])
-        : Promise.resolve([])
+      prisma.trip_trucks.findMany({
+        where: { trip_id: { in: bigTripIds } },
+        select: { trip_id: true, truck_id: true }
+      })
     ]);
     tripDrivers = serializePrisma(tdData || []);
     tripStops = serializePrisma(tsData || []);
-    tripTrackPoints = serializePrisma(tpData || []);
+    tripTrucks = serializePrisma(ttData || []);
   }
 
   // =========================================================================
@@ -283,9 +278,12 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   // Loại trừ đơn thuê ngoài Vendor khỏi các chỉ số hiệu suất đội xe nội bộ
   const internalOrders = parsedOrders.filter((o) => !o.vendor_id);
 
-  // 2. Doanh thu / km (chỉ tính trên doanh thu đội xe nội bộ ÷ quãng đường thực tế nội bộ)
+  // 2. Doanh thu / km KẾ HOẠCH = doanh thu đội xe nội bộ ÷ tổng km kế hoạch (VietMap) của các chuyến không hủy.
+  //    Không dùng km GPS: GPS điện thoại mất điểm khi tắt máy → km thực tế không đo được chính xác.
+  const isCancelledTrip = (t) => String(t.status || '').trim().toUpperCase() === 'CANCELLED';
+  const activeTrips = trips.filter((t) => !isCancelledTrip(t));
   const internalRevenue = internalOrders.reduce((acc, o) => acc + o.netRevenue, 0);
-  const totalDistance = trips.reduce((acc, cur) => acc + Number(cur.actual_distance || cur.planned_distance || 0), 0);
+  const totalDistance = activeTrips.reduce((acc, cur) => acc + Number(cur.planned_distance || 0), 0);
   let revenuePerKmVnd = 0;
   let revenuePerKmFormatted = '0 đ';
   if (totalDistance > 0 && internalRevenue > 0) {
@@ -368,23 +366,47 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   }
 
   // =========================================================================
-  // TẦNG 2: HIỆU SUẤT ĐỘI XE (3 GAUGES) — 100% DỮ LIỆU THẬT
+  // TẦNG 2: HIỆU SUẤT ĐỘI XE (2 GAUGES)
+  // Km chạy rỗng đã bỏ: cần GPS liên tục (hộp đen), GPS điện thoại không đáp ứng.
   // =========================================================================
 
-  const totalTrucks = trucks.length || 1;
-  const totalDurationMinutes = trips.reduce((acc, cur) => {
-    return acc + Number(cur.actual_duration || cur.planned_duration || 0);
-  }, 0);
+  // 8. Sử dụng xe theo NGÀY-XE = số ngày-xe có chuyến ÷ số ngày-xe sẵn sàng trong kỳ.
+  //    Một xe "có chuyến" trong ngày nếu có chuyến (không hủy) được gán xe đó, tính theo ngày giờ VN
+  //    từ planned_start tới planned_start + planned_duration. Không cần GPS.
+  const DAY_MS = 24 * 3600 * 1000;
+  const toLocalDayKey = (ms) => new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const nowMs = Date.now();
+  const periodStartMs = dateRange
+    ? new Date(dateRange.start).getTime()
+    : Math.min(nowMs, ...activeTrips.map((t) => new Date(t.planned_start || t.created_at).getTime()).filter(Number.isFinite));
+  const periodEndMs = Math.min(nowMs, dateRange ? new Date(dateRange.end).getTime() : nowMs);
+  const periodDays = Math.max(0, Math.ceil((periodEndMs - periodStartMs) / DAY_MS));
 
-  const standardAvailableHours = totalTrucks * 360;
+  const tripById = new Map(activeTrips.map((t) => [String(t.id), t]));
+  const usedTruckDays = new Set();
+  tripTrucks.forEach((tt) => {
+    const trip = tripById.get(String(tt.trip_id));
+    if (!trip) return;
+    const startMs = new Date(trip.planned_start || trip.created_at).getTime();
+    if (!Number.isFinite(startMs)) return;
+    const endMs = startMs + Math.max(0, Number(trip.planned_duration || 0)) * 60000;
+    for (let ms = startMs; ms <= endMs; ms += DAY_MS) {
+      if (ms >= periodStartMs && ms < periodEndMs) usedTruckDays.add(`${tt.truck_id}|${toLocalDayKey(ms)}`);
+    }
+    // ngày kết thúc (nếu chuyến qua đêm)
+    if (endMs >= periodStartMs && endMs < periodEndMs) usedTruckDays.add(`${tt.truck_id}|${toLocalDayKey(endMs)}`);
+  });
+
+  const truckDaysUsed = usedTruckDays.size;
+  const truckDaysAvailable = trucks.length * periodDays;
   let truckUsePercent = 0;
   let vehicleFillPercent = 0;
-  let emptyRunningPercent = 0;
+
+  if (truckDaysAvailable > 0) {
+    truckUsePercent = Math.min(100, Math.round((truckDaysUsed / truckDaysAvailable) * 100));
+  }
 
   if (trips.length > 0) {
-    if (totalDurationMinutes > 0 && standardAvailableHours > 0) {
-      truckUsePercent = Math.min(100, Math.round(((totalDurationMinutes / 60) / standardAvailableHours) * 100));
-    }
 
     if (tripStops.length > 0 && trucks.length > 0) {
       const validLoads = tripStops.filter((ts) => Number(ts.loaded_weight) > 0);
@@ -393,22 +415,6 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
         const avgLoaded = validLoads.reduce((acc, ts) => acc + Number(ts.loaded_weight), 0) / validLoads.length;
         vehicleFillPercent = Math.min(100, Math.round((avgLoaded / avgPayload) * 100));
       }
-    }
-
-    // 9. Km chạy rỗng (Công thức A8 từ GPS trip_track_points & trip_stops)
-    let sumActualKm = 0;
-    let sumEmptyKm = 0;
-    for (const tr of trips) {
-      const pts = tripTrackPoints.filter((p) => String(p.trip_id) === String(tr.id));
-      const stops = tripStops.filter((s) => String(s.trip_id) === String(tr.id));
-      if (pts.length >= 2) {
-        const a8 = computeTripDistancesA8(pts, stops);
-        sumActualKm += a8.actualDistanceKm;
-        sumEmptyKm += a8.emptyDistanceKm;
-      }
-    }
-    if (sumActualKm > 0) {
-      emptyRunningPercent = Math.min(100, Math.round((sumEmptyKm / sumActualKm) * 100));
     }
   }
 
@@ -486,8 +492,9 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
     },
     fleetGauges: {
       truckUsePercent,
-      vehicleFillPercent,
-      emptyRunningPercent
+      truckDaysUsed,
+      truckDaysAvailable,
+      vehicleFillPercent
     },
     incidentsByTypeChart,
     revenueTrendChart,
@@ -507,7 +514,6 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
       })),
       incidentSummaryText,
       vehicleFillRate: String(vehicleFillPercent),
-      emptyRunningRate: String(emptyRunningPercent),
       revenuePerKm: revenuePerKmFormatted,
       orderCycleTime,
       perfectOrdersRate: String(perfectOrderRatePercent)

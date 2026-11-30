@@ -3,7 +3,7 @@ const claimService = require("../services/claimService");
 const cloudinaryService = require("../services/cloudinaryService");
 const prisma = require('../config/prisma');
 const queueAdapter = require('./queueAdapter');
-const { computeContinuousDrivingA7, computeTripDistancesA8 } = require('../utils/drivingMetricsHelper');
+const { computeContinuousDrivingA7 } = require('../utils/drivingMetricsHelper');
 
 const extractCloudinaryPublicId = (fileUrl) => {
   if (!fileUrl || typeof fileUrl !== 'string') return null;
@@ -432,39 +432,25 @@ const runJob02_CheckDriverShiftOvertime = async () => {
       }
     }
 
-    // 3. Công thức A8: Tính actual_distance từ GPS track points cho các chuyến Completed chưa có quãng đường
+    // 3. Bổ sung quãng đường cho chuyến Completed chưa có actual_distance.
+    //    KHÔNG tính từ GPS (A8): hệ thống dùng GPS điện thoại, tắt máy là mất điểm → km GPS sai lệch lớn
+    //    (vd. 13.997 km cho chuyến kế hoạch 16 km do nhảy điểm). Dùng km kế hoạch VietMap cho đến khi
+    //    tích hợp thiết bị giám sát hành trình (hộp đen) — khi đó bật lại computeTripDistancesA8.
     const completedMissingDist = await prisma.trips.findMany({
       where: {
         status: { in: ['Completed', 'COMPLETED'] },
-        OR: [{ actual_distance: null }, { actual_distance: 0 }]
+        OR: [{ actual_distance: null }, { actual_distance: 0 }],
+        planned_distance: { not: null }
       },
-      select: { id: true },
+      select: { id: true, planned_distance: true },
       take: 25
     }).catch(() => []);
 
     for (const ct of completedMissingDist || []) {
-      const [points, stops] = await Promise.all([
-        prisma.trip_track_points?.findMany
-          ? prisma.trip_track_points.findMany({
-              where: { trip_id: ct.id },
-              select: { latitude: true, longitude: true, recorded_time: true },
-              orderBy: { recorded_time: 'asc' }
-            }).catch(() => [])
-          : Promise.resolve([]),
-        prisma.trip_stops?.findMany
-          ? prisma.trip_stops.findMany({
-              where: { trip_id: ct.id },
-              select: { sequence: true, stop_type: true, actual_arrival: true }
-            }).catch(() => [])
-          : Promise.resolve([])
-      ]);
-      const a8 = computeTripDistancesA8(points, stops);
-      if (a8.actualDistanceKm > 0) {
-        await prisma.trips.update({
-          where: { id: ct.id },
-          data: { actual_distance: a8.actualDistanceKm, updated_at: nowTime }
-        }).catch(() => {});
-      }
+      await prisma.trips.update({
+        where: { id: ct.id },
+        data: { actual_distance: ct.planned_distance, updated_at: nowTime }
+      }).catch(() => {});
     }
   } catch (err) {
     console.warn('[JOB-02] Lỗi kiểm tra ca lái:', err.message);

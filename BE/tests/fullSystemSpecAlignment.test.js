@@ -501,7 +501,9 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     const kpi = await managerKpiService.getPerformanceOverview('ALL');
     assert.equal(kpi.kpiCards.avgDispatcherSlaMinutes, 0);
     assert.equal(kpi.kpiCards.successfulDeliveries, 0);
-    assert.equal(kpi.fleetGauges.emptyRunningPercent, 0);
+    // Km chạy rỗng đã bỏ khỏi dashboard (GPS điện thoại không liên tục, không đo được km thực)
+    assert.equal(kpi.fleetGauges.emptyRunningPercent, undefined);
+    assert.equal(kpi.fleetGauges.truckUsePercent, 0);
     // Tầng "điểm nghẽn & lịch trễ" đã bỏ khỏi dashboard (ngoài phạm vi UC-25)
     assert.equal(kpi.dwellTimeByLocationChart, undefined);
     assert.equal(kpi.lateStopsByCauseChart, undefined);
