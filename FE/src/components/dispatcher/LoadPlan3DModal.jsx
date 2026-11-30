@@ -23,30 +23,6 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
     Boolean(trip?.raw_id && orderStatusUpper && !['DRAFT', 'CONFIRMED', 'READY_FOR_PLANNING', 'PLANNING'].includes(orderStatusUpper));
   const canEditLayout = !isLockedAfterAssignment;
 
-  const layoutStorageKey = useMemo(() => {
-    const primaryOrder =
-      trip?.order?.order_id ||
-      trip?.order?.order_code ||
-      trip?.order?.id ||
-      trip?.orders?.[0]?.order_id ||
-      trip?.orders?.[0]?.order_code ||
-      trip?.orders?.[0]?.id ||
-      trip?.trip_code ||
-      trip?.id ||
-      'default';
-    return `nexlog_3d_layout_${primaryOrder}_${packingMode}_v${safeVehicleIdx}`;
-  }, [trip, packingMode, safeVehicleIdx]);
-
-  useEffect(() => {
-    if (!open) return;
-    try {
-      const saved = localStorage.getItem(layoutStorageKey);
-      setManualOverrides(saved ? JSON.parse(saved) : {});
-    } catch {
-      setManualOverrides({});
-    }
-  }, [layoutStorageKey, open]);
-
   const handleSaveCustomLayout = () => {
     try {
       localStorage.setItem(layoutStorageKey, JSON.stringify(manualOverrides));
@@ -162,6 +138,31 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
   }, [trip, truckSpec]);
 
   const safeVehicleIdx = Math.min(activeVehicleIdx, totalVehicleCount - 1);
+
+  const primaryOrderKey =
+    trip?.order?.order_id ||
+    trip?.order?.order_code ||
+    trip?.order?.id ||
+    trip?.orders?.[0]?.order_id ||
+    trip?.orders?.[0]?.order_code ||
+    trip?.orders?.[0]?.id ||
+    trip?.trip_code ||
+    trip?.id ||
+    'default';
+  const layoutStorageKey = `nexlog_3d_layout_${primaryOrderKey}_${packingMode}_v${safeVehicleIdx}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(layoutStorageKey);
+        setManualOverrides(saved ? JSON.parse(saved) : {});
+      } catch {
+        setManualOverrides({});
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [layoutStorageKey, open]);
 
   const autoPlan = useMemo(() => {
     if (!open) return null;
