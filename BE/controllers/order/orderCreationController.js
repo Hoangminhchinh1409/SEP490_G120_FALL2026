@@ -328,7 +328,7 @@ const createConsultationOrder = async (req, res) => {
       }
 
       return orderRecord;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     const createdOrder = serializePrisma(createdOrderRaw);
 
@@ -681,7 +681,7 @@ const createDirectOrder = async (req, res) => {
       }
 
       return orderRecord;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     const directMeta = {
       shipping_direction: req.body.shipping_direction || "IMPORT",
