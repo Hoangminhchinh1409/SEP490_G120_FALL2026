@@ -311,7 +311,7 @@ const runJob03_FlagOverdueOrders = async () => {
 
       if (stalledStops.length > 0) {
         const dispatchers = await prisma.users.findMany({
-          where: { role_id: 3n, status: { in: ['ACTIVE', 'Active'] }, deleted_at: null },
+          where: { role_id: 3n, status: { in: ['ACTIVE', 'Active'] } },
           select: { id: true }
         }).catch(() => []);
         for (const st of stalledStops) {
