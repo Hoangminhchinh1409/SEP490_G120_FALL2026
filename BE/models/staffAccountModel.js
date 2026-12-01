@@ -17,7 +17,6 @@ const STAFF_ACCOUNT_SELECT = {
   phone: true,
   role_id: true,
   status: true,
-  order_form_token: true,
   created_at: true,
   updated_at: true,
   last_login_at: true,
@@ -148,7 +147,6 @@ const staffAccountModel = {
         phone: payload.phone || null,
         role_id: toBigInt(payload.role_id),
         status: payload.status || "ACTIVE",
-        order_form_token: payload.order_form_token || null,
       },
       select: STAFF_ACCOUNT_SELECT,
     });
@@ -168,7 +166,6 @@ const staffAccountModel = {
           phone: payload.phone || null,
           role_id: toBigInt(payload.role_id),
           status: payload.status || "ACTIVE",
-          order_form_token: payload.order_form_token || null,
         },
         select: { id: true },
       });
@@ -214,7 +211,6 @@ const staffAccountModel = {
     if (payload.phone !== undefined) updateData.phone = payload.phone;
     if (payload.role_id !== undefined) updateData.role_id = toBigInt(payload.role_id);
     if (payload.status !== undefined) updateData.status = payload.status;
-    if (payload.order_form_token !== undefined) updateData.order_form_token = payload.order_form_token;
     if (payload.password_hash) updateData.password_hash = payload.password_hash;
     if (payload.password_changed_at !== undefined) {
       updateData.password_changed_at = payload.password_changed_at
@@ -253,7 +249,6 @@ const staffAccountModel = {
       if (payload.phone !== undefined) updateData.phone = payload.phone;
       if (payload.role_id !== undefined) updateData.role_id = toBigInt(payload.role_id);
       if (payload.status !== undefined) updateData.status = payload.status;
-      if (payload.order_form_token !== undefined) updateData.order_form_token = payload.order_form_token;
       if (payload.password_hash) updateData.password_hash = payload.password_hash;
       if (payload.password_changed_at !== undefined) {
         updateData.password_changed_at = payload.password_changed_at

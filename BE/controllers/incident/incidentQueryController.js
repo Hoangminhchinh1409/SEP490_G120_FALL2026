@@ -73,6 +73,20 @@ const resolveIncidentSourceDisplay = (incident, claim) => {
 const getAllIncidents = async (req, res) => {
   try {
     const formatted = await incidentService.getAllIncidents();
+    const isDispatcher =
+      Boolean(req.user?.id) &&
+      (Number(req.user.role_id) === 3 || String(req.user.role || '').toUpperCase() === 'DISPATCHER');
+    if (isDispatcher) {
+      const dispatcherId = Number(req.user.id);
+      const scoped = (formatted || []).filter((inc) => {
+        const dispIds = Array.isArray(inc.dispatcher_ids) ? inc.dispatcher_ids.map(Number) : [];
+        if (dispIds.length > 0) {
+          return dispIds.includes(dispatcherId);
+        }
+        return Number(inc.trip_created_by) === dispatcherId;
+      });
+      return res.json({ incidents: scoped });
+    }
     return res.json({ incidents: formatted });
   } catch (err) {
     console.error('getAllIncidents error:', err);

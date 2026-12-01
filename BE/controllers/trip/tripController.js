@@ -11,10 +11,27 @@ const { verifyTripSignature } = require('../../utils/publicTripLink');
  *
  */
 
+const isDispatcherUser = (user) =>
+  Boolean(user?.id) &&
+  (Number(user.role_id) === 3 || String(user.role || '').toUpperCase() === 'DISPATCHER');
+
+const tripBelongsToDispatcher = (trip, dispatcherId) => {
+  const dispIds = Array.isArray(trip?.dispatcher_ids) ? trip.dispatcher_ids.map(Number) : [];
+  if (dispIds.length > 0) {
+    return dispIds.includes(dispatcherId);
+  }
+  return Number(trip?.created_by) === dispatcherId;
+};
+
 // 1. Lấy danh sách chuyến xe (Dispatcher / Monitoring)
 const getAllTrips = async (req, res) => {
   try {
     const formattedTrips = await tripService.getAllTrips();
+    if (isDispatcherUser(req.user)) {
+      const dispatcherId = Number(req.user.id);
+      const scopedTrips = (formattedTrips || []).filter((t) => tripBelongsToDispatcher(t, dispatcherId));
+      return res.json({ trips: scopedTrips });
+    }
     return res.json({ trips: formattedTrips });
   } catch (err) {
     console.error('getAllTrips error:', err);
@@ -179,6 +196,24 @@ const getLeaveReassignments = async (req, res) => {
   try {
     const refresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
     const result = await tripService.getLeaveReassignments({ refresh });
+    if (isDispatcherUser(req.user) && Array.isArray(result?.reassignments)) {
+      const dispatcherId = Number(req.user.id);
+      const allTrips = await tripService.getAllTrips();
+      const allowedIds = new Set();
+      const allowedCodes = new Set();
+      (allTrips || []).forEach((t) => {
+        if (tripBelongsToDispatcher(t, dispatcherId)) {
+          if (t.raw_id != null) allowedIds.add(Number(t.raw_id));
+          if (t.id) allowedCodes.add(String(t.id));
+        }
+      });
+      const scopedReassignments = result.reassignments.filter((item) => {
+        const tid = Number(item.trip_id ?? item.raw_id);
+        const tcode = String(item.trip_code || '');
+        return (Number.isFinite(tid) && allowedIds.has(tid)) || (tcode && allowedCodes.has(tcode));
+      });
+      return res.json({ ...result, reassignments: scopedReassignments });
+    }
     return res.json(result);
   } catch (err) {
     console.error('getLeaveReassignments error:', err);

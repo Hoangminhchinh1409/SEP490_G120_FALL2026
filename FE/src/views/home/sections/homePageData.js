@@ -150,7 +150,7 @@ export const FAQ_ITEMS = [
   {
     question: "Tôi có cần tài khoản để đặt đơn hoặc tra cứu không?",
     answer:
-      "Không. Bạn đặt đơn qua đường link do điều phối viên cung cấp hoặc gửi yêu cầu trực tiếp trên trang chủ và tra cứu hành trình bằng link bảo mật gửi qua email.",
+      "Không. Bạn có thể gửi yêu cầu đặt đơn trực tiếp trên trang chủ và tra cứu hành trình bằng liên kết bảo mật gửi qua email.",
   },
   {
     question: "Hệ thống nhận những loại hàng nào?",

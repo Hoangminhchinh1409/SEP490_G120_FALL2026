@@ -537,6 +537,16 @@ const formatTrip = (trip) => {
     planned_duration: durationMins,
     status: feStatus,
     db_status: trip.status,
+    created_by: trip.created_by ?? null,
+    dispatcher_ids: [
+      ...new Set(
+        sortedStops
+          .map((s) => s.order?.responsible_dispatcher_id)
+          .filter((id) => id !== null && id !== undefined)
+          .map(Number)
+          .filter((n) => Number.isFinite(n) && n > 0),
+      ),
+    ],
     is_late_risk: hasIncident,
     late_reason: latestIncident ? latestIncident.description : null,
     has_incident: hasIncident,

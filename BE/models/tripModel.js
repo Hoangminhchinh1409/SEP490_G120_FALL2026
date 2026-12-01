@@ -29,6 +29,7 @@ const mapTripStop = (s) => {
       order_type: s.orders.order_type || 'Import',
       status: s.orders.status,
       is_closed: Boolean(s.orders.is_closed),
+      responsible_dispatcher_id: toNum(s.orders.responsible_dispatcher_id),
       refusal_reason: s.orders.refusal_reason || null,
       refusal_photo: s.orders.refusal_photo || null,
       warehouse_name: s.orders.warehouse_name || null,

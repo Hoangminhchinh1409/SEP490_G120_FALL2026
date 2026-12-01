@@ -89,24 +89,63 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
       const driversData = driversRes.status === 'fulfilled' ? driversRes.value : [];
       const leaveReassignRes = leaveRes.status === 'fulfilled' ? leaveRes.value : { reassignments: [], availableDrivers: [] };
 
-      setLeaveReassignments(leaveReassignRes?.reassignments || []);
-      setReassignDriversPool(leaveReassignRes?.availableDrivers || []);
-      const currentUserId = user?.id ? Number(user.id): null;
+      const currentUserId = user?.id ? Number(user.id) : null;
       const isDispatcher = user && (Number(user.role_id) === 3 || user.role === 'DISPATCHER' || user.role_name === 'DISPATCHER');
 
-      const readyOrders = (ordersData || []).filter(o => {
+      const readyOrders = (ordersData || []).filter((o) => {
         if (o.status !== 'READY_FOR_PLANNING') return false;
         if (isDispatcher && currentUserId) {
-          const orderDispId = o.responsible_dispatcher_id ? Number(o.responsible_dispatcher_id): null;
-          if (orderDispId && orderDispId !== currentUserId) {
+          const orderDispId = o.responsible_dispatcher_id ? Number(o.responsible_dispatcher_id) : null;
+          if (orderDispId !== currentUserId) {
             return false;
           }
         }
         return true;
       });
+
+      const visibleTrips = (tripsData || []).filter((t) => {
+        if (!isDispatcher || !currentUserId) return true;
+        if (Array.isArray(t.dispatcher_ids) && t.dispatcher_ids.length > 0) {
+          return t.dispatcher_ids.map(Number).includes(currentUserId);
+        }
+        if (t.created_by !== undefined && t.created_by !== null) {
+          return Number(t.created_by) === currentUserId;
+        }
+        return true;
+      });
+
+      const visibleTripIds = new Set(
+        visibleTrips.map((t) => Number(t.raw_id ?? t.id)).filter((n) => Number.isFinite(n))
+      );
+      const visibleTripCodes = new Set(visibleTrips.map((t) => String(t.id || '')).filter(Boolean));
+
+      const visibleIncidents = (incidentsData || []).filter((inc) => {
+        if (!isDispatcher || !currentUserId) return true;
+        if (Array.isArray(inc.dispatcher_ids) && inc.dispatcher_ids.length > 0) {
+          return inc.dispatcher_ids.map(Number).includes(currentUserId);
+        }
+        if (inc.trip_created_by !== undefined && inc.trip_created_by !== null) {
+          return Number(inc.trip_created_by) === currentUserId;
+        }
+        const incTripId = Number(inc.trip_id);
+        return (
+          (Number.isFinite(incTripId) && visibleTripIds.has(incTripId)) ||
+          (inc.trip_code && visibleTripCodes.has(String(inc.trip_code)))
+        );
+      });
+
+      const visibleReassignments = (leaveReassignRes?.reassignments || []).filter((item) => {
+        if (!isDispatcher || !currentUserId) return true;
+        const tid = Number(item.trip_id ?? item.raw_id);
+        const tcode = String(item.trip_code || '');
+        return (Number.isFinite(tid) && visibleTripIds.has(tid)) || (tcode && visibleTripCodes.has(tcode));
+      });
+
+      setLeaveReassignments(visibleReassignments);
+      setReassignDriversPool(leaveReassignRes?.availableDrivers || []);
       setPendingOrders(readyOrders);
-      setTrips(tripsData || []);
-      setIncidents(incidentsData || []);
+      setTrips(visibleTrips);
+      setIncidents(visibleIncidents);
       setTrucks(trucksData || []);
       setDrivers(driversData || []);
     } catch (err) {

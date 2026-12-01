@@ -81,6 +81,16 @@ const formatIncident = (inc) => {
     resolved_time: inc.resolved_time || null,
     escalated_time: inc.escalated_time || null,
     photos: Array.isArray(inc.photos) ? inc.photos : [],
+    trip_created_by: inc.trip_created_by ?? null,
+    dispatcher_ids: [
+      ...new Set(
+        (inc.trip_orders || [])
+          .map((o) => o?.responsible_dispatcher_id)
+          .filter((id) => id !== null && id !== undefined)
+          .map(Number)
+          .filter((n) => Number.isFinite(n) && n > 0)
+      )
+    ],
     trip_orders: inc.trip_orders || [],
     claims: inc.claims || [],
     has_claim: Array.isArray(inc.claims) && inc.claims.length > 0

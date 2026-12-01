@@ -62,6 +62,7 @@ const INCIDENT_SELECT = {
     select: {
       id: true,
       trip_code: true,
+      created_by: true,
       trip_stops: {
         where: { order_id: { not: null } },
         select: {
@@ -70,6 +71,7 @@ const INCIDENT_SELECT = {
             select: {
               id: true,
               order_code: true,
+              responsible_dispatcher_id: true,
               receiver_name: true,
               receiver_phone: true,
               customers: {
@@ -132,6 +134,7 @@ const mapIncident = (inc) => {
         orderMap.set(String(ts.orders.id), {
           id: oid,
           order_code: ts.orders.order_code,
+          responsible_dispatcher_id: toNum(ts.orders.responsible_dispatcher_id),
           customer_name: ts.orders.customers?.company_name || ts.orders.receiver_name || 'Khách hàng',
           contact_phone: ts.orders.customers?.phone || ts.orders.receiver_phone || null
         });
@@ -223,6 +226,7 @@ const mapIncident = (inc) => {
     is_on_route: inc.is_on_route !== false,
     route_deviation_km: inc.route_deviation_km ? Number(inc.route_deviation_km) : 0,
     closed_at: s.closed_at || null,
+    trip_created_by: toNum(tripRow?.created_by),
     trip_orders: tripOrders,
     claims,
     trip

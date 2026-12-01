@@ -6,10 +6,13 @@ import { LOAD_LEVEL_META, isActiveDispatcher } from './workloadUi';
 function LoadBar({ dispatcher }) {
   const meta = LOAD_LEVEL_META[dispatcher.workload_level] || LOAD_LEVEL_META.AVAILABLE;
   const capacity = dispatcher.load_capacity || 8;
-  const percent = Math.min(100, Math.round(((dispatcher.active_orders || 0) / capacity) * 100));
+  const activeOrders = dispatcher.active_orders || 0;
+  const percent = activeOrders > 0 ? Math.min(100, Math.round((activeOrders / capacity) * 100)) : 0;
   return (
     <div className="h-2 w-full rounded-full bg-surface-container overflow-hidden" aria-hidden>
-      <div className={`h-full rounded-full transition-all ${meta.bar}`} style={{ width: `${Math.max(percent, 3)}%` }} />
+      {percent > 0 && (
+        <div className={`h-full rounded-full transition-all ${meta.bar}`} style={{ width: `${Math.max(percent, 3)}%` }} />
+      )}
     </div>
   );
 }

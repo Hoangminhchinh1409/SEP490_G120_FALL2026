@@ -305,9 +305,6 @@ export function useDriverDashboardActions({
           activeStopTarget.id,
           payload,
         );
-        await driverApi.recordStopEvent(targetTrip.id, activeStopTarget.id, {
-          eventType: "Loading Done",
-        });
         message.success("Ghi nhận lấy hàng và niêm chì thành công!");
         await fetchDashboardData();
       }

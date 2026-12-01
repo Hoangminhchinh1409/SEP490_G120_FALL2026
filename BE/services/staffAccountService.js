@@ -136,17 +136,11 @@ const formatStaffAccount = (acc) => ({
   role_id: acc.role_id,
   role: acc.roles?.name || ROLE_ID_TO_NAME[acc.role_id] || "STAFF",
   status: acc.status,
-  order_form_token: acc.order_form_token || null,
   driver_profile: acc.driver_profiles || null,
   created_at: acc.created_at,
   updated_at: acc.updated_at,
   last_login_at: acc.last_login_at,
 });
-
-const makeOrderFormToken = (username) =>
-  `disp_${String(username).toLowerCase().replace(/[^a-z0-9]/g, "")}_${crypto
-    .randomBytes(6)
-    .toString("hex")}`;
 
 const staffAccountService = {
   // 1. Lấy danh sách tài khoản nhân viên kèm tìm kiếm & bộ lọc
@@ -297,8 +291,6 @@ const staffAccountService = {
       throw createHttpError(dupCheck.message, 409);
     }
 
-    const order_form_token = targetRoleId === 3 ? makeOrderFormToken(cleanUsername) : null;
-
     const accountPayload = {
       username: cleanUsername,
       password_hash,
@@ -307,7 +299,6 @@ const staffAccountService = {
       phone: cleanPhone,
       role_id: targetRoleId,
       status: normalizedStatus,
-      order_form_token,
     };
 
     let newAccount;
@@ -334,7 +325,6 @@ const staffAccountService = {
     return {
       ...newAccount,
       role: newAccount.roles?.name || ROLE_ID_TO_NAME[newAccount.role_id] || "STAFF",
-      order_form_token: newAccount.order_form_token || order_form_token,
       driver_profile: newAccount.driver_profiles || null,
     };
   },
@@ -429,11 +419,6 @@ const staffAccountService = {
       if (targetRoleId !== Number(existing.role_id)) {
         updateData.role_id = targetRoleId;
         updateData.password_changed_at = new Date().toISOString();
-        if (targetRoleId === 3) {
-          updateData.order_form_token = existing.order_form_token || makeOrderFormToken(existing.username);
-        } else {
-          updateData.order_form_token = null;
-        }
       }
     }
 
