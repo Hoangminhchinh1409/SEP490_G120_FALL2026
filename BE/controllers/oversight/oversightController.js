@@ -2,6 +2,9 @@ const prisma = require('../../config/prisma');
 const { parseOrderMeta } = require('../../services/orderHelperService');
 const oversightService = require('../../services/oversightService');
 const { serializePrisma, toBigInt, toNum } = require('../../utils/prismaHelper');
+const workloadFlags = require('../../services/oversight/orderWorkloadFlags');
+
+const CLOSED_ORDERS_LOOKBACK_DAYS = 30;
 
 /**
  * Oversight Controller — Nhóm chức năng Giám sát Vận hành, Khối lượng Đơn & Báo cáo Hiệu suất
@@ -201,18 +204,20 @@ const getDriverPerformance = async (req, res) => {
 
 const getOrderWorkload = async (req, res) => {
   try {
+    const now = new Date();
+    // Đơn đã đóng chỉ lấy 30 ngày gần nhất để danh sách không phình theo thời gian
+    const closedSince = new Date(now.getTime() - CLOSED_ORDERS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+
     const [dispatchersRaw, ordersRaw, settingsRaw] = await Promise.all([
       prisma.users.findMany({
-        where: {
-          OR: [
-            { role_id: 3n },
-            { username: { contains: 'disp', mode: 'insensitive' } }
-          ]
-        },
+        where: { role_id: 3n },
         select: { id: true, username: true, full_name: true, email: true, phone: true, role_id: true, status: true },
         orderBy: { id: 'asc' }
       }),
       prisma.orders.findMany({
+        where: {
+          OR: [{ is_closed: false }, { updated_at: { gte: closedSince } }]
+        },
         select: {
           id: true,
           order_code: true,
@@ -232,7 +237,12 @@ const getOrderWorkload = async (req, res) => {
           ready_for_planning_at: true,
           updated_at: true,
           users_orders_responsible_dispatcher_idTousers: {
-            select: { id: true, username: true, full_name: true }
+            select: { id: true, username: true, full_name: true, status: true }
+          },
+          order_status_history: {
+            select: { status: true, changed_at: true },
+            orderBy: { changed_at: 'desc' },
+            take: 10
           },
           _count: {
             select: { trip_stops: true }
@@ -241,9 +251,7 @@ const getOrderWorkload = async (req, res) => {
         orderBy: { id: 'desc' }
       }),
       prisma.system_settings.findMany({
-        where: {
-          key: { in: ['waiting_too_long_minutes', 'waiting_too_long_hours', 'document_deadline_hours'] }
-        },
+        where: { key: { in: ['waiting_too_long_hours', 'document_deadline_hours'] } },
         select: { key: true, value: true }
       })
     ]);
@@ -252,86 +260,46 @@ const getOrderWorkload = async (req, res) => {
     (settingsRaw || []).forEach((s) => {
       settingsMap[s.key] = s.value;
     });
-    const waitingMins = Number(settingsMap.waiting_too_long_minutes);
-    const waitingHoursThreshold =
-      Number.isFinite(waitingMins) && waitingMins > 0
-        ? Math.max(0.5, waitingMins / 60)
-        : Math.max(1, Number(settingsMap.waiting_too_long_hours) || 4);
-    const docDeadlineHours = Math.max(1, Number(settingsMap.document_deadline_hours) || 24);
+    // Lưu ý: waiting_too_long_minutes là ngưỡng chờ TẠI ĐIỂM DỪNG (BR-22, MSG68), không dùng cho đơn
+    const waitingHours = workloadFlags.parseSettingNumber(
+      settingsMap.waiting_too_long_hours,
+      workloadFlags.DEFAULT_WAITING_HOURS
+    );
+    const docDeadlineHours = workloadFlags.parseSettingNumber(
+      settingsMap.document_deadline_hours,
+      workloadFlags.DEFAULT_DOC_DEADLINE_HOURS
+    );
 
     const dispatchersData = serializePrisma(dispatchersRaw || []);
-    const ordersData = serializePrisma(ordersRaw || []).map((o) => ({
-      ...o,
-      dispatcher: o.users_orders_responsible_dispatcher_idTousers || null
-    }));
+    const dispatcherStatusById = new Map(
+      dispatchersData.map((d) => [Number(d.id), String(d.status || 'ACTIVE').toUpperCase()])
+    );
 
-    const now = new Date();
-    const activeNormalized = [
-      'READY_FOR_PLANNING',
-      'PLANNED',
-      'ASSIGNED',
-      'IN_TRANSIT',
-      'CONFIRMED',
-      'ACCEPTED',
-      'PICKED_UP',
-      'HANDED_OVER_VENDOR',
-      'DRAFT'
-    ];
+    const processedOrders = (ordersRaw || []).map((o) => {
+      const flags = workloadFlags.evaluateOrderFlags(o, {
+        now,
+        waitingHours,
+        docDeadlineHours,
+        hasTrip: Number(o._count?.trip_stops || 0) > 0
+      });
 
-    const closedStatuses = ['DELIVERED', 'COMPLETED', 'DELIVERED_EXCEPTION', 'CANCELLED', 'CLOSED'];
+      const dispatcher = o.users_orders_responsible_dispatcher_idTousers || null;
+      const dispatcherId = toNum(o.responsible_dispatcher_id);
+      const dispatcherStatus = String(
+        dispatcher?.status || dispatcherStatusById.get(Number(dispatcherId)) || 'ACTIVE'
+      ).toUpperCase();
+      const dispatcherInactive = Boolean(dispatcherId) && dispatcherStatus !== 'ACTIVE';
 
-    const processedOrders = ordersData.map((o) => {
-      const statusUpper = (o.status || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-      const isClosedOrder = Boolean(o.is_closed) || closedStatuses.includes(statusUpper);
-
-      let statusEnteredAtRaw = o.updated_at || o.created_at;
-      if (statusUpper === 'DRAFT') {
-        statusEnteredAtRaw = o.created_at;
-      } else if (statusUpper === 'READY_FOR_PLANNING') {
-        statusEnteredAtRaw = o.ready_for_planning_at || o.updated_at || o.created_at;
-      }
-      const statusEnteredAt = statusEnteredAtRaw ? new Date(statusEnteredAtRaw) : now;
-      const ageHours = Math.max(0, (now - statusEnteredAt) / (1000 * 60 * 60));
-
-      let waitingTooLong = false;
-      let lateRisk = Boolean(o.late_risk);
-      let overdueDocs = false;
-      let flagReason = '';
-      const hasTrip = Number(o._count?.trip_stops || 0) > 0;
-
-      if (!isClosedOrder) {
-        if (statusUpper === 'DRAFT') {
-          if (ageHours > waitingHoursThreshold || o.waiting_too_long) {
-            waitingTooLong = true;
-            flagReason = `Bản nháp quá ${waitingHoursThreshold}h chưa xử lý`;
-          }
-        } else if (statusUpper === 'CONFIRMED') {
-          if (ageHours > waitingHoursThreshold || o.waiting_too_long) {
-            waitingTooLong = true;
-            flagReason = `Đã xác nhận quá ${waitingHoursThreshold}h chưa hoàn tất hồ sơ`;
-          }
-          if (String(o.document_status || '').toUpperCase() !== 'APPROVED' && ageHours > docDeadlineHours) {
-            overdueDocs = true;
-            flagReason = flagReason ? `${flagReason} & Quá hạn chứng từ (${docDeadlineHours}h)` : `Quá hạn nộp chứng từ (${docDeadlineHours}h)`;
-          }
-        } else if (statusUpper === 'READY_FOR_PLANNING') {
-          if (!hasTrip && (ageHours > waitingHoursThreshold || Boolean(o.waiting_too_long))) {
-            waitingTooLong = true;
-            flagReason = `Sẵn sàng xếp xe quá ${waitingHoursThreshold}h chưa có chuyến`;
-          } else {
-            flagReason = 'Sẵn sàng xếp xe';
-          }
-        } else if (statusUpper === 'IN_TRANSIT') {
-          if (ageHours > 24 || o.late_risk) {
-            lateRisk = true;
-            flagReason = 'Nguy cơ trễ chuyến';
-          }
-        }
+      const flagTypes = [...flags.flagTypes];
+      const reasons = flags.flagReason ? [flags.flagReason] : [];
+      if (flags.isActive && dispatcherInactive) {
+        flagTypes.unshift(workloadFlags.FLAG_TYPES.DISPATCHER_INACTIVE);
+        reasons.unshift('ĐPV phụ trách đã bị khóa');
       }
 
-      const isFlagged = !isClosedOrder && (waitingTooLong || overdueDocs || lateRisk);
-      const hoursRounded = Math.round(ageHours);
-      const timeInStatus = `${o.status || 'Đang xử lý'} ${hoursRounded > 0 ? `${hoursRounded}h` : `${Math.max(1, Math.round(ageHours * 60))}m`}`;
+      const ageHours = flags.ageHours;
+      const hoursRounded = Math.floor(ageHours);
+      const ageLabel = hoursRounded > 0 ? `${hoursRounded}h` : `${Math.max(1, Math.round(ageHours * 60))}m`;
 
       return {
         id: toNum(o.id),
@@ -339,46 +307,36 @@ const getOrderWorkload = async (req, res) => {
         code: o.order_code,
         order_type: o.order_type || 'Export',
         status: o.status,
-        is_closed: isClosedOrder,
+        status_key: flags.statusUpper,
+        is_closed: flags.isClosed,
+        is_active: flags.isActive,
         document_status: o.document_status || 'PENDING',
-        responsible_dispatcher_id: toNum(o.responsible_dispatcher_id),
-        agreed_price: o.agreed_price,
+        responsible_dispatcher_id: dispatcherId,
+        dispatcher_name: dispatcher?.full_name || dispatcher?.username || 'Chưa phân công',
+        dispatcher_status: dispatcherStatus,
+        dispatcher_inactive: dispatcherInactive,
+        agreed_price: toNum(o.agreed_price),
         created_at: o.created_at,
-        age_hours: Math.round(ageHours),
-        time_in_status: timeInStatus,
-        waiting_too_long: waitingTooLong,
-        late_risk: lateRisk,
-        overdue_docs: overdueDocs,
-        is_flagged: isFlagged,
-        flag_reason: flagReason,
-        dispatcher_name: o.dispatcher?.full_name || o.dispatcher?.username || 'Chưa phân công',
-        tracking_token: o.tracking_token,
-        is_active: !isClosedOrder && activeNormalized.includes(statusUpper)
+        status_entered_at: flags.statusEnteredAt,
+        age_hours: Math.round(ageHours * 10) / 10,
+        age_label: ageLabel,
+        threshold_hours: flags.thresholdHours,
+        time_in_status: `${o.status || 'Đang xử lý'} ${ageLabel}`,
+        waiting_too_long: flagTypes.includes(workloadFlags.FLAG_TYPES.WAITING_TOO_LONG),
+        overdue_docs: flagTypes.includes(workloadFlags.FLAG_TYPES.OVERDUE_DOCS),
+        late_risk: flagTypes.includes(workloadFlags.FLAG_TYPES.LATE_RISK),
+        flag_types: flagTypes,
+        is_flagged: flagTypes.length > 0,
+        flag_reason: reasons.join(' · '),
+        tracking_token: o.tracking_token
       };
     });
 
-    const totalOrdersCount = processedOrders.length;
-    const flaggedOrdersCount = processedOrders.filter((o) => o.is_flagged).length;
-    const completedOrdersCount = processedOrders.filter((o) => {
-      const su = (o.status || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-      return ['DELIVERED', 'COMPLETED', 'DELIVERED_EXCEPTION', 'CLOSED'].includes(su);
-    }).length;
-
     const dispatcherWorkload = dispatchersData.map((d) => {
       const assigned = processedOrders.filter((o) => Number(o.responsible_dispatcher_id) === Number(d.id));
-      const activeOrders = assigned.filter((o) => o.is_active);
-      const flaggedOrders = assigned.filter((o) => o.is_flagged);
-
-      const loadPercent = Math.min(100, Math.round((activeOrders.length / 8) * 100));
-      let workloadBadge = 'Cân bằng';
-      let badgeColor = 'success';
-      if (loadPercent >= 80 || activeOrders.length >= 6) {
-        workloadBadge = 'Quá tải';
-        badgeColor = 'danger';
-      } else if (loadPercent >= 50 || activeOrders.length >= 4) {
-        workloadBadge = 'Bình thường';
-        badgeColor = 'warning';
-      }
+      const activeCount = assigned.filter((o) => o.is_active).length;
+      const flaggedCount = assigned.filter((o) => o.is_flagged).length;
+      const load = workloadFlags.evaluateDispatcherLoad(activeCount);
 
       return {
         id: toNum(d.id),
@@ -387,14 +345,15 @@ const getOrderWorkload = async (req, res) => {
         name: d.full_name || d.username,
         email: d.email,
         phone: d.phone,
-        status: d.status || 'ACTIVE',
+        status: String(d.status || 'ACTIVE').toUpperCase(),
         total_orders: assigned.length,
-        active_orders: activeOrders.length,
-        flagged_orders: flaggedOrders.length,
-        completed_orders: assigned.filter((o) => !o.is_active).length,
-        load_percent: loadPercent,
-        workload_badge: workloadBadge,
-        badge_color: badgeColor
+        active_orders: activeCount,
+        flagged_orders: flaggedCount,
+        completed_orders: assigned.filter((o) => o.is_closed).length,
+        load_percent: load.loadPercent,
+        load_capacity: load.capacity,
+        workload_level: load.level,
+        workload_badge: load.label
       };
     });
 
@@ -404,12 +363,24 @@ const getOrderWorkload = async (req, res) => {
       dispatchers: dispatcherWorkload,
       orders: processedOrders,
       flagged_orders: flaggedList,
-      summary: {
-        total_orders: totalOrdersCount,
-        flagged_count: flaggedOrdersCount,
-        completed_count: completedOrdersCount,
-        total_dispatchers: dispatcherWorkload.length
+      settings: {
+        waiting_hours: waitingHours,
+        document_deadline_hours: docDeadlineHours,
+        load_capacity: workloadFlags.WORKLOAD_CAPACITY,
+        overload_at: workloadFlags.WORKLOAD_OVERLOAD_AT,
+        busy_at: workloadFlags.WORKLOAD_BUSY_AT,
+        closed_lookback_days: CLOSED_ORDERS_LOOKBACK_DAYS
       },
+      summary: {
+        total_orders: processedOrders.length,
+        active_count: processedOrders.filter((o) => o.is_active).length,
+        flagged_count: flaggedList.length,
+        dispatcher_inactive_count: processedOrders.filter((o) => o.is_active && o.dispatcher_inactive).length,
+        completed_count: processedOrders.filter((o) => o.is_closed).length,
+        total_dispatchers: dispatcherWorkload.length,
+        overloaded_dispatchers: dispatcherWorkload.filter((d) => d.workload_level === 'OVERLOADED').length
+      },
+      generated_at: now,
       is_read_only: true
     });
   } catch (error) {
@@ -418,15 +389,23 @@ const getOrderWorkload = async (req, res) => {
   }
 };
 
+const REASSIGN_REASON_MIN_LENGTH = 5;
+
 const reassignOrder = async (req, res) => {
   try {
     const bigOrderId = toBigInt(req.params.id);
-    const { newDispatcherId, reason } = req.body;
+    const { newDispatcherId } = req.body || {};
+    const reason = String(req.body?.reason || '').trim();
     const managerId = req.user?.id ? toBigInt(req.user.id) : null;
 
     const targetDispatcherId = Number(newDispatcherId);
     if (!newDispatcherId || !Number.isInteger(targetDispatcherId) || targetDispatcherId <= 0) {
       return res.status(400).json({ message: 'Vui lòng chọn điều phối viên mới hợp lệ.' });
+    }
+    if (reason.length < REASSIGN_REASON_MIN_LENGTH) {
+      return res.status(400).json({
+        message: `Vui lòng nhập lý do điều chuyển (tối thiểu ${REASSIGN_REASON_MIN_LENGTH} ký tự) để ghi nhật ký.`
+      });
     }
 
     const curOrder = await prisma.orders.findUnique({
@@ -444,11 +423,8 @@ const reassignOrder = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng cần điều chuyển.' });
     }
 
-    const curStatusUpper = String(curOrder.status || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    if (
-      curOrder.is_closed ||
-      ['DELIVERED', 'DELIVERED_EXCEPTION', 'CANCELLED', 'CLOSED'].includes(curStatusUpper)
-    ) {
+    const curStatusUpper = workloadFlags.normalizeStatus(curOrder.status);
+    if (curOrder.is_closed || workloadFlags.CLOSED_STATUSES.includes(curStatusUpper)) {
       return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể điều chuyển.' });
     }
 
@@ -474,17 +450,20 @@ const reassignOrder = async (req, res) => {
     }
 
     const dispName = targetDisp.full_name || targetDisp.username || `ID #${targetDispatcherId}`;
+    const successMessage = `Đơn ${curOrder.order_code || curOrder.id} đã chuyển cho ${dispName} phụ trách.`;
+    const recordedAt = new Date();
 
-    const updatedOrder = await prisma.orders.update({
-      where: { id: bigOrderId },
-      data: {
-        responsible_dispatcher_id: BigInt(targetDispatcherId),
-        updated_at: new Date()
-      }
-    });
-
-    try {
-      await prisma.activity_logs.create({
+    // Đổi người phụ trách và ghi nhật ký kiểm toán trong cùng transaction:
+    // không ghi được nhật ký thì không điều chuyển (UC-21 yêu cầu truy vết).
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      const updated = await tx.orders.update({
+        where: { id: bigOrderId },
+        data: {
+          responsible_dispatcher_id: BigInt(targetDispatcherId),
+          updated_at: recordedAt
+        }
+      });
+      await tx.activity_logs.create({
         data: {
           actor_id: managerId,
           actor_type: 'MANAGER',
@@ -495,22 +474,17 @@ const reassignOrder = async (req, res) => {
             old_dispatcher_id: toNum(curOrder.responsible_dispatcher_id),
             new_dispatcher_id: targetDispatcherId
           },
-          reason: reason || 'Quản lý điều chuyển đơn giảm tải',
-          created_time: new Date()
+          reason,
+          created_time: recordedAt
         }
       });
-    } catch (logErr) {
-      console.warn('activity_logs insert warning:', logErr.message);
-    }
+      return updated;
+    });
 
-    const successMessage = `Đơn ${curOrder.order_code || curOrder.id} đã chuyển cho ${dispName} phụ trách.`;
-
+    // Thông báo là phụ: lỗi gửi không được làm hỏng thao tác đã ghi nhận
     try {
       const notifTargets = [BigInt(targetDispatcherId)];
-      if (
-        curOrder.responsible_dispatcher_id &&
-        Number(curOrder.responsible_dispatcher_id) !== targetDispatcherId
-      ) {
+      if (curOrder.responsible_dispatcher_id) {
         notifTargets.push(BigInt(curOrder.responsible_dispatcher_id));
       }
       await Promise.all(
@@ -521,7 +495,7 @@ const reassignOrder = async (req, res) => {
               target_type: 'ORDER',
               target_id: bigOrderId,
               message: successMessage,
-              created_time: new Date(),
+              created_time: recordedAt,
               read_time: null
             }
           })
@@ -586,9 +560,9 @@ const getOrderDetailReadOnly = async (req, res) => {
     return res.json({
       order: {
         ...order,
-        customer_name: order.customer?.company_name || order.receiver_name || 'N/A',
-        pickup_address: meta.pickup_address || order.pickup_location?.address || order.pickup_location?.name || 'N/A',
-        delivery_address: meta.delivery_address || order.delivery_location?.address || order.delivery_location?.name || 'N/A',
+        customer_name: order.customer?.company_name || order.receiver_name || 'Chưa cập nhật',
+        pickup_address: meta.pickup_address || order.pickup_location?.address || order.pickup_location?.name || 'Chưa cập nhật',
+        delivery_address: meta.delivery_address || order.delivery_location?.address || order.delivery_location?.name || 'Chưa cập nhật',
         is_read_only: true
       }
     });

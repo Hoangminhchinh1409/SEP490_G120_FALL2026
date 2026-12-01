@@ -252,13 +252,13 @@ async function main() {
       `status=${rCancelTransit.status}, msg=${rCancelTransit.data?.message}`
     );
 
-    // 5i: Manager Incidents & Claims listing
-    const [rInc, rClaims] = await Promise.all([
-      req(baseUrl, '/manager/incidents', { token: managerToken }),
-      req(baseUrl, '/manager/claims', { token: managerToken })
+    // 5i: Manager Incidents (merged with Claims) & Dispatcher Claims listing
+    const [rInc, rDispClaims] = await Promise.all([
+      req(baseUrl, '/manager/incidents?status=ALL', { token: managerToken }),
+      req(baseUrl, '/dispatcher/claims', { token: dispatcherToken })
     ]);
     record(rInc.status === 200, 'Manager Incidents', 'GET /manager/incidents hoạt động', `status=${rInc.status}, count=${rInc.data?.incidents?.length ?? rInc.data?.data?.length ?? '?'}`);
-    record(rClaims.status === 200, 'Manager Claims', 'GET /manager/claims hoạt động', `status=${rClaims.status}, count=${rClaims.data?.claims?.length ?? rClaims.data?.data?.length ?? '?'}`);
+    record(rDispClaims.status === 200, 'Dispatcher Claims', 'GET /dispatcher/claims hoạt động', `status=${rDispClaims.status}, count=${rDispClaims.data?.claims?.length ?? rDispClaims.data?.data?.length ?? '?'}`);
 
     console.log(JSON.stringify({
       passed_count: passed.length,

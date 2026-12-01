@@ -55,26 +55,6 @@ const getClaims = async (req, res) => {
   }
 };
 
-const decideClaim = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const managerId = req.user?.id || 1;
-    const { claim, email_result, code } = await claimService.decideClaim(id, req.body, managerId);
-    const isNeedInfo = claim.status === 'NEED_INFO';
-    const isApprove = claim.status === 'APPROVED';
-    const msg = isNeedInfo
-      ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin.`
-      : isApprove
-      ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện khách hàng.`
-      : `Đã từ chối yêu cầu bồi thường${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện thông báo khách hàng.`;
-
-    return res.json({ message: msg, ...(code ? { code } : {}), claim, email_result });
-  } catch (error) {
-    console.error('decideClaim Error:', error);
-    return res.status(error.statusCode || 500).json({ message: error.message || 'Lỗi khi xử lý yêu cầu bồi thường', error: error.message });
-  }
-};
-
 const sendIncidentDecisionEmail = async (req, res) => {
   try {
     const { id } = req.params;
@@ -325,28 +305,10 @@ const recordDispatcherClaimCall = async (req, res) => {
   }
 };
 
-const recordManagerClaimPayment = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const managerId = req.user?.id || 1;
-    const { claim, email_result } = await claimService.recordManagerPayment(id, req.body, managerId);
-    return res.json({
-      message: `Đã ghi nhận thanh toán bồi thường ${claim.claim_code} (Mã GD: ${claim.transaction_code})${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''}. Chờ khách hàng xác nhận nhận tiền (tự đóng sau 7 ngày).`,
-      claim,
-      email_result
-    });
-  } catch (error) {
-    console.error('recordManagerClaimPayment Error:', error);
-    return res.status(error.statusCode || 500).json({ message: error.message || 'Lỗi khi ghi nhận thanh toán bồi thường', error: error.message });
-  }
-};
-
 module.exports = {
   createDispatcherClaim,
   getClaims,
   getClaimById,
-  decideClaim,
   recordDispatcherClaimCall,
-  recordManagerClaimPayment,
   sendIncidentDecisionEmail
 };

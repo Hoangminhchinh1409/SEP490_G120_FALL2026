@@ -984,15 +984,16 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
   });
 
   it('TC_IC_04-05: Claim enters the manager queue with full trip data', async () => {
-    const res = await httpReq('GET', '/api/manager/claims', { cookie: cookies.manager });
+    const res = await httpReq('GET', '/api/manager/incidents?status=ALL', { cookie: cookies.manager });
     assert.equal(res.status, 200);
-    const item = (res.body.claims || []).find((c) => Number(c.id) === s4.claimId);
-    assert.ok(item, 'Claim must appear in GET /api/manager/claims');
+    const item = (res.body.incidents || []).find((i) => Number(i.claim_id) === s4.claimId || Number(i.id) === s4.incDamagedId);
+    assert.ok(item, 'Claim must appear in GET /api/manager/incidents');
+    assert.equal(Number(item.claim_id), s4.claimId);
     assert.equal(item.trip_code, s4.ctx.trip.trip_code);
     assert.equal(item.truck_plate, truck1.plate_number);
     assert.equal(item.driver_name, driver1User.full_name);
     assert.equal(item.order_code, s4.ctx.order.order_code);
-    assert.ok(Array.isArray(item.incident_photos) && item.incident_photos.includes(TEST_PHOTO_URL));
+    assert.ok(Array.isArray(item.photos) && item.photos.includes(TEST_PHOTO_URL));
 
     await prisma.trips.update({ where: { id: s4.ctx.trip.id }, data: { status: 'Completed' } });
   });
@@ -1032,6 +1033,9 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${JSON.stringify(res.body)}`);
     s5.guestClaimId = Number(res.body.claim.id);
     registry.claimIds.push(BigInt(s5.guestClaimId));
+    assert.ok(res.body.claim.incident_id, 'Guest claim must be linked to an incident for unified manager queue');
+    s5.guestIncidentId = Number(res.body.claim.incident_id);
+    registry.incidentIds.push(BigInt(s5.guestIncidentId));
     assert.equal(res.body.claim.status, 'PENDING');
     assert.equal(res.body.claim.source, 'CUSTOMER_CLAIM');
   });
@@ -1101,7 +1105,7 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
   });
 
   it('TC_IC_06-02: Rejecting without a reason is blocked', async () => {
-    const res = await httpReq('POST', `/api/manager/claims/${s5.guestClaimId}/decide`, {
+    const res = await httpReq('POST', `/api/manager/incidents/${s5.guestIncidentId}/decide`, {
       cookie: cookies.manager,
       body: { action: 'REJECT' }
     });
@@ -1110,12 +1114,14 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     assert.equal(claimRow.status, 'PENDING');
   });
 
-  it('TC_IC_06-03: Manager rejects from the claim queue with a reason', async () => {
+  it('TC_IC_06-03: Manager rejects guest claim from unified incident queue with a reason', async () => {
     s6._mailBeforeQueue = sentEmails.length;
-    const res = await httpReq('POST', `/api/manager/claims/${s5.guestClaimId}/decide`, {
+    const res = await httpReq('POST', `/api/manager/incidents/${s5.guestIncidentId}/decide`, {
       cookie: cookies.manager,
       body: {
         action: 'REJECT',
+        fault: 'CUSTOMER',
+        rejection_reason: '[TC_IC_06-03] Hang bi hu hong do dong goi sai quy cach',
         comment: '[TC_IC_06-03] Hang bi hu hong do dong goi sai quy cach',
         contract_clause_ref: 'Dieu 4.2'
       }
@@ -1262,7 +1268,7 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     s7.zeroClaimId = Number(claim.id);
     registry.claimIds.push(claim.id);
 
-    const [incEmpty, incZero, clmEmpty, clmZero] = await Promise.all([
+    const [incEmpty, incZero, incNeg] = await Promise.all([
       httpReq('POST', `/api/manager/incidents/${s7.zeroIncId}/decide`, {
         cookie: cookies.manager,
         body: { action: 'APPROVE', fault: 'COMPANY' }
@@ -1271,20 +1277,15 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
         cookie: cookies.manager,
         body: { action: 'APPROVE', fault: 'COMPANY', approved_amount: 0 }
       }),
-      httpReq('POST', `/api/manager/claims/${s7.zeroClaimId}/decide`, {
+      httpReq('POST', `/api/manager/incidents/${s7.zeroIncId}/decide`, {
         cookie: cookies.manager,
-        body: { action: 'APPROVE' }
-      }),
-      httpReq('POST', `/api/manager/claims/${s7.zeroClaimId}/decide`, {
-        cookie: cookies.manager,
-        body: { action: 'APPROVE', approved_amount: 0 }
+        body: { action: 'APPROVE', fault: 'COMPANY', approved_amount: -100000 }
       })
     ]);
 
     assert.equal(incEmpty.status, 400);
     assert.equal(incZero.status, 400);
-    assert.equal(clmEmpty.status, 400);
-    assert.equal(clmZero.status, 400);
+    assert.equal(incNeg.status, 400);
   });
 
   it('TC_IC_07-10: Option B - Above contract liability_cap (100M) requires justification comment (MSG56)', async () => {
@@ -1318,7 +1319,7 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     s7.capClaimId = Number(claim.id);
     registry.claimIds.push(claim.id);
 
-    // 1. Both incident decide & claim decide MUST reject 900M > 100M when comment/note is omitted
+    // 1. Incident decide MUST reject 900M > 100M when comment/note is omitted
     const incNoComment = await httpReq('POST', `/api/manager/incidents/${s7.capIncId}/decide`, {
       cookie: cookies.manager,
       body: {
@@ -1329,16 +1330,6 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     });
     assert.equal(incNoComment.status, 400, `Expected 400 MSG56 on incident decide, got ${incNoComment.status}`);
     assert.match(incNoComment.body.message, /MSG56|vượt hạn mức/i);
-
-    const clmNoComment = await httpReq('POST', `/api/manager/claims/${s7.capClaimId}/decide`, {
-      cookie: cookies.manager,
-      body: {
-        action: 'APPROVE',
-        approved_amount: 900000000
-      }
-    });
-    assert.equal(clmNoComment.status, 400, `Expected 400 MSG56 on claim decide, got ${clmNoComment.status}`);
-    assert.match(clmNoComment.body.message, /MSG56|vượt hạn mức/i);
 
     const stayedPending = await prisma.compensation_claims.findUnique({ where: { id: claim.id } });
     assert.equal(stayedPending.status, 'PENDING');
@@ -1427,18 +1418,18 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
   });
 
   it('TC_IC_07-04: Option A - Dispatcher gets 403 on payment recording and only logs customer phone call', async () => {
-    const [dispClose, dispPay] = await Promise.all([
+    const [dispClosePatch, dispClosePost] = await Promise.all([
       httpReq('PATCH', `/api/manager/incidents/${s7.mainIncId}/close`, {
         cookie: cookies.dispatcher,
         body: { transaction_code: 'FT-DISP', payment_proof_url: TEST_PROOF_URL }
       }),
-      httpReq('POST', `/api/manager/claims/${s7.mainClaimId}/record-payment`, {
+      httpReq('POST', `/api/manager/incidents/${s7.mainIncId}/close`, {
         cookie: cookies.dispatcher,
         body: { transaction_code: 'FT-DISP', payment_proof_url: TEST_PROOF_URL }
       })
     ]);
-    assert.equal(dispClose.status, 403);
-    assert.equal(dispPay.status, 403);
+    assert.equal(dispClosePatch.status, 403);
+    assert.equal(dispClosePost.status, 403);
 
     const callRes = await httpReq('POST', `/api/dispatcher/claims/${s7.mainClaimId}/record-call`, {
       cookie: cookies.dispatcher,

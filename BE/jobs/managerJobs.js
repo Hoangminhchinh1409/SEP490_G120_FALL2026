@@ -4,6 +4,7 @@ const cloudinaryService = require("../services/cloudinaryService");
 const prisma = require('../config/prisma');
 const queueAdapter = require('./queueAdapter');
 const { computeContinuousDrivingA7 } = require('../utils/drivingMetricsHelper');
+const { evaluateOrderFlags, FLAG_TYPES } = require('../services/oversight/orderWorkloadFlags');
 
 const extractCloudinaryPublicId = (fileUrl) => {
   if (!fileUrl || typeof fileUrl !== 'string') return null;
@@ -223,30 +224,27 @@ const runJob03_FlagOverdueOrders = async () => {
         updated_at: true,
         ready_for_planning_at: true,
         waiting_too_long: true,
+        order_status_history: {
+          select: { status: true, changed_at: true },
+          orderBy: { changed_at: 'desc' },
+          take: 10
+        },
         trip_stops: { select: { id: true } }
       }
     });
 
     for (const o of orders || []) {
-      const startTime = new Date(o.created_at);
-      const ageHours = (now - startTime) / (1000 * 60 * 60);
       const hasTrip = Array.isArray(o.trip_stops) && o.trip_stops.length > 0;
+      // Cùng quy tắc với màn hình Order Workload (services/oversight/orderWorkloadFlags.js)
+      const flags = evaluateOrderFlags(o, {
+        now,
+        waitingHours: waitingHoursThreshold,
+        docDeadlineHours,
+        hasTrip
+      });
+      const shouldFlag = flags.shouldSetWaitingFlag;
 
-      let shouldFlag = false;
-      if (o.status === 'DRAFT' && ageHours > waitingHoursThreshold) {
-        shouldFlag = true;
-      } else if (o.status === 'CONFIRMED' && ageHours > waitingHoursThreshold) {
-        shouldFlag = true;
-      } else if (o.status === 'READY_FOR_PLANNING' && !hasTrip) {
-        const readyBase = o.ready_for_planning_at || o.updated_at || o.created_at;
-        const readyAgeHours = (now - new Date(readyBase)) / (1000 * 60 * 60);
-        if (readyAgeHours > waitingHoursThreshold) {
-          shouldFlag = true;
-        }
-      }
-
-      if (o.status === 'CONFIRMED' && ageHours > docDeadlineHours && String(o.document_status || '').toUpperCase() !== 'APPROVED') {
-        shouldFlag = true;
+      if (flags.flagTypes.includes(FLAG_TYPES.OVERDUE_DOCS)) {
         if (o.responsible_dispatcher_id && prisma.notifications?.findFirst) {
           const msgTag = `[MSG32][ORDER:${o.id}]`;
           const already = await prisma.notifications.findFirst({

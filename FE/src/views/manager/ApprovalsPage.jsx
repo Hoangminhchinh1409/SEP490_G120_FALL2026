@@ -1,11 +1,9 @@
 "use client";
 import React, { useState, useEffect, useCallback } from 'react';
 import { Spin, Tag, message } from 'antd';
-import { managerApi } from '../../api/managerApi';
 import { dispatcherApi } from '../../api/dispatcherApi';
 import { useAuth } from '../../providers/AuthProvider';
 import TripReplayModal from '../../components/common/maps/TripReplayModal';
-import { calculateAutoCompensation } from '../../utils/incidentCompensationHelper';
 import ClaimDetailModal from './approvals/ClaimDetailModal';
 
 const STATUS_BADGES = {
@@ -19,11 +17,10 @@ const STATUS_BADGES = {
   CLOSED: { color: 'default', label: 'Đã đóng' }
 };
 
-export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = false }) {
+export default function ApprovalsPage({ readOnly = true, dispatcherCallMode = true }) {
   const { user } = useAuth();
   const roleId = Number(user?.role_id);
-  const useDispatcherEndpoint = dispatcherCallMode || roleId === 3;
-  const isReadOnly = readOnly || (roleId !== 1 && roleId !== 2);
+  const isReadOnly = readOnly || true;
   const canRecordCallRole = roleId === 1 || roleId === 3 || dispatcherCallMode;
 
   const [loading, setLoading] = useState(true);
@@ -78,9 +75,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const claimsRes = useDispatcherEndpoint
-        ? await dispatcherApi.getClaims().catch(() => ({ claims: [], summary: {} }))
-        : await managerApi.getClaims().catch(() => ({ claims: [], summary: {} }));
+      const claimsRes = await dispatcherApi.getClaims().catch(() => ({ claims: [], summary: {} }));
       setClaimsList(claimsRes?.claims || []);
       setClaimSummary(claimsRes?.summary || {
         total: 0,
@@ -98,7 +93,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
     } finally {
       setLoading(false);
     }
-  }, [useDispatcherEndpoint]);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -131,99 +126,22 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
     setIsClaimModalOpen(true);
     setDetailLoading(true);
     try {
-      const detail = useDispatcherEndpoint
-        ? await dispatcherApi.getClaimById(claim.id)
-        : await managerApi.getClaimById(claim.id);
+      const detail = await dispatcherApi.getClaimById(claim.id);
       if (detail) {
         hydrateClaimForm(detail);
       }
     } catch (err) {
-      console.warn('Không tải được chi tiết Claim mở rộng:', err?.message);
+      console.warn('Không tải được chi tiết yêu cầu bồi thường:', err?.message);
     } finally {
       setDetailLoading(false);
     }
   };
 
-  const handleAutoCalculateAmount = () => {
-    if (!selectedClaim) return;
-    if (!selectedClaim.declared_value || Number(selectedClaim.declared_value) <= 0) {
-      message.warning('Đơn hàng chưa có giá trị khai báo để tính tự động; vui lòng nhập số tiền bồi thường thủ công.');
-      return;
-    }
-    const calc = calculateAutoCompensation({
-      declaredValue: selectedClaim.declared_value,
-      damagePercentage: damagePercentage ?? 0,
-      handlingMethod: outcome,
-      liabilityCap: selectedClaim.liability_limit || 500000000
-    });
-    setApprovedAmount(calc);
-  };
+  const handleAutoCalculateAmount = () => {};
 
   const handleDecideClaim = async () => {
-    if (!selectedClaim) return;
-    const isNeedInfo = decisionMode === 'NEED_INFO';
-    const isApprove = decisionMode === 'APPROVE';
-
-    if (isNeedInfo) {
-      if (!claimComment.trim()) {
-        message.warning('Vui lòng nhập nội dung yêu cầu bổ sung hồ sơ/thông tin.');
-        return;
-      }
-    } else if (isApprove) {
-      if (approvedAmount === null || approvedAmount === undefined || Number(approvedAmount) <= 0) {
-        message.warning('Vui lòng nhập số tiền bồi thường phê duyệt lớn hơn 0 đ.');
-        return;
-      }
-      const limit = Number(selectedClaim.liability_limit || 500000000);
-      if (Number(approvedAmount) > limit && !claimComment.trim()) {
-        message.warning('Số tiền duyệt vượt giới hạn trách nhiệm! Bắt buộc nhập nhận xét/lý do phê duyệt ngoại lệ.');
-        return;
-      }
-    } else {
-      if (!rejectionReason.trim()) {
-        message.warning('Bắt buộc nhập lý do chi tiết khi từ chối bồi thường.');
-        return;
-      }
-    }
-
-    try {
-      setDecidingClaim(true);
-      const payload = isNeedInfo
-        ? {
-            action: 'NEED_INFO',
-            assessment_result: assessmentResult.trim() || null,
-            comment: claimComment.trim()
-          }
-        : isApprove
-        ? {
-            action: 'APPROVE',
-            approved_amount: Number(approvedAmount || 0),
-            outcome,
-            damage_percentage: damagePercentage !== null && damagePercentage !== undefined ? Number(damagePercentage) : null,
-            assessment_result: assessmentResult.trim() || null,
-            contract_clause_ref: contractClauseRef.trim() || 'Điều 8.2 - Bồi thường thiệt hại hàng hóa',
-            contact_hotline: contactHotline.trim() || '1900 1234',
-            comment: claimComment.trim()
-          }
-        : {
-            action: 'REJECT',
-            rejection_reason: rejectionReason.trim(),
-            assessment_result: assessmentResult.trim() || null,
-            contract_clause_ref: contractClauseRef.trim() || 'Điều 4.2 - Miễn trừ trách nhiệm theo Hợp đồng',
-            contact_hotline: contactHotline.trim() || '1900 1234',
-            comment: claimComment.trim() || rejectionReason.trim()
-          };
-
-      const res = await managerApi.decideClaim(selectedClaim.id, payload);
-      message.success(res?.message || 'Đã lưu quyết định thẩm định bồi thường!');
-      setIsClaimModalOpen(false);
-      await fetchData();
-    } catch (error) {
-      console.error('Lỗi quyết định bồi thường:', error);
-      message.error(error.message || 'Lỗi khi xử lý yêu cầu bồi thường');
-    } finally {
-      setDecidingClaim(false);
-    }
+    setDecidingClaim(false);
+    message.info('Quản lý xét duyệt bồi thường trực tiếp tại màn hình Sự cố & Bồi thường.');
   };
 
   const handleRecordDispatcherCall = async () => {
@@ -250,32 +168,8 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
   };
 
   const handleRecordManagerPayment = async () => {
-    if (!selectedClaim) return;
-    if (!transactionCode.trim()) {
-      message.warning('Vui lòng nhập mã giao dịch ngân hàng (UNC).');
-      return;
-    }
-    if (!paymentProofUrl.trim()) {
-      message.warning('Vui lòng tải lên ảnh biên lai / chứng từ chuyển khoản.');
-      return;
-    }
-    try {
-      setRecordingPayment(true);
-      const res = await managerApi.recordClaimPayment(selectedClaim.id, {
-        payment_date: paymentDate || new Date().toISOString().split('T')[0],
-        transaction_code: transactionCode.trim(),
-        payment_proof_url: paymentProofUrl.trim(),
-        payment_note: paymentNote.trim() || undefined
-      });
-      message.success(res?.message || 'Đã ghi nhận thanh toán bồi thường và gửi email tới khách hàng!');
-      setIsClaimModalOpen(false);
-      await fetchData();
-    } catch (error) {
-      console.error('Lỗi ghi nhận thanh toán:', error);
-      message.error(error.message || 'Không thể ghi nhận thanh toán bồi thường');
-    } finally {
-      setRecordingPayment(false);
-    }
+    setRecordingPayment(false);
+    message.info('Quản lý ghi nhận chi trả bồi thường trực tiếp tại màn hình Sự cố & Bồi thường.');
   };
 
   const handleOpenTripReplay = (tripId) => {

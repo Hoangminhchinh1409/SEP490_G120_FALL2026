@@ -79,13 +79,6 @@ router.post('/incidents/:id/send-email', requireManagerOrAdmin, incidentControll
 router.post('/incidents/:id/close', requireManagerOrAdmin, incidentController.closeIncidentCase);
 router.patch('/incidents/:id/close', requireManagerOrAdmin, incidentController.closeIncidentCase);
 
-router.get('/claims', incidentRead, incidentController.getClaims);
-router.get('/claims/:id', incidentRead, incidentController.getClaimById);
-router.post('/claims/:id/decide', requireManagerOrAdmin, incidentController.decideClaim);
-router.post('/claims/:id/record-payment', requireManagerOrAdmin, incidentController.recordManagerClaimPayment);
-router.get('/approvals', incidentRead, incidentController.getApprovals);
-router.post('/approvals/:id/decide', requireManagerOrAdmin, incidentController.decideApproval);
-
 // NHÓM 4: TRIP REPLAY
 router.get('/trips/:id/replay', tripReplayRead, tripController.getTripReplay);
 

@@ -345,10 +345,46 @@ const createGuestClaimByToken = async (token, payload = {}) => {
     : (order.receiver_phone || null);
 
   const now = new Date();
+  let linkedIncidentId = null;
+  try {
+    const orderStops = await prisma.trip_stops.findMany({
+      where: { order_id: order.id },
+      orderBy: { id: 'desc' },
+      select: { id: true, trip_id: true, stop_type: true }
+    });
+    const deliveryStop =
+      (orderStops || []).find((s) => /DROP|DELIV/i.test(String(s.stop_type || ''))) ||
+      (orderStops || [])[0] ||
+      null;
+    if (deliveryStop?.trip_id) {
+      const incType = claimType === 'Loss' ? 'CARGO_LOST' : 'CARGO_DAMAGED';
+      const createdIncident = await prisma.incidents.create({
+        data: {
+          trip_id: deliveryStop.trip_id,
+          trip_stop_id: deliveryStop.id,
+          type: incType,
+          description: reason.slice(0, 500),
+          photos: uploadedUrls,
+          status: 'Escalated',
+          cargo_affected: true,
+          proposed_compensation_amount: BigInt(Math.round(amountNum)),
+          reported_time: now,
+          escalated_time: now,
+          escalation_reason: 'Khách hàng gửi yêu cầu bồi thường từ Trang tra cứu',
+          updated_at: now
+        },
+        select: { id: true }
+      });
+      linkedIncidentId = createdIncident.id;
+    }
+  } catch (incErr) {
+    console.warn('[claimService] createGuestClaimByToken link incident warning:', incErr.message);
+  }
+
   const created = await prisma.compensation_claims.create({
     data: {
       order_id: order.id,
-      incident_id: null,
+      incident_id: linkedIncidentId,
       source: 'CUSTOMER_CLAIM',
       claim_type: claimType,
       amount: BigInt(Math.round(amountNum)),

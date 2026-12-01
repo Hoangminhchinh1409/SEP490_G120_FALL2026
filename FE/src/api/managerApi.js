@@ -267,52 +267,6 @@ export const managerApi = {
     }
   },
 
-  getClaims: async () => {
-    try {
-      const data = await fetchWithAuth('/manager/claims');
-      return data;
-    } catch (error) {
-      console.error('managerApi.getClaims Error:', error);
-      throw error;
-    }
-  },
-
-  getClaimById: async (id) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}`);
-      return data.claim;
-    } catch (error) {
-      console.error('managerApi.getClaimById Error:', error);
-      throw error;
-    }
-  },
-
-  decideClaim: async (id, payload) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}/decide`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.decideClaim Error:', error);
-      throw error;
-    }
-  },
-
-  recordClaimPayment: async (id, payload) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}/record-payment`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.recordClaimPayment Error:', error);
-      throw error;
-    }
-  },
-
   getTripReplay: async (tripId) => {
     try {
       const data = await fetchWithAuth(`/manager/trips/${tripId}/replay`);

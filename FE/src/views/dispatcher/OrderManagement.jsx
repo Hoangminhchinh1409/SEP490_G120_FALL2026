@@ -8,6 +8,7 @@ import { dispatcherApi } from '../../api/dispatcherApi';
 import { useAuth } from '../../providers/AuthProvider';
 import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
 import AccessDenied from '../../components/common/feedback/AccessDenied';
+import { ORDER_STATUS_COLORS, ORDER_STATUS_LABELS } from '../../utils/orderStatusLabels';
 
 const OrderFormModal = dynamic(
   () => import('../../components/dispatcher/orderForm/OrderFormModal'),
@@ -28,39 +29,8 @@ const DocumentAssistantDrawer = dynamic(
 
 const { RangePicker } = DatePicker;
 
-const statusColors = {
-  'DRAFT': 'default',
-  'CONFIRMED': 'blue',
-  'READY_FOR_PLANNING': 'cyan',
-  'ASSIGNED': 'orange',
-  'ACCEPTED': 'geekblue',
-  'PICKED_UP': 'gold',
-  'IN_TRANSIT': 'purple',
-  'HANDED_OVER_VENDOR': 'volcano',
-  'DELIVERED': 'green',
-  'CUSTOMS_HOLD': 'volcano',
-  'STORED_IN_WAREHOUSE': 'gold',
-  'DELIVERED_EXCEPTION': 'error',
-  'CANCELLED': 'red',
-  'CLOSED': 'default'
-};
-
-const statusLabels = {
-  'DRAFT': 'Đơn nháp',
-  'CONFIRMED': 'Đã xác nhận',
-  'READY_FOR_PLANNING': 'Sẵn sàng xếp xe',
-  'ASSIGNED': 'Đã gán xe',
-  'ACCEPTED': 'Tài xế đã nhận',
-  'PICKED_UP': 'Đã lấy hàng',
-  'IN_TRANSIT': 'Đang vận chuyển',
-  'HANDED_OVER_VENDOR': 'Đã giao nhà xe ngoài',
-  'DELIVERED': 'Đã giao hàng',
-  'CUSTOMS_HOLD': 'Tắc thông quan / Chờ chứng từ',
-  'STORED_IN_WAREHOUSE': 'Đang lưu kho ALS',
-  'DELIVERED_EXCEPTION': 'Từ chối nhận hàng',
-  'CANCELLED': 'Đã hủy',
-  'CLOSED': 'Đã đóng'
-};
+const statusColors = ORDER_STATUS_COLORS;
+const statusLabels = ORDER_STATUS_LABELS;
 
 const OrderManagement = () => {
   const router = useRouter();
