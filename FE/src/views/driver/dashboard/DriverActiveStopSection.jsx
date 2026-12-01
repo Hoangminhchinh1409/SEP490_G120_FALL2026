@@ -236,7 +236,7 @@ export default function DriverActiveStopSection({
               size="large"
               loading={actionLoading}
               onClick={() => onStartLoading(trip.id, currentStop.id)}
-              className="w-full bg-amber-600 hover:bg-amber-500 border-none rounded-xl h-auto py-2.5 shadow-lg shadow-amber-600/30 flex items-center justify-center text-center text-white"
+              className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
             >
               <div className="flex flex-col items-center justify-center w-full leading-tight">
                 <span className="text-xs font-black flex items-center gap-1.5">
@@ -256,7 +256,7 @@ export default function DriverActiveStopSection({
                 type="primary"
                 size="large"
                 onClick={() => onOpenSealModal(currentStop)}
-                className="w-full bg-indigo-600 hover:bg-indigo-500 border-none rounded-xl h-auto py-2.5 shadow-lg shadow-indigo-600/30 flex items-center justify-center text-center text-white"
+                className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
               >
                 <div className="flex flex-col items-center justify-center w-full leading-tight">
                   <span className="text-xs font-black flex items-center gap-1.5">
@@ -276,7 +276,7 @@ export default function DriverActiveStopSection({
                 type="primary"
                 size="large"
                 onClick={() => onOpenPodModal(currentStop)}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/30 flex items-center justify-center text-center text-white"
+                className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
               >
                 <div className="flex flex-col items-center justify-center w-full leading-tight">
                   <span className="text-xs font-black flex items-center gap-1.5">
@@ -296,7 +296,7 @@ export default function DriverActiveStopSection({
               size="large"
               loading={actionLoading}
               onClick={() => onLeftStop(trip.id, currentStop.id)}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/30 flex items-center justify-center text-center text-white"
+              className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
             >
               <div className="flex flex-col items-center justify-center w-full leading-tight">
                 <span className="text-xs font-black flex items-center gap-1.5">

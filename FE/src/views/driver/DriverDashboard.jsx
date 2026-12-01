@@ -349,32 +349,7 @@ export default function DriverDashboard() {
               onOpenDocs={() => setDocsModalOpen(true)}
             />
 
-            <DriverActiveStopSection
-              trip={trip}
-              currentStop={currentStop}
-              actionLoading={actionLoading}
-              onOpenExtraFee={(stop) => {
-                setActiveStopTarget(stop);
-                setExtraFeeModalOpen(true);
-              }}
-              onOpenNavigation={handleOpenNavigation}
-              onArriveStop={handleArriveStop}
-              onStartLoading={handleStartLoading}
-              onOpenSealModal={(stop) => {
-                setActiveStopTarget(stop);
-                setSealModalOpen(true);
-              }}
-              onOpenPodModal={(stop) => {
-                setActiveStopTarget(stop);
-                setPodModalOpen(true);
-              }}
-              onLeftStop={handleLeftStop}
-              onCompleteReset={() => {
-                setSelectedTripId(null);
-                setTripData({ hasActiveTrip: false, trip: null });
-                fetchDashboardData();
-              }}
-            />
+
           </>
         )}
       </div>
