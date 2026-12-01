@@ -34,6 +34,18 @@ export const LOAD_LEVEL_META = {
   AVAILABLE: { label: 'Còn nhận được', bar: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
 };
 
+export const resolveDispatcherLoadLevel = (dispatcher, settings = {}) => {
+  const rawLevel = String(dispatcher?.workload_level || '').toUpperCase();
+  if (LOAD_LEVEL_META[rawLevel]) return rawLevel;
+  const overloadAt = Number(settings?.overload_at) || 6;
+  const busyAt = Number(settings?.busy_at) || 4;
+  const activeOrders = Number(dispatcher?.active_orders) || 0;
+  const badgeColor = String(dispatcher?.badge_color || '').toLowerCase();
+  if (activeOrders >= overloadAt || badgeColor === 'danger') return 'OVERLOADED';
+  if (activeOrders >= busyAt || badgeColor === 'warning') return 'BUSY';
+  return 'AVAILABLE';
+};
+
 export const REASSIGN_REASON_PRESETS = [
   'ĐPV phụ trách đang quá tải',
   'Đơn chờ xử lý quá lâu',

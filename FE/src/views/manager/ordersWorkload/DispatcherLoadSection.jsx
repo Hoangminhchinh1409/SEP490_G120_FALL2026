@@ -1,10 +1,10 @@
 "use client";
 import React from 'react';
 import { Spin } from 'antd';
-import { LOAD_LEVEL_META, isActiveDispatcher } from './workloadUi';
+import { LOAD_LEVEL_META, isActiveDispatcher, resolveDispatcherLoadLevel } from './workloadUi';
 
 function LoadBar({ dispatcher }) {
-  const meta = LOAD_LEVEL_META[dispatcher.workload_level] || LOAD_LEVEL_META.AVAILABLE;
+  const meta = LOAD_LEVEL_META[resolveDispatcherLoadLevel(dispatcher)];
   const capacity = dispatcher.load_capacity || 8;
   const activeOrders = dispatcher.active_orders || 0;
   const percent = activeOrders > 0 ? Math.min(100, Math.round((activeOrders / capacity) * 100)) : 0;
@@ -52,7 +52,7 @@ export default function DispatcherLoadSection({ loading, dispatchers, selectedDi
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((d) => {
-            const meta = LOAD_LEVEL_META[d.workload_level] || LOAD_LEVEL_META.AVAILABLE;
+            const meta = LOAD_LEVEL_META[resolveDispatcherLoadLevel(d)];
             const active = isActiveDispatcher(d);
             const selected = Number(selectedDispatcherId) === Number(d.id);
             return (
@@ -79,7 +79,7 @@ export default function DispatcherLoadSection({ loading, dispatchers, selectedDi
                   </div>
                   {active ? (
                     <span className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold ${meta.chip}`}>
-                      {d.workload_badge || meta.label}
+                      {meta.label}
                     </span>
                   ) : (
                     <span className="shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold bg-surface-container text-on-surface-variant border-outline-variant/40">

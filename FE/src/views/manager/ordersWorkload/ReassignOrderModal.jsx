@@ -6,7 +6,8 @@ import {
   LOAD_LEVEL_META,
   REASSIGN_REASON_PRESETS,
   REASSIGN_REASON_MIN_LENGTH,
-  rankReassignCandidates
+  rankReassignCandidates,
+  resolveDispatcherLoadLevel
 } from './workloadUi';
 import { getOrderStatusLabel, getOrderStatusColor } from '../../../utils/orderStatusLabels';
 
@@ -77,10 +78,11 @@ export default function ReassignOrderModal({
             ) : (
               <div role="radiogroup" className="space-y-2 max-h-64 overflow-y-auto pr-1">
                 {candidates.map((d) => {
-                  const meta = LOAD_LEVEL_META[d.workload_level] || LOAD_LEVEL_META.AVAILABLE;
+                  const meta = LOAD_LEVEL_META[resolveDispatcherLoadLevel(d)];
                   const checked = Number(d.id) === Number(targetId);
                   const capacity = d.load_capacity || 8;
-                  const percent = Math.min(100, Math.round(((d.active_orders || 0) / capacity) * 100));
+                  const activeOrders = d.active_orders || 0;
+                  const percent = activeOrders > 0 ? Math.min(100, Math.round((activeOrders / capacity) * 100)) : 0;
                   return (
                     <button
                       key={d.id}
@@ -114,7 +116,9 @@ export default function ReassignOrderModal({
                         </span>
                       </div>
                       <div className="mt-2 ml-7 h-1.5 rounded-full bg-surface-container overflow-hidden">
-                        <div className={`h-full rounded-full ${meta.bar}`} style={{ width: `${Math.max(percent, 3)}%` }} />
+                        {percent > 0 && (
+                          <div className={`h-full rounded-full ${meta.bar}`} style={{ width: `${Math.max(percent, 3)}%` }} />
+                        )}
                       </div>
                     </button>
                   );

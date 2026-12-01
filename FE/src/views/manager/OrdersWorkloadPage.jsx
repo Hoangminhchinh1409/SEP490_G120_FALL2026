@@ -12,7 +12,8 @@ import {
   REASSIGN_REASON_MIN_LENGTH,
   ageTone,
   orderSeverity,
-  rankReassignCandidates
+  rankReassignCandidates,
+  resolveDispatcherLoadLevel
 } from './ordersWorkload/workloadUi';
 
 const VIEW_TABS = [
@@ -298,7 +299,14 @@ export default function OrdersWorkloadPage() {
           icon="warning"
           tone="amber"
           label="ĐPV quá tải"
-          value={loading ? '–' : `${summary.overloaded_dispatchers ?? 0}/${summary.total_dispatchers ?? 0}`}
+          value={
+            loading
+              ? '–'
+              : `${
+                  summary.overloaded_dispatchers ??
+                  dispatchers.filter((d) => resolveDispatcherLoadLevel(d, settings) === 'OVERLOADED').length
+                }/${summary.total_dispatchers ?? dispatchers.length}`
+          }
           hint={`Từ ${settings.overload_at || 6} đơn đang xử lý trở lên`}
         />
       </div>

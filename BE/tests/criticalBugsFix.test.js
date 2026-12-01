@@ -185,6 +185,20 @@ describe('Critical Bug Fixes Verification (CRIT-01..CRIT-07)', () => {
     assert.equal(resPortal.body.order.agreed_price, 2500000);
     assert.equal(resPortal.body.order.seal_image, undefined);
     assert.equal(resPortal.body.order.pod_image, undefined);
+
+    // scope=documents (trang nộp chứng từ poll định kỳ): bỏ truy vấn sự cố / bồi thường
+    let extraQueries = 0;
+    stubProp(prisma.trip_stops, 'findMany', async () => { extraQueries += 1; return []; });
+    stubProp(claimService, 'getOrderClaimsForTracking', async () => { extraQueries += 1; return {}; });
+    const resDocs = makeRes();
+    await orderCustomerViewController.getOrderByToken(
+      { params: { token: 'tok_secret_random_43' }, query: { view: 'portal', scope: 'documents' } },
+      resDocs
+    );
+    assert.equal(resDocs.statusCode, 200);
+    assert.equal(extraQueries, 0);
+    assert.equal(resDocs.body.order.agreed_price, 2500000);
+    assert.deepEqual(resDocs.body.order.claims, []);
   });
 
   it('CRIT-04: Contract upload and mapDbStatusToFe do NOT move to READY_FOR_PLANNING if docs are not approved (BR-08)', async () => {

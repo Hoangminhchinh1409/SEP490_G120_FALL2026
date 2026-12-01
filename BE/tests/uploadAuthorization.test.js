@@ -64,6 +64,26 @@ describe('Direct upload authorization', () => {
     assert.equal(guest(undefined), 'nexlog/orders/42/guest');
   });
 
+  it('/sign is guarded by JWT-or-tracking-token and signs only the guest order folder', async () => {
+    const signLayer = uploadRoutes.stack.find((l) => l.route?.path === '/sign');
+    assert.ok(signLayer, '/sign route exists');
+    const handlers = signLayer.route.stack.map((s) => s.handle);
+    assert.ok(handlers.includes(requireAuthOrTrackingToken), '/sign must use requireAuthOrTrackingToken');
+
+    const cloudinaryService = require('../services/cloudinaryService');
+    const { getUploadSignature } = require('../controllers/upload/uploadController');
+    let signedFolder = null;
+    stub(cloudinaryService, 'generateUploadSignature', (folder) => {
+      signedFolder = folder;
+      return { cloudName: 'c', apiKey: 'k', timestamp: 1, folder, signature: 's' };
+    });
+    const res = makeRes();
+    await getUploadSignature({ guestOrderId: 42n, body: { folder: 'nexlog/orders/7/docs' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(signedFolder, 'nexlog/orders/42/guest');
+    assert.equal(res.body.maxBytes, 10 * 1024 * 1024);
+  });
+
   it('staff folder must stay under nexlog/ with safe characters', () => {
     const staff = (folder) => resolveUploadFolder({ user: { id: 1 }, body: { folder } });
     assert.equal(staff(undefined), 'nexlog/uploads');

@@ -203,9 +203,11 @@ export const orderApi = {
   },
 
   // 9. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail
-  getOrderByToken: async (token, view = 'portal', { silent = false } = {}) => {
+  // scope='documents': bản rút gọn cho trang nộp chứng từ (BE bỏ truy vấn sự cố / bồi thường)
+  getOrderByToken: async (token, view = 'portal', { silent = false, scope = '' } = {}) => {
     try {
-      const data = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=${encodeURIComponent(view)}`);
+      const scopeQuery = scope ? `&scope=${encodeURIComponent(scope)}` : '';
+      const data = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=${encodeURIComponent(view)}${scopeQuery}`);
       return data.order;
     } catch (error) {
       if (!silent) {

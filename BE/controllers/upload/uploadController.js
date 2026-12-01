@@ -81,7 +81,8 @@ const getUploadSignature = async (req, res) => {
     const signData = cloudinaryService.generateUploadSignature(resolveUploadFolder(req));
     return res.status(200).json({
       success: true,
-      ...signData
+      ...signData,
+      maxBytes: MAX_UPLOAD_BYTES
     });
   } catch (error) {
     console.error('getUploadSignature Error:', error.message);

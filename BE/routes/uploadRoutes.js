@@ -2,7 +2,6 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { rateLimit } = require('express-rate-limit');
 const prisma = require('../config/prisma');
-const { requireAuth } = require('../middlewares/authMiddleware');
 const userModel = require('../models/userModel');
 const router = express.Router();
 const uploadController = require('../controllers/upload/uploadController');
@@ -81,8 +80,9 @@ const requireAuthOrTrackingToken = async (req, res, next) => {
   }
 };
 
-// POST /api/v1/uploads/sign - Cấp chữ ký upload ảnh Cloudinary (chỉ nhân viên đã đăng nhập)
-router.post('/sign', requireAuth, uploadRateLimiter, uploadController.getUploadSignature);
+// POST /api/v1/uploads/sign - Cấp chữ ký để trình duyệt upload thẳng lên Cloudinary (không đi qua BE).
+// Nhân viên (JWT) hoặc khách có tracking_token; khách bị ghim vào thư mục của chính đơn (resolveUploadFolder).
+router.post('/sign', uploadRateLimiter, requireAuthOrTrackingToken, uploadController.getUploadSignature);
 
 // POST /api/v1/uploads/direct - Upload trực tiếp tệp ảnh / tài liệu lên Cloudinary
 router.post('/direct', uploadRateLimiter, requireAuthOrTrackingToken, uploadController.uploadDirect);

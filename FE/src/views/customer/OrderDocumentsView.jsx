@@ -16,11 +16,15 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { orderApi } from '../../../src/api/orderApi';
-import { uploadApi } from '../../../src/api/uploadApi';
+import { uploadApi, validateUploadFile } from '../../../src/api/uploadApi';
 import { getRecommendedDocsByCargo } from '../../../src/data/dispatcherPresets';
 import ContractSigningSection from './components/ContractSigningSection';
 import ContractPreviewModal from './components/ContractPreviewModal';
 import Footer from '@/src/components/common/layout/Footer';
+
+// Poll để thấy điều phối duyệt / từ chối chứng từ; dùng scope=documents (API rút gọn)
+const POLL_INTERVAL_MS = 15000;
+const POLL_SCOPE = { scope: 'documents' };
 
 export default function OrderDocumentsView() {
   const params = useParams();
@@ -31,7 +35,8 @@ export default function OrderDocumentsView() {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(Boolean(token));
   const [documents, setDocuments] = useState([]);
-  const [uploadingDocKey, setUploadingDocKey] = useState(null);
+  // key chứng từ -> % đang tải lên (có key = dòng đó đang upload)
+  const [uploadProgress, setUploadProgress] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -40,6 +45,15 @@ export default function OrderDocumentsView() {
   const [contractModalOpen, setContractModalOpen] = useState(false);
 
   const fileInputRef = useRef(null);
+  // Dòng chứng từ đang chờ chọn tệp (ref để không render lại khi mở hộp chọn tệp)
+  const pendingDocKeyRef = useRef(null);
+  // Số tệp đang tải lên: >0 thì tạm dừng polling để không tranh băng thông
+  const uploadingCountRef = useRef(0);
+  // Chứng từ khách vừa tải tệp mới nhưng chưa bấm "Gửi": polling không được ghi đè
+  const dirtyDocKeysRef = useRef(new Set());
+  const orderRef = useRef(null);
+
+  const isUploading = Object.keys(uploadProgress).length > 0;
 
   useEffect(() => {
     if (!token) {
@@ -49,7 +63,8 @@ export default function OrderDocumentsView() {
     const loadOrder = async () => {
       try {
         setLoading(true);
-        const data = await orderApi.getOrderByToken(token);
+        const data = await orderApi.getOrderByToken(token, 'portal', POLL_SCOPE);
+        orderRef.current = data;
         setOrder(data);
 
         // Khởi tạo danh mục chứng từ theo đúng loại hàng hóa khách đã tạo lúc đầu
@@ -90,72 +105,73 @@ export default function OrderDocumentsView() {
     };
     loadOrder();
 
-    // Polling mỗi 8 giây khi tab đang mở để tự động cập nhật khi Điều phối viên duyệt hoặc từ chối giấy tờ
+    // Lấy danh sách chứng từ từ server nhưng giữ nguyên các dòng khách vừa tải tệp mới mà chưa gửi
+    const mergeServerDocs = (latestDocs) => {
+      setDocuments(prevDocs =>
+        latestDocs.map(ld => {
+          if (!dirtyDocKeysRef.current.has(ld.key)) return ld;
+          return prevDocs.find(p => p.key === ld.key) || ld;
+        })
+      );
+    };
+
+    // Polling khi tab đang mở để tự động cập nhật khi Điều phối viên duyệt hoặc từ chối giấy tờ
     const interval = setInterval(async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (uploadingCountRef.current > 0) return;
+
+      let latestData;
       try {
-        const latestData = await orderApi.getOrderByToken(token, 'portal', { silent: true });
-        if (!latestData) return;
-
-        setOrder(prev => {
-          const prevStage = prev?.web_workflow?.stage;
-          const nextStage = latestData.web_workflow?.stage;
-          const latestDocs = latestData.web_workflow?.documents || [];
-          const hasAnyRejected = latestDocs.some(d => d.status === 'REJECTED') || nextStage === 'DOCS_REJECTED';
-
-          // Nếu điều phối vừa từ chối 1 chứng từ
-          if (hasAnyRejected && prevStage !== 'DOCS_REJECTED') {
-            setDocuments(prevDocs =>
-              latestDocs.map(ld => {
-                const localDoc = prevDocs.find(p => p.key === ld.key);
-                if (localDoc?.reuploaded && localDoc.status === 'PENDING_REVIEW') {
-                  return localDoc;
-                }
-                return ld;
-              })
-            );
-            setSubmitted(false);
-            message.warning('Điều phối viên vừa yêu cầu tải lại một số chứng từ chưa hợp lệ!');
-          } else if (hasAnyRejected) {
-            setDocuments(prevDocs =>
-              latestDocs.map(ld => {
-                const localDoc = prevDocs.find(p => p.key === ld.key);
-                if (localDoc?.reuploaded && localDoc.status === 'PENDING_REVIEW') {
-                  return localDoc;
-                }
-                return ld;
-              })
-            );
-            setSubmitted(false);
-          } else {
-            // Không có chứng từ nào bị từ chối
-            const hasUploadedFile = latestDocs.some(d => d.file && d.file !== 'Chờ tải lên');
-            if (
-              hasUploadedFile ||
-              nextStage === 'DOCS_UPLOADED' ||
-              nextStage === 'DOCS_APPROVED' ||
-              nextStage === 'CONTRACT_SENT' ||
-              nextStage === 'CONTRACT_SIGNED'
-            ) {
-              setSubmitted(true);
-            }
-            if (nextStage === 'DOCS_APPROVED' && prevStage !== 'DOCS_APPROVED') {
-              setDocuments(latestDocs);
-              message.success('Hồ sơ chứng từ đã được chấp nhận! Điều phối viên sẽ sớm liên hệ với Quý khách để tiến hành ký kết hợp đồng.');
-            }
-          }
-          return latestData;
-        });
-      } catch (e) {
-        // ignore polling error
+        latestData = await orderApi.getOrderByToken(token, 'portal', { silent: true, ...POLL_SCOPE });
+      } catch {
+        return; // ignore polling error
       }
-    }, 8000);
+      if (!latestData) return;
+
+      const prev = orderRef.current;
+      // Không có gì thay đổi -> không render lại cả trang
+      if (prev && JSON.stringify(prev) === JSON.stringify(latestData)) return;
+      orderRef.current = latestData;
+
+      const prevStage = prev?.web_workflow?.stage;
+      const nextStage = latestData.web_workflow?.stage;
+      const latestDocs = latestData.web_workflow?.documents || [];
+      const hasAnyRejected = latestDocs.some(d => d.status === 'REJECTED') || nextStage === 'DOCS_REJECTED';
+
+      if (hasAnyRejected) {
+        mergeServerDocs(latestDocs);
+        setSubmitted(false);
+        // Điều phối vừa từ chối 1 chứng từ
+        if (prevStage !== 'DOCS_REJECTED') {
+          message.warning('Điều phối viên vừa yêu cầu tải lại một số chứng từ chưa hợp lệ!');
+        }
+      } else {
+        // Không có chứng từ nào bị từ chối
+        const hasUploadedFile = latestDocs.some(d => d.file && d.file !== 'Chờ tải lên');
+        if (
+          hasUploadedFile ||
+          nextStage === 'DOCS_UPLOADED' ||
+          nextStage === 'DOCS_APPROVED' ||
+          nextStage === 'CONTRACT_SENT' ||
+          nextStage === 'CONTRACT_SIGNED'
+        ) {
+          setSubmitted(true);
+        }
+        if (nextStage === 'DOCS_APPROVED' && prevStage !== 'DOCS_APPROVED') {
+          dirtyDocKeysRef.current.clear();
+          setDocuments(latestDocs);
+          message.success('Hồ sơ chứng từ đã được chấp nhận! Điều phối viên sẽ sớm liên hệ với Quý khách để tiến hành ký kết hợp đồng.');
+        }
+      }
+      setOrder(latestData);
+    }, POLL_INTERVAL_MS);
 
     return () => clearInterval(interval);
   }, [token]);
 
   const triggerUpload = (docKey) => {
-    setUploadingDocKey(docKey);
+    if (uploadProgress[docKey] !== undefined) return; // dòng này đang tải
+    pendingDocKeyRef.current = docKey;
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
       fileInputRef.current.click();
@@ -164,20 +180,39 @@ export default function OrderDocumentsView() {
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
-    if (!file || !uploadingDocKey) return;
+    const targetDocKey = pendingDocKeyRef.current;
+    pendingDocKeyRef.current = null;
+    if (!file || !targetDocKey) return;
 
-    const sizeFormatted = file.size > 1024 * 1024 
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` 
+    // Kiểm tra định dạng / dung lượng ngay, không bắt khách chờ tải xong mới báo lỗi
+    const invalidReason = validateUploadFile(file);
+    if (invalidReason) {
+      message.error(`${file.name}: ${invalidReason}`);
+      return;
+    }
+
+    const sizeFormatted = file.size > 1024 * 1024
+      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
       : `${Math.round(file.size / 1024)} KB`;
 
-    const nowFormatted = new Date().toLocaleString('vi-VN', { 
-      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' 
+    const nowFormatted = new Date().toLocaleString('vi-VN', {
+      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
     });
     const orderFolder = `nexlog/orders/${order?.id || order?.order_id || 'guest'}/docs`;
-    const targetDocKey = uploadingDocKey;
+
+    uploadingCountRef.current += 1;
+    setUploadProgress(prev => ({ ...prev, [targetDocKey]: 0 }));
 
     try {
-      const uploaded = await uploadApi.uploadToCloudinary(file, orderFolder, { requireAuthCookie: false, trackingToken: token });
+      const uploaded = await uploadApi.uploadFileDirect(file, orderFolder, {
+        trackingToken: token,
+        onProgress: (pct) => {
+          setUploadProgress(prev =>
+            prev[targetDocKey] === undefined || prev[targetDocKey] === pct ? prev : { ...prev, [targetDocKey]: pct }
+          );
+        }
+      });
+      dirtyDocKeysRef.current.add(targetDocKey);
       setDocuments(prev => prev.map(d => {
         if (d.key === targetDocKey) {
           return {
@@ -194,11 +229,16 @@ export default function OrderDocumentsView() {
         return d;
       }));
 
-      message.success(`Đã tải lên Cloudinary tệp mới: ${file.name}`);
+      message.success(`Đã tải lên tệp: ${file.name}`);
     } catch (err) {
-      message.error(err.message || `Không thể tải tệp ${file.name} lên Cloudinary.`);
+      message.error(err.message || `Không thể tải tệp ${file.name} lên.`);
     } finally {
-      setUploadingDocKey(null);
+      uploadingCountRef.current = Math.max(0, uploadingCountRef.current - 1);
+      setUploadProgress(prev => {
+        const next = { ...prev };
+        delete next[targetDocKey];
+        return next;
+      });
     }
   };
 
@@ -224,13 +264,22 @@ export default function OrderDocumentsView() {
       return;
     }
 
+    if (isUploading) {
+      message.warning('Vui lòng chờ các tệp đang tải lên hoàn tất rồi mới gửi hồ sơ.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       await orderApi.customerUploadDocuments(token, documents);
+      dirtyDocKeysRef.current.clear();
       message.success('Đã gửi hồ sơ chứng từ thành công! Điều phối viên đang tiến hành kiểm duyệt.');
       setSubmitted(true);
-      const latest = await orderApi.getOrderByToken(token);
-      if (latest) setOrder(latest);
+      const latest = await orderApi.getOrderByToken(token, 'portal', POLL_SCOPE);
+      if (latest) {
+        orderRef.current = latest;
+        setOrder(latest);
+      }
     } catch (err) {
       console.error('Submit docs error:', err);
       message.error(err.message || 'Lỗi khi gửi hồ sơ chứng từ');
@@ -413,6 +462,20 @@ export default function OrderDocumentsView() {
             <span className="text-xs text-indigo-600 bg-indigo-50/70 border border-indigo-100 rounded-lg px-2.5 py-1 inline-flex items-center gap-1">
               <Clock size={12} className="text-indigo-500" /> Điều phối NEXLOG chuẩn bị
             </span>
+          );
+        }
+
+        // Dòng đang tải tệp lên -> hiện % tiến độ thay cho nút
+        const rowProgress = uploadProgress[record.key];
+        if (rowProgress !== undefined) {
+          return (
+            <div className="space-y-1 max-w-[220px]">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700">
+                <Spin size="small" />
+                <span>{rowProgress >= 100 ? 'Đang xử lý tệp...' : `Đang tải lên ${rowProgress}%`}</span>
+              </div>
+              <Progress percent={rowProgress} size="small" showInfo={false} strokeColor="#4f46e5" />
+            </div>
           );
         }
 
@@ -662,6 +725,7 @@ export default function OrderDocumentsView() {
                 type="primary"
                 size="large"
                 loading={submitting}
+                disabled={isUploading}
                 onClick={handleSubmitAllDocs}
                 icon={<Send size={16} />}
                 className="bg-[#4f46e5] hover:bg-[#4338ca] text-white font-bold px-8 h-12 rounded-xl shadow-lg shadow-indigo-600/25 w-full sm:w-auto"

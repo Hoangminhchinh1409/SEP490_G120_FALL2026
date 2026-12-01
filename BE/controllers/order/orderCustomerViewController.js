@@ -356,10 +356,15 @@ const getOrderByToken = async (req, res) => {
         };
       });
     }
-    const [{ incident }, claimTracking] = await Promise.all([
-      resolveOrderIncidentAndEvidences(order, extraMeta),
-      claimService.getOrderClaimsForTracking(order),
-    ]);
+    // scope=documents: trang nộp chứng từ poll định kỳ, không cần sự cố / bồi thường → bỏ 6 query phụ
+    const isDocumentsScope =
+      String(req.query?.scope || "").trim().toLowerCase() === "documents";
+    const [{ incident }, claimTracking] = isDocumentsScope
+      ? [{ incident: null }, { claims: [], can_submit_claim: false, claim_window_days: null, claim_window_deadline: null, claim_window_expired: false }]
+      : await Promise.all([
+          resolveOrderIncidentAndEvidences(order, extraMeta),
+          claimService.getOrderClaimsForTracking(order),
+        ]);
     const cargosList = Array.isArray(order.order_cargos)
       ? order.order_cargos
       : order.order_cargos
