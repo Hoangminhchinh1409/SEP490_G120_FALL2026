@@ -3,8 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { Modal, Input, message, Spin, Tag } from 'antd';
 import { managerApi } from '../../api/managerApi';
 import { useAuth } from '../../providers/AuthProvider';
-import ReadOnlyBanner from '../../components/common/ReadOnlyBanner';
-import AccessDenied from '../../components/common/AccessDenied';
+import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
+import AccessDenied from '../../components/common/feedback/AccessDenied';
 
 export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }) {
   const { user } = useAuth();

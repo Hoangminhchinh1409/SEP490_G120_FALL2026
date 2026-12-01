@@ -4,7 +4,7 @@ import Link from "next/link";
 import { API_URL } from "@/src/api/apiConfig";
 import BlogDetailView from "./components/BlogDetailView";
 import BlogListView from "./components/BlogListView";
-import Footer from "@/src/components/common/Footer";
+import Footer from "@/src/components/common/layout/Footer";
 
 const CATEGORIES = [
     "Tất cả",
@@ -28,6 +28,7 @@ const BlogPage = () => {
     // Danh sách bài viết
     const [articles, setArticles] = useState([]);
     const [listLoading, setListLoading] = useState(true);
+    const [listError, setListError] = useState(null);
 
     // Trạng thái bộ lọc và phân trang
     const [selectedCategory, setSelectedCategory] = useState("Tất cả");
@@ -43,29 +44,43 @@ const BlogPage = () => {
     const [copied, setCopied] = useState(false);
     const [copyError, setCopyError] = useState(false);
     const activeRequestRef = useRef(0);
+    const [reloadTrigger, setReloadTrigger] = useState(0);
+
+    const handleRetryBlogs = useCallback(() => {
+        setListLoading(true);
+        setListError(null);
+        setReloadTrigger((prev) => prev + 1);
+    }, []);
 
     // Fetch danh sách bài viết đã xuất bản từ backend
     useEffect(() => {
         let mounted = true;
-        const fetchBlogs = async () => {
+        const loadBlogs = async () => {
             try {
                 const res = await fetch(`${API_URL}/blogs`);
-                const data = await res.json();
-                if (mounted && data.success && Array.isArray(data.blogs)) {
+                const data = await res.json().catch(() => null);
+                if (!res.ok || !data?.success || !Array.isArray(data.blogs)) {
+                    throw new Error(data?.message || "Không thể tải danh sách tin tức.");
+                }
+                if (mounted) {
                     setArticles(data.blogs);
+                    setListError(null);
                 }
             } catch (error) {
                 console.error("Lỗi khi tải danh sách tin tức từ server:", error);
+                if (mounted) {
+                    setListError(error?.message || "Không thể kết nối máy chủ để tải danh sách tin tức.");
+                }
             } finally {
                 if (mounted) setListLoading(false);
             }
         };
 
-        fetchBlogs();
+        loadBlogs();
         return () => {
             mounted = false;
         };
-    }, []);
+    }, [reloadTrigger]);
 
     // Tải chi tiết bài viết từ API (tăng 1 lượt xem và lấy bài viết liên quan)
     const loadArticleById = useCallback(async (id, fallbackArticle = null) => {
@@ -298,13 +313,13 @@ const BlogPage = () => {
                             </span>
                         </Link>
                         <nav className="hidden lg:flex items-center gap-space-lg ml-space-md">
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#about">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#gioi-thieu">
                                 Về NEXLOG
                             </Link>
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#services">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#tinh-nang">
                                 Dịch vụ
                             </Link>
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#clients">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#he-thong">
                                 Khách hàng &amp; Đối tác
                             </Link>
                             <Link className="font-label-lg text-label-lg text-secondary font-bold" href="/blog">
@@ -364,6 +379,28 @@ const BlogPage = () => {
                         trendingArticles={trendingArticles}
                         onSelectCategory={handleSelectCategoryFromDetail}
                     />
+                ) : listError && !listLoading ? (
+                    <div className="w-full px-margin-lg py-space-xl">
+                        <div className="max-w-2xl mx-auto bg-surface-container-lowest p-space-xl rounded-2xl shadow-sm border border-red-200 text-center flex flex-col items-center gap-space-md">
+                            <div className="w-16 h-16 rounded-full bg-red-50 flex items-center justify-center text-red-600">
+                                <span className="material-symbols-outlined text-4xl">error_outline</span>
+                            </div>
+                            <h2 className="font-headline-lg text-xl text-primary font-bold">
+                                Không thể tải danh sách tin tức
+                            </h2>
+                            <p className="font-body-md text-on-surface-variant max-w-md">
+                                {listError}
+                            </p>
+                            <button
+                                onClick={handleRetryBlogs}
+                                type="button"
+                                className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg transition-colors cursor-pointer shadow-sm"
+                            >
+                                <span className="material-symbols-outlined text-base">refresh</span>
+                                Thử lại
+                            </button>
+                        </div>
+                    </div>
                 ) : (
                     <BlogListView
                         CATEGORIES={CATEGORIES}

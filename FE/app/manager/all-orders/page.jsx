@@ -1,7 +1,7 @@
 "use client";
 import OrderManagement from '../../../src/views/dispatcher/OrderManagement';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 export default function ManagerAllOrdersPage() {
   const { user, hasPermission } = useAuth();

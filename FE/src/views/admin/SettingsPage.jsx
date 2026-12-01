@@ -168,9 +168,9 @@ export default function SettingsPage() {
           <Form.Item 
             name="claim_window_days" 
             label="Thời hạn khiếu nại bồi thường (ngày)" 
-            extra="Số ngày tối đa sau khi đơn giao thành công (Delivered) khách được gửi khiếu nại trên trang tra cứu. Mặc định: 14 ngày."
+            extra="Số ngày tối đa sau khi đơn giao thành công khách được gửi khiếu nại trên trang tra cứu. Mặc định: 14 ngày."
           >
-            <InputNumber min={1} max={90} className="w-36 h-10 rounded-lg" />
+            <InputNumber min={1} max={30} className="w-36 h-10 rounded-lg" />
           </Form.Item>
 
           <Form.Item 

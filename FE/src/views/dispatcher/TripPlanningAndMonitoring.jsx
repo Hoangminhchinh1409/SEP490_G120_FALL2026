@@ -2,9 +2,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Modal, Badge, message, Tabs, Select, Input, Tag, Result } from 'antd';
 import { Route, Truck, RefreshCw, ShieldAlert } from 'lucide-react';
-import TripAssignmentModal from '../../components/dispatcher/TripAssignmentModal';
-import IncidentDetailsModal from '../../components/dispatcher/IncidentDetailsModal';
-import CancelOrderModal from '../../components/dispatcher/CancelOrderModal';
+import TripAssignmentModal from '../../components/dispatcher/tripAssignment/TripAssignmentModal';
+import IncidentDetailsModal from '../../components/dispatcher/incidents/IncidentDetailsModal';
+import CancelOrderModal from '../../components/dispatcher/orderDetails/CancelOrderModal';
 import { orderApi } from '../../api/orderApi';
 import { dispatcherApi } from '../../api/dispatcherApi';
 import { useAuth } from '../../providers/AuthProvider';
@@ -27,7 +27,15 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
   const isReadOnly = readOnly || isManager || (user && userRoleId !== 1 && userRoleId !== 3);
   const hasManagerAccess = !isManager || (hasPermission && (hasPermission('ORDER_ASSIGN') || hasPermission('TRIP_MONITOR')));
 
-  const [activeMainTab, setActiveMainTab] = useState('planning');
+  const [activeMainTab, setActiveMainTab] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam && ['planning', 'monitoring', 'incidents'].includes(tabParam)) {
+        return tabParam;
+      }
+    }
+    return 'planning';
+  });
   const [trips, setTrips] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [pendingOrders, setPendingOrders] = useState([]);
@@ -59,14 +67,28 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
       return;
     }
     try {
-      const [ordersData, tripsData, incidentsData, trucksData, driversData, leaveReassignRes] = await Promise.all([
-        orderApi.getAllOrders().catch(() => []),
-        dispatcherApi.getTrips().catch(() => []),
-        dispatcherApi.getIncidents().catch(() => []),
-        dispatcherApi.getTrucks().catch(() => []),
-        dispatcherApi.getDrivers().catch(() => []),
-        dispatcherApi.getLeaveReassignments().catch(() => ({ reassignments: [], availableDrivers: [] }))
+      const results = await Promise.allSettled([
+        orderApi.getAllOrders(),
+        dispatcherApi.getTrips({ throwOnError: true }),
+        dispatcherApi.getIncidents({ throwOnError: true }),
+        dispatcherApi.getTrucks({ throwOnError: true }),
+        dispatcherApi.getDrivers({ throwOnError: true }),
+        dispatcherApi.getLeaveReassignments()
       ]);
+
+      const [ordersRes, tripsRes, incidentsRes, trucksRes, driversRes, leaveRes] = results;
+      const failedCount = results.slice(0, 5).filter((r) => r.status === 'rejected').length;
+      if (failedCount > 0) {
+        message.error('Không thể tải đầy đủ dữ liệu kế hoạch và giám sát chuyến xe từ máy chủ.');
+      }
+
+      const ordersData = ordersRes.status === 'fulfilled' ? ordersRes.value : [];
+      const tripsData = tripsRes.status === 'fulfilled' ? tripsRes.value : [];
+      const incidentsData = incidentsRes.status === 'fulfilled' ? incidentsRes.value : [];
+      const trucksData = trucksRes.status === 'fulfilled' ? trucksRes.value : [];
+      const driversData = driversRes.status === 'fulfilled' ? driversRes.value : [];
+      const leaveReassignRes = leaveRes.status === 'fulfilled' ? leaveRes.value : { reassignments: [], availableDrivers: [] };
+
       setLeaveReassignments(leaveReassignRes?.reassignments || []);
       setReassignDriversPool(leaveReassignRes?.availableDrivers || []);
       const currentUserId = user?.id ? Number(user.id): null;
@@ -93,54 +115,14 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, isManager, hasManagerAccess]);
 
   useEffect(() => {
-    let active = true;
-
-    const loadInitialData = async () => {
-      try {
-        const [ordersData, tripsData, incidentsData, trucksData, driversData, leaveReassignRes] = await Promise.all([
-          orderApi.getAllOrders().catch(() => []),
-          dispatcherApi.getTrips().catch(() => []),
-          dispatcherApi.getIncidents().catch(() => []),
-          dispatcherApi.getTrucks().catch(() => []),
-          dispatcherApi.getDrivers().catch(() => []),
-          dispatcherApi.getLeaveReassignments().catch(() => ({ reassignments: [], availableDrivers: [] }))
-        ]);
-        if (!active) return;
-        setLeaveReassignments(leaveReassignRes?.reassignments || []);
-        setReassignDriversPool(leaveReassignRes?.availableDrivers || []);
-        const currentUserId = user?.id ? Number(user.id): null;
-        const isDispatcher = user && (Number(user.role_id) === 3 || user.role === 'DISPATCHER' || user.role_name === 'DISPATCHER');
-
-        const readyOrders = (ordersData || []).filter(o => {
-          if (o.status !== 'READY_FOR_PLANNING') return false;
-          if (isDispatcher && currentUserId) {
-            const orderDispId = o.responsible_dispatcher_id ? Number(o.responsible_dispatcher_id): null;
-            if (orderDispId && orderDispId !== currentUserId) {
-              return false;
-            }
-          }
-          return true;
-        });
-        setPendingOrders(readyOrders);
-        setTrips(tripsData || []);
-        setIncidents(incidentsData || []);
-        setTrucks(trucksData || []);
-        setDrivers(driversData || []);
-      } catch (err) {
-        if (!active) return;
-        console.error('Fetch trip planning data error:', err);
-        message.error('Không thể kết nối đến máy chủ BE để tải dữ liệu chuyến xe');
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    loadInitialData();
-    return () => { active = false; };
-  }, [user]);
+    const timer = setTimeout(() => {
+      void fetchData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchData]);
 
   const handleAssignSuccess = async (createdTrip) => {
     setSelectedOrderForAssign(null);
@@ -214,7 +196,8 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
     try {
       await orderApi.cancelOrder(cancelData.id || cancelData.order_id, cancelData);
     } catch (err) {
-      console.warn('cancelOrder API note:', err);
+      console.error('cancelOrder error:', err);
+      throw err;
     }
     setPendingOrders(prev => prev.filter(o => (o.id || o.order_id) !== (cancelData.id || cancelData.order_id)));
     setSelectedOrderForCancel(null);
@@ -325,7 +308,7 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
             Lập Kế hoạch Chuyến &amp; Giám sát Vận chuyển
             {isReadOnly && (
               <Tag color="blue" className="text-xs font-semibold px-2.5 py-0.5 ml-1 border-blue-200">
-                Chế độ Chỉ xem (Read-only)
+                Chế độ chỉ xem
               </Tag>
             )}
           </h1>
@@ -456,6 +439,7 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
 
       <TripWaybillModal
         selectedTripWaybill={selectedTripWaybill}
+        dispatcherName={user?.full_name || 'Điều phối viên NEXLOG'}
         onClose={() => setSelectedTripWaybill(null)}
         onPrintWaybill={() => {
           message.success(`Đã xuất Vận đơn [WB-${selectedTripWaybill?.id}] thành file PDF!`);

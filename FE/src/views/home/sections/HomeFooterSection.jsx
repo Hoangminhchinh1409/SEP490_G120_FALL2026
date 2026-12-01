@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import Footer from "@/src/components/common/Footer";
+import Footer from "@/src/components/common/layout/Footer";
 
 export default function HomeFooterSection({
   onOpenConsultation,

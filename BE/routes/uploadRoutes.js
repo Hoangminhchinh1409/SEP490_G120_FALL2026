@@ -4,7 +4,7 @@ const { rateLimit } = require('express-rate-limit');
 const prisma = require('../config/prisma');
 const { requireAuth } = require('../middlewares/authMiddleware');
 const router = express.Router();
-const uploadController = require('../controllers/uploadController');
+const uploadController = require('../controllers/upload/uploadController');
 
 const uploadRateLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,

@@ -9,7 +9,7 @@ const driverRoutes = require("./driverRoutes");
 const managerRoutes = require("./managerRoutes");
 const aiRoutes = require("./aiRoutes");
 const uploadRoutes = require("./uploadRoutes");
-const tripController = require("../controllers/tripController");
+const tripController = require("../controllers/trip/tripController");
 const routingRoutes = require("./routingRoutes");
 
 const router = express.Router();

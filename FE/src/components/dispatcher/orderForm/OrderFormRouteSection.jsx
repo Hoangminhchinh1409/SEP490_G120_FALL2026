@@ -1,8 +1,8 @@
 import React from 'react';
 import { Form, Input, Select, Checkbox } from 'antd';
 import { PlaneTakeoff, Calendar } from 'lucide-react';
-import RouteMapPicker from '../../common/RouteMapPicker';
-import LocationSearchInput, { validateVietnamAddressText } from '../../common/LocationSearchInput';
+import RouteMapPicker from '../../common/maps/RouteMapPicker';
+import LocationSearchInput, { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
 
 const validateRouteAddressRule = (_, val) => {
   const res = validateVietnamAddressText(val, { requireVietmap: true });

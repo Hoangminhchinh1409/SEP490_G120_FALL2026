@@ -3,15 +3,15 @@ const assert = require('node:assert/strict');
 
 const prisma = require('../config/prisma');
 const authService = require('../services/authService');
-const authController = require('../controllers/authController');
+const authController = require('../controllers/auth/authController');
 const queueAdapter = require('../jobs/queueAdapter');
 const orderCustomerViewController = require('../controllers/order/orderCustomerViewController');
 const orderContractInvoiceController = require('../controllers/order/orderContractInvoiceController');
 const orderHelperService = require('../services/orderHelperService');
 const aiService = require('../services/aiService');
 const uploadRoutes = require('../routes/uploadRoutes');
-const uploadController = require('../controllers/uploadController');
-const oversightController = require('../controllers/oversightController');
+const uploadController = require('../controllers/upload/uploadController');
+const oversightController = require('../controllers/oversight/oversightController');
 const claimService = require('../services/claimService');
 const orderRoutes = require('../routes/orderRoutes');
 

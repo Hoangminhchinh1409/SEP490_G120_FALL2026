@@ -1,7 +1,7 @@
 "use client";
 import BlogManagementPage from '../../../src/views/manager/BlogManagementPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 export default function Page() {
   const { user, hasPermission } = useAuth();

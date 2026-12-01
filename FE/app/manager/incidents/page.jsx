@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import MajorIncidentListPage from '../../../src/views/manager/MajorIncidentListPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 // Đọc bộ lọc từ URL (vd. Dashboard → /manager/incidents?status=ALL&period=2026-11&type=TRAFFIC_ACCIDENT)
 function IncidentListWithUrlFilters() {

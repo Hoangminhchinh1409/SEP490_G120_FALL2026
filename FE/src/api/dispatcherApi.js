@@ -2,12 +2,13 @@ import { fetchWithAuth } from './apiClient';
 
 export const dispatcherApi = {
   // --- 1. Fleet & Drivers & Vendors ---
-  getTrucks: async () => {
+  getTrucks: async ({ throwOnError = false } = {}) => {
     try {
       const data = await fetchWithAuth('/dispatcher/fleet/trucks');
       return data.trucks || [];
     } catch (error) {
       console.warn('dispatcherApi.getTrucks warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
@@ -38,12 +39,13 @@ export const dispatcherApi = {
     }
   },
 
-  getDrivers: async () => {
+  getDrivers: async ({ throwOnError = false } = {}) => {
     try {
       const data = await fetchWithAuth('/dispatcher/fleet/drivers');
       return data.drivers || [];
     } catch (error) {
       console.warn('dispatcherApi.getDrivers warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
@@ -61,12 +63,13 @@ export const dispatcherApi = {
     }
   },
 
-  getVendors: async () => {
+  getVendors: async ({ throwOnError = false } = {}) => {
     try {
       const data = await fetchWithAuth('/dispatcher/fleet/vendors');
       return data.vendors || [];
     } catch (error) {
       console.warn('dispatcherApi.getVendors warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
@@ -175,12 +178,13 @@ export const dispatcherApi = {
   },
 
   // --- 4. Trips & Planning ---
-  getTrips: async () => {
+  getTrips: async ({ throwOnError = false } = {}) => {
     try {
       const data = await fetchWithAuth('/dispatcher/trips');
       return data.trips || [];
     } catch (error) {
       console.warn('dispatcherApi.getTrips warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
@@ -221,12 +225,13 @@ export const dispatcherApi = {
     }
   },
 
-  getIncidents: async () => {
+  getIncidents: async ({ throwOnError = false } = {}) => {
     try {
       const data = await fetchWithAuth('/dispatcher/incidents');
       return data.incidents || [];
     } catch (error) {
       console.warn('dispatcherApi.getIncidents warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },

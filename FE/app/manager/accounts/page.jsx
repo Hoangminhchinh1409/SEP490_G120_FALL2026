@@ -1,7 +1,7 @@
 "use client";
 import StaffAccountsPage from '../../../src/views/manager/StaffAccountsPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 export default function Page() {
   const { user } = useAuth();

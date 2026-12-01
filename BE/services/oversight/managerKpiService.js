@@ -109,7 +109,7 @@ function getPreviousMonthPeriod(periodStr) {
   return `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
 }
 
-const COMPLETED_ORDER_STATUSES = ['COMPLETED', 'Completed', 'Delivered', 'DELIVERED'];
+const COMPLETED_ORDER_STATUSES = ['COMPLETED', 'Completed', 'Delivered', 'DELIVERED', 'CLOSED', 'Closed'];
 
 
 /**
@@ -136,6 +136,7 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
         order_code: true,
         status: true,
         agreed_price: true,
+        cancellation_fee: true,
         customer_id: true,
         vendor_id: true,
         document_status: true,
@@ -259,10 +260,12 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
 
   const parsedOrders = orders.map((o) => {
     const meta = parseOrderMeta(o);
-    const isCancelled = o.status === 'CANCELLED' || !!meta.cancel_reason || !!meta.cancelled_at;
-    const cancelFee = Number(meta.cancel_fee || 0);
+    const upperSt = String(o.status || '').trim().toUpperCase();
+    const isDraft = upperSt === 'DRAFT';
+    const isCancelled = upperSt === 'CANCELLED' || !!meta.cancel_reason || !!meta.cancelled_at;
+    const cancelFee = Number(o.cancellation_fee || meta.cancel_fee || 0);
     const orderExtra = confirmedFeesByOrder[String(o.id)] || 0;
-    const netRevenue = isCancelled ? cancelFee : (Number(o.agreed_price || 0) + orderExtra);
+    const netRevenue = isCancelled ? cancelFee : isDraft ? 0 : (Number(o.agreed_price || 0) + orderExtra);
     return {
       ...o,
       isCancelled,
@@ -324,8 +327,8 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
   }
 
   // 4. Giao thành công (nội bộ)
-  const completedOrdersList = internalOrders.filter((o) =>
-    ['COMPLETED', 'Completed', 'Delivered', 'DELIVERED'].includes(o.status)
+  const completedOrdersList = internalOrders.filter(
+    (o) => !o.isCancelled && COMPLETED_ORDER_STATUSES.includes(o.status)
   );
   const successfulDeliveries = completedOrdersList.length;
 
@@ -453,7 +456,7 @@ async function getPerformanceOverview(periodStr = getCurrentPeriodGMT7()) {
     if (local.getUTCFullYear() !== targetYear || local.getUTCMonth() + 1 !== targetMonth) return;
     const bucket = dailyBuckets[local.getUTCDate() - 1];
     bucket.revenue += o.netRevenue;
-    if (COMPLETED_ORDER_STATUSES.includes(o.status)) bucket.orders += 1;
+    if (!o.isCancelled && COMPLETED_ORDER_STATUSES.includes(o.status)) bucket.orders += 1;
   });
 
   // Tháng hiện tại: cắt các ngày tương lai để biểu đồ không có đuôi bằng 0

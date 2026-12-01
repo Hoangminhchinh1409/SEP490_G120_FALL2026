@@ -5,7 +5,7 @@ import { orderApi } from '../../../api/orderApi';
 
 const { Option } = Select;
 
-export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
+export default function OrderHoldAndRedeliveryTab({ order, readOnly = false, onOrderUpdated }) {
   const [holdReason, setHoldReason] = useState(
     'Chứng từ thông quan chưa hợp lệ, chờ khách hàng bổ sung giấy tờ cho đội Ops'
   );
@@ -108,6 +108,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
             <Input.TextArea
               rows={2}
               value={holdReason}
+              disabled={readOnly}
               onChange={(e) => setHoldReason(e.target.value)}
               placeholder="Mô tả lỗi chứng từ / lý do chưa thông quan được..."
               className="text-xs"
@@ -115,10 +116,10 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-4">
-            <Checkbox checked={storedInWarehouse} onChange={(e) => setStoredInWarehouse(e.target.checked)}>
+            <Checkbox checked={storedInWarehouse} disabled={readOnly} onChange={(e) => setStoredInWarehouse(e.target.checked)}>
               <span className="text-xs font-semibold">Chuyển hàng vào kho lưu giữ</span>
             </Checkbox>
-            <Checkbox checked={returnDriver} onChange={(e) => setReturnDriver(e.target.checked)}>
+            <Checkbox checked={returnDriver} disabled={readOnly} onChange={(e) => setReturnDriver(e.target.checked)}>
               <span className="text-xs font-semibold text-red-700">
                 Rút xe &amp; tài xế về bãi giải phóng phương tiện
               </span>
@@ -128,7 +129,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
           {storedInWarehouse && (
             <div>
               <span className="text-slate-600 font-semibold block mb-1">Kho lưu giữ hàng:</span>
-              <Input value={warehouseName} onChange={(e) => setWarehouseName(e.target.value)} className="text-xs" />
+              <Input value={warehouseName} disabled={readOnly} onChange={(e) => setWarehouseName(e.target.value)} className="text-xs" />
             </div>
           )}
 
@@ -139,6 +140,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
                 min={0}
                 step={100000}
                 value={waitingFee}
+                disabled={readOnly}
                 onChange={(v) => setWaitingFee(v || 0)}
                 className="w-full text-xs"
               />
@@ -149,17 +151,20 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
                 min={0}
                 step={100000}
                 value={storageFee}
+                disabled={readOnly}
                 onChange={(v) => setStorageFee(v || 0)}
                 className="w-full text-xs"
               />
             </div>
           </div>
 
-          <div className="flex justify-end pt-1">
-            <Button type="primary" danger loading={submitting} onClick={handlePutOnCustomsHold}>
-              Chuyển Tắc thông quan / Lưu kho
-            </Button>
-          </div>
+          {!readOnly && (
+            <div className="flex justify-end pt-1">
+              <Button type="primary" danger loading={submitting} onClick={handlePutOnCustomsHold}>
+                Chuyển Tắc thông quan / Lưu kho
+              </Button>
+            </div>
+          )}
         </div>
 
         {zaloPacket && (
@@ -185,7 +190,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <span className="text-slate-700 font-semibold block mb-1">Luồng xử lý tiếp theo:</span>
-            <Select value={resumeMode} onChange={setResumeMode} className="w-full text-xs">
+            <Select value={resumeMode} disabled={readOnly} onChange={setResumeMode} className="w-full text-xs">
               <Option value="CUSTOMS_CLEARED">Khách đã nộp đủ chứng từ &amp; Ops thông quan xong</Option>
               <Option value="REDELIVERY">Giao lại từ kho lưu giữ — xe mới, tài xế mới, chì mới</Option>
             </Select>
@@ -194,6 +199,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
             <span className="text-slate-700 font-semibold block mb-1">Lịch hẹn giao lại mong muốn:</span>
             <Input
               value={redeliveryDate}
+              disabled={readOnly}
               onChange={(e) => setRedeliveryDate(e.target.value)}
               placeholder="VD: 01/12/2026 08:30"
               className="text-xs"
@@ -208,6 +214,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
             </span>
             <Input
               value={warehouseAddress}
+              disabled={readOnly}
               onChange={(e) => {
                 setWarehouseAddress(e.target.value);
                 setWarehouseName(e.target.value);
@@ -225,6 +232,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
               min={0}
               step={100000}
               value={resumeStorageFee}
+              disabled={readOnly}
               onChange={(v) => setResumeStorageFee(v || 0)}
               className="w-full text-xs"
             />
@@ -235,6 +243,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
               min={0}
               step={50000}
               value={newSealFee}
+              disabled={readOnly}
               onChange={(v) => setNewSealFee(v || 0)}
               className="w-full text-xs"
             />
@@ -245,6 +254,7 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
               min={0}
               step={100000}
               value={redeliveryFee}
+              disabled={readOnly}
               onChange={(v) => setRedeliveryFee(v || 0)}
               className="w-full text-xs"
             />
@@ -255,17 +265,20 @@ export default function OrderHoldAndRedeliveryTab({ order, onOrderUpdated }) {
           <span className="text-slate-700 font-semibold block mb-1">Ghi chú xác nhận với khách hàng:</span>
           <Input
             value={resumeNote}
+            disabled={readOnly}
             onChange={(e) => setResumeNote(e.target.value)}
             placeholder="VD: Khách đã xác nhận lịch giao lại và các khoản phụ phí qua điện thoại..."
             className="text-xs"
           />
         </div>
 
-        <div className="flex justify-end">
-          <Button type="primary" className="bg-emerald-600 hover:bg-emerald-700" loading={submitting} onClick={handleResumeOrder}>
-            Xác nhận mở lại đơn &amp; Gửi Gmail thông báo phụ phí
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex justify-end">
+            <Button type="primary" className="bg-emerald-600 hover:bg-emerald-700" loading={submitting} onClick={handleResumeOrder}>
+              Xác nhận mở lại đơn &amp; Gửi Gmail thông báo phụ phí
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 import React from "react";
 import DriverShiftsPage from "../../../src/views/manager/DriverShiftsPage";
 import { useAuth } from "../../../src/providers/AuthProvider";
-import AccessDenied from "../../../src/components/common/AccessDenied";
+import AccessDenied from "../../../src/components/common/feedback/AccessDenied";
 
 export default function ShiftsPage() {
   const { user, hasPermission } = useAuth();

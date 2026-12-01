@@ -1,6 +1,6 @@
 import React from 'react';
 import { Form, Input, Select, Checkbox } from 'antd';
-import LocationSearchInput, { validateVietnamAddressText } from '../../common/LocationSearchInput';
+import LocationSearchInput, { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
 
 const { Option } = Select;
 

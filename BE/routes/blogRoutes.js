@@ -1,5 +1,5 @@
 const express = require("express");
-const { getPublicBlogs, getPublicBlogById } = require("../controllers/blogController");
+const { getPublicBlogs, getPublicBlogById } = require("../controllers/blog/blogController");
 
 const router = express.Router();
 

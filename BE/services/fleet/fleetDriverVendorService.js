@@ -178,6 +178,7 @@ const getAllVendors = async () => {
     let status = 'PENDING';
     if (rawStatus === 'APPROVED') status = 'APPROVED';
     else if (rawStatus === 'REJECTED') status = 'REJECTED';
+    else if (rawStatus === 'SUSPENDED') status = 'SUSPENDED';
     else status = 'PENDING';
 
     return {

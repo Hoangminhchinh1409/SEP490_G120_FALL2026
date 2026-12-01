@@ -3,8 +3,8 @@ import React, { useState } from 'react';
 import { Tabs } from 'antd';
 import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
-import ReadOnlyBanner from '../../../src/components/common/ReadOnlyBanner';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
+import ReadOnlyBanner from '../../../src/components/common/feedback/ReadOnlyBanner';
 import MajorIncidentListPage from '../../../src/views/manager/MajorIncidentListPage';
 import ApprovalsPage from '../../../src/views/manager/ApprovalsPage';
 

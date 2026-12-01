@@ -12,7 +12,7 @@ import {
 } from '../../data/dispatcherPresets';
 import { ConsultationRouteSection } from './consultation/ConsultationRouteSection';
 import { ConsultationReceiverSection, ConsultationCargoSection } from './consultation/ConsultationSections';
-import { validateVietnamAddressText } from '../common/LocationSearchInput';
+import { validateVietnamAddressText } from '../common/inputs/LocationSearchInput';
 
 const CUSTOMS_SERVICE_FEE = 500000;
 

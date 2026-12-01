@@ -5,7 +5,7 @@ const prisma = require('../config/prisma');
 const claimService = require('../services/claimService');
 const incidentService = require('../services/incidentService');
 const incidentModel = require('../models/incidentModel');
-const incidentController = require('../controllers/incidentController');
+const incidentController = require('../controllers/incident');
 const driverModel = require('../models/driverModel');
 const {
   runJob01_RetentionWithClaimHold,

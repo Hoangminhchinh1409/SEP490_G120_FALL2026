@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2 } from "lucide-react";
-import Footer, { FOOTER_BRAND } from "../common/Footer";
+import Footer, { FOOTER_BRAND } from "../common/layout/Footer";
 
 export default function AuthSplitLayout({ children }) {
   return (

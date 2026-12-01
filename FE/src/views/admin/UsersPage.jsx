@@ -165,14 +165,17 @@ export default function UsersPage() {
   };
 
   const handleRoleFilterChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, roleId: value }));
   };
 
   const handleStatusFilterChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, status: value }));
   };
 
   const handleSearch = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, keyword: value }));
   };
 
@@ -525,11 +528,22 @@ export default function UsersPage() {
 
           <Form.Item
             name="password"
-            label={modalMode === 'CREATE' ? 'Mật khẩu khởi tạo' : 'Mật khẩu mới (Để trống nếu không đổi)'}
+            label={modalMode === 'CREATE' ? 'Mật khẩu khởi tạo' : 'Mật khẩu mới'}
+            extra={modalMode === 'EDIT' ? 'Để trống nếu không đổi mật khẩu.' : undefined}
             rules={modalMode === 'CREATE' ? [
               { required: true, message: 'Vui lòng nhập mật khẩu' },
-              { min: 6, message: 'Mật khẩu tối thiểu 6 ký tự' }
-            ] : []}
+              { min: 8, message: 'Mật khẩu tối thiểu 8 ký tự' }
+            ] : [
+              {
+                validator(_, value) {
+                  if (!value) return Promise.resolve();
+                  if (String(value).trim().length < 8) {
+                    return Promise.reject(new Error('Mật khẩu tối thiểu 8 ký tự'));
+                  }
+                  return Promise.resolve();
+                }
+              }
+            ]}
           >
             <Input.Password placeholder="••••••••" className="h-10 rounded-lg" />
           </Form.Item>

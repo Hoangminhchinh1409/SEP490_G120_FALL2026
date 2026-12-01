@@ -4,7 +4,7 @@ import { Spin, Tag, message } from 'antd';
 import { managerApi } from '../../api/managerApi';
 import { dispatcherApi } from '../../api/dispatcherApi';
 import { useAuth } from '../../providers/AuthProvider';
-import TripReplayModal from '../../components/common/TripReplayModal';
+import TripReplayModal from '../../components/common/maps/TripReplayModal';
 import { calculateAutoCompensation } from '../../utils/incidentCompensationHelper';
 import ClaimDetailModal from './approvals/ClaimDetailModal';
 

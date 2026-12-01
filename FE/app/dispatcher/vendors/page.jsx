@@ -1,8 +1,8 @@
 "use client";
 import VendorsPage from '../../../src/views/manager/VendorsPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
-import ReadOnlyBanner from '../../../src/components/common/ReadOnlyBanner';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
+import ReadOnlyBanner from '../../../src/components/common/feedback/ReadOnlyBanner';
 
 export default function DispatcherVendorsPage() {
   const { user, hasPermission } = useAuth();

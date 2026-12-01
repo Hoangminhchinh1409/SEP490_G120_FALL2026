@@ -78,14 +78,25 @@ export default function DriverNotificationsPage() {
   }, [fetchNotifications]);
 
   const handleMarkRead = async (id) => {
+    let previousReadTime = null;
+    // Optimistic update ngay lập tức trên UI
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (n.id === id) {
+          previousReadTime = n.read_time ?? null;
+          return { ...n, read_time: new Date().toISOString() };
+        }
+        return n;
+      })
+    );
     try {
-      // Optimistic update ngay lập tức trên UI
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, read_time: new Date().toISOString() } : n))
-      );
       await driverApi.markNotificationRead(id);
     } catch (err) {
       console.error("markNotificationRead error:", err);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read_time: previousReadTime } : n))
+      );
+      message.error(err?.message || "Không thể đánh dấu đã đọc thông báo");
     }
   };
 
@@ -183,6 +194,7 @@ export default function DriverNotificationsPage() {
             const isRead = !!notif.read_time;
             const timeAgo = dayjs(notif.created_time).fromNow();
             const isSyncNotif = notif.target_type === "OFFLINE_SYNC" || notif.target_type === "SYNC";
+            const isShiftNotif = notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT";
 
             return (
               <div
@@ -191,6 +203,7 @@ export default function DriverNotificationsPage() {
                   if (!isRead) handleMarkRead(notif.id);
                   if (isSyncNotif) handleOpenSyncModal(notif);
                   else if (notif.target_type === "TRIP") router.push(getTripNotifHref(notif));
+                  else if (isShiftNotif) router.push("/driver/shifts");
                 }}
                 className={`p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden ${
                   isRead
@@ -288,6 +301,18 @@ export default function DriverNotificationsPage() {
                           className="text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1"
                         >
                           Xem chuyến <ArrowRight size={12} />
+                        </Link>
+                      )}
+                      {isShiftNotif && (
+                        <Link
+                          href="/driver/shifts"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isRead) handleMarkRead(notif.id);
+                          }}
+                          className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1"
+                        >
+                          Xem lịch ca <ArrowRight size={12} />
                         </Link>
                       )}
                       {isSyncNotif && (

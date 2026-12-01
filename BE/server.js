@@ -82,8 +82,10 @@ app.use((err, req, res, next) => {
             message: "Dung lượng tệp tải lên quá lớn. Vui lòng chọn tệp nhỏ hơn."
         });
     }
-    res.status(err.status || 500).json({
-        message: err.message || "Internal Server Error"
+    const status = err.statusCode || err.status || 500;
+    res.status(status).json({
+        message: err.message || "Internal Server Error",
+        ...(err.code ? { code: err.code } : {})
     });
 });
 

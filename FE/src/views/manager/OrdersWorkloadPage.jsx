@@ -92,6 +92,9 @@ export default function OrdersWorkloadPage() {
         }
       } catch (error) {
         console.error('Lỗi khi tải dữ liệu khối lượng đơn:', error);
+        if (!ignore) {
+          message.error(error?.message || 'Không thể tải dữ liệu tải điều phối từ cơ sở dữ liệu.');
+        }
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -534,7 +537,9 @@ export default function OrdersWorkloadPage() {
                 onChange={(e) => setQuickTargetDispatcherId(e.target.value ? Number(e.target.value) : null)}
                 className="w-full h-10 px-3 bg-surface-container-low border border-surface-container rounded-xl font-bold text-primary focus:outline-none"
               >
-                {dispatchers.map((d) => (
+                {dispatchers
+                  .filter((d) => String(d.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+                  .map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.full_name || d.username} (Đang xử lý: {d.active_orders} đơn)
                   </option>

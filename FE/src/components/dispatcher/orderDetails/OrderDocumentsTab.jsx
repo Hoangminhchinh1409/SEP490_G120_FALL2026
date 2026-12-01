@@ -17,6 +17,7 @@ const { Option, OptGroup } = Select;
 
 export default function OrderDocumentsTab({
   order,
+  readOnly = false,
   isWebOrder,
   documents,
   selectedSpecializedDoc,
@@ -38,8 +39,8 @@ export default function OrderDocumentsTab({
     !hasRejectedDocs &&
     (order.web_workflow?.stage === 'DOCS_APPROVED' || order.web_workflow?.stage === 'CONTRACT_SIGNED');
   const isClosed = order.status === 'CANCELLED' || order.status === 'CLOSED';
-  // Khi đơn đã hoàn tất ký HĐ/sẵn sàng xếp xe, gán xe, vận chuyển, đã giao hoặc đã đóng: khóa toàn bộ thao tác duyệt/từ chối/thêm/xóa chứng từ
-  const isLocked = isClosed || isDocsApprovedStage || ['READY_FOR_PLANNING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'HANDED_OVER_VENDOR', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(order.status);
+  // Khi ở chế độ chỉ xem hoặc đơn đã hoàn tất ký HĐ/sẵn sàng xếp xe, gán xe, vận chuyển, đã giao hoặc đã đóng: khóa toàn bộ thao tác duyệt/từ chối/thêm/xóa chứng từ
+  const isLocked = readOnly || isClosed || isDocsApprovedStage || ['READY_FOR_PLANNING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'HANDED_OVER_VENDOR', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(order.status);
 
   const docColumns = [
     { 

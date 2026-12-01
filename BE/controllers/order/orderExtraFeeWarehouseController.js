@@ -687,8 +687,10 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
         if (!whLoc) {
           whLoc = await prisma.locations.create({
             data: {
-              name: String(warehouse_name || customAddr).slice(0, 150),
+              name: String(warehouse_name || customAddr).slice(0, 100),
               address: customAddr.slice(0, 255),
+              type: 'CUSTOMER_SITE',
+              province: 'Hà Nội',
               customer_id: currentOrder.customer_id || null
             }
           });

@@ -615,7 +615,7 @@ export default function ClaimDetailModal({
           )}
 
           {/* Footer đóng mặc định nếu không ở mode thao tác */}
-          {!(!isReadOnly && selectedStatus === 'PENDING') && !canRecordCallForSelected && !canRecordPaymentForSelected && (
+          {!(!isReadOnly && (selectedStatus === 'PENDING' || selectedStatus === 'NEED_INFO')) && !canRecordCallForSelected && !canRecordPaymentForSelected && (
             <div className="flex justify-end pt-2">
               <Button onClick={onClose}>Đóng</Button>
             </div>

@@ -12,6 +12,7 @@ const {
 } = require('./orderDocumentHelper');
 const {
   uploadContractFile,
+  customerUploadContractFile,
   sendContractToCustomer,
   confirmHardcopyContractReceived,
   issueInvoiceToAccounting
@@ -640,6 +641,7 @@ module.exports = {
   rejectOrderDocument,
   approveWebOrderDocuments,
   uploadContractFile,
+  customerUploadContractFile,
   uploadOrderDocuments,
   issueInvoiceToAccounting,
   sendContractToCustomer,

@@ -1,7 +1,7 @@
 import React from 'react';
 import dynamic from 'next/dynamic';
 
-const TripAssignmentMap = dynamic(() => import('../TripAssignmentMap'), {
+const TripAssignmentMap = dynamic(() => import('./TripAssignmentMap'), {
   ssr: false,
   loading: () => (
     <div className="w-full h-full min-h-[340px] flex items-center justify-center text-xs text-gray-500 bg-slate-50">
@@ -86,7 +86,7 @@ export default function TripAssignmentMapPanel({
               : ''}
           </span>
           <span>
-            {currentFleetItem.plate} ({selectedTruckSpec.shortLabel})
+            {currentFleetItem?.plate || 'Chưa chọn xe'} ({selectedTruckSpec.shortLabel})
           </span>
         </div>
       </div>

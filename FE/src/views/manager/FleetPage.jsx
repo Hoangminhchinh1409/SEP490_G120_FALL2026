@@ -4,7 +4,7 @@ import { Form, message } from 'antd';
 import dayjs from 'dayjs';
 import { managerApi } from '../../api/managerApi';
 import { useAuth } from '../../providers/AuthProvider';
-import ReadOnlyBanner from '../../components/common/ReadOnlyBanner';
+import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
 import FleetTrucksTab from './fleet/FleetTrucksTab';
 import FleetDriversTab from './fleet/FleetDriversTab';
 import { FleetTruckModal, FleetDriverModal } from './fleet/FleetModals';

@@ -19,6 +19,7 @@ import OrderContractDocumentView from './OrderContractDocumentView';
 
 export default function OrderContractTab({
   order,
+  readOnly = false,
   currentAgreedPrice,
   proposedVehicleType,
   currentProposedSpec,
@@ -29,8 +30,8 @@ export default function OrderContractTab({
   const isSigned = Boolean(
     order.contract_file || order.contract_uploaded || order.signed_order_contract_file
   );
-  // Khi đơn đã hoàn tất ký nhận hoặc đã hủy thì mới khóa
-  const isContractLocked = isCancelled || isSigned;
+  // Khi ở chế độ chỉ xem, đơn đã hoàn tất ký nhận hoặc đã hủy thì khóa toàn bộ chỉnh sửa
+  const isContractLocked = readOnly || isCancelled || isSigned;
 
   const [customTerms, setCustomTerms] = useState(() => {
     if (Array.isArray(order.contract_custom_terms) && order.contract_custom_terms.length > 0) {
@@ -379,18 +380,20 @@ export default function OrderContractTab({
               onClick={() => setPreviewModalOpen(true)}
               className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 font-semibold text-xs"
             >
-              Xem &amp; Soạn thảo hợp đồng
+              {isContractLocked ? 'Xem hợp đồng' : 'Xem & Soạn thảo hợp đồng'}
             </Button>
-            <Button
-              type="primary"
-              icon={<Send size={14} />}
-              loading={sendingEmail}
-              disabled={isContractLocked}
-              onClick={handleSendContractEmail}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm disabled:opacity-50"
-            >
-              {contractSentAt ? 'Gửi lại Email Hợp đồng' : 'Gửi Email Hợp đồng cho Khách'}
-            </Button>
+            {!readOnly && (
+              <Button
+                type="primary"
+                icon={<Send size={14} />}
+                loading={sendingEmail}
+                disabled={isContractLocked}
+                onClick={handleSendContractEmail}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm disabled:opacity-50"
+              >
+                {contractSentAt ? 'Gửi lại Email Hợp đồng' : 'Gửi Email Hợp đồng cho Khách'}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -527,7 +530,9 @@ export default function OrderContractTab({
               </div>
             ) : isContractLocked ? (
               <div className="p-4 border border-gray-200 rounded-lg text-center bg-gray-50 text-gray-500 text-xs">
-                Đơn hàng đã kết thúc/hủy, không thể tải lên bản scan hợp đồng.
+                {readOnly
+                  ? 'Chưa có tệp scan hợp đồng đã ký.'
+                  : 'Đơn hàng đã kết thúc/hủy, không thể tải lên bản scan hợp đồng.'}
               </div>
             ) : (
               <div className="p-4 border-2 border-dashed border-gray-300 rounded-lg text-center bg-gray-50/60 hover:bg-indigo-50/30 transition-colors">
@@ -586,6 +591,10 @@ export default function OrderContractTab({
                     Hệ thống đã khóa xác nhận, không thể chỉnh sửa hay hủy tick.
                   </div>
                 </div>
+              ) : readOnly ? (
+                <div className="text-xs text-gray-500 italic py-1">
+                  Chưa xác nhận nhận bản cứng hợp đồng gốc.
+                </div>
               ) : (
                 /* Trạng thái CHƯA CONFIRM: Nhập mã bưu điện chuẩn, hệ thống xác minh rồi mới tick & confirm */
                 <div className="space-y-2">
@@ -598,7 +607,7 @@ export default function OrderContractTab({
                       size="small"
                       placeholder="Nhập mã vận đơn bưu điện..."
                       value={hardcopyNotes}
-                      disabled={isCancelled || verifyingHardcopy}
+                      disabled={isCancelled || readOnly || verifyingHardcopy}
                       onChange={(e) => setHardcopyNotes(e.target.value)}
                       onPressEnter={handleVerifyAndConfirmHardcopy}
                       className="text-xs font-mono font-semibold uppercase"
@@ -607,7 +616,7 @@ export default function OrderContractTab({
                       size="small"
                       type="primary"
                       loading={verifyingHardcopy}
-                      disabled={isCancelled || !hardcopyNotes.trim()}
+                      disabled={isCancelled || readOnly || !hardcopyNotes.trim()}
                       onClick={handleVerifyAndConfirmHardcopy}
                       className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0"
                     >

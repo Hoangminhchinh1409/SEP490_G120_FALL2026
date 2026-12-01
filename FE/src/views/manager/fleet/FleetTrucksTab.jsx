@@ -166,8 +166,13 @@ export default function FleetTrucksTab({
                             )}
                           </div>
                           <div className="text-[10px] text-slate-500 font-mono">
-                            Kỳ kế: {truck.next_maintenance_km?.toLocaleString('vi-VN')} km
-                            {truck.km_until_maintenance > 0 && ` (còn ${truck.km_until_maintenance?.toLocaleString('vi-VN')} km)`}
+                            Kỳ kế:{' '}
+                            {truck.next_maintenance_km != null
+                              ? `${Number(truck.next_maintenance_km).toLocaleString('vi-VN')} km`
+                              : 'Chưa cập nhật'}
+                            {truck.next_maintenance_km != null && truck.km_until_maintenance > 0
+                              ? ` (còn ${Number(truck.km_until_maintenance).toLocaleString('vi-VN')} km)`
+                              : ''}
                           </div>
                         </div>
                       </td>
@@ -198,7 +203,7 @@ export default function FleetTrucksTab({
                               <Tooltip title={`Xưởng: ${truck.service_garage || 'Xưởng bảo dưỡng đối tác'}`}>
                                 <div className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-bold flex items-center gap-1">
                                   <span className="material-symbols-outlined text-[12px]">schedule</span>
-                                  Downtime: {truck.downtime_hours || 18}h
+                                  Downtime: {truck.downtime_hours ?? 0}h
                                 </div>
                               </Tooltip>
                             )}

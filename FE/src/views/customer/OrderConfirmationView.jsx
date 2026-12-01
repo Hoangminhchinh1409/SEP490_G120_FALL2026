@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { orderApi } from '../../../src/api/orderApi';
 import { getVehicleSpecByKey } from '../../../src/data/dispatcherPresets';
-import Footer from '@/src/components/common/Footer';
+import Footer from '@/src/components/common/layout/Footer';
 
 export default function OrderConfirmationView() {
   const params = useParams();
@@ -24,12 +24,15 @@ export default function OrderConfirmationView() {
   const token = params?.token || searchParams?.get('token') || searchParams?.get('order_code') || '';
 
   const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(token));
   const [agreeing, setAgreeing] = useState(false);
   const [agreedSuccess, setAgreedSuccess] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      Promise.resolve().then(() => setLoading(false));
+      return;
+    }
     const loadOrder = async () => {
       try {
         setLoading(true);
@@ -135,6 +138,18 @@ export default function OrderConfirmationView() {
   const customerVehicleSpec = getVehicleSpecByKey(customerInitialVehicleKey) || { key: customerInitialVehicleKey, label: customerInitialVehicleKey };
   const proposedVehicleSpec = getVehicleSpecByKey(proposedVehicleKey) || { key: proposedVehicleKey, label: proposedVehicleKey };
   const isVehicleAdjustedByDispatcher = customerVehicleSpec?.key !== proposedVehicleSpec?.key;
+  const fallbackHotline = '1900 3133';
+  const dispatcherPhoneDisplay = order.dispatcher_phone || fallbackHotline;
+  const dispatcherPhoneDigits = dispatcherPhoneDisplay.replace(/[^0-9]/g, '');
+
+  const formatVehicleSpecSummary = (spec) => {
+    const parts = [];
+    if (spec?.boxText) parts.push(spec.boxText);
+    if (spec?.maxPayloadKg != null) {
+      parts.push(`Tối đa ${Number(spec.maxPayloadKg).toLocaleString('vi-VN')} kg${spec?.maxVolumeM3 != null ? ` (${spec.maxVolumeM3} m³)` : ''}`);
+    }
+    return parts.join(' · ') || 'Thông số kỹ thuật theo thực tế điều phối';
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-indigo-50/50 via-slate-50 to-slate-100 flex flex-col">
@@ -168,7 +183,15 @@ export default function OrderConfirmationView() {
                 {(order.agreed_price || 0).toLocaleString()} <span className="text-xl font-normal text-indigo-200">VNĐ</span>
               </div>
               <p className="text-xs text-indigo-100/90 mt-1.5">
-                ✓ Phương tiện chốt vận chuyển: <b>{proposedVehicleSpec.label}</b> ({proposedVehicleSpec.boxText}, tải {proposedVehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg)
+                ✓ Phương tiện chốt vận chuyển: <b>{proposedVehicleSpec?.label || proposedVehicleKey}</b>
+                {proposedVehicleSpec?.boxText || proposedVehicleSpec?.maxPayloadKg != null
+                  ? ` (${[
+                      proposedVehicleSpec?.boxText,
+                      proposedVehicleSpec?.maxPayloadKg != null
+                        ? `tải ${Number(proposedVehicleSpec.maxPayloadKg).toLocaleString('vi-VN')} kg`
+                        : null
+                    ].filter(Boolean).join(', ')})`
+                  : ''}
               </p>
             </div>
             
@@ -181,23 +204,25 @@ export default function OrderConfirmationView() {
           {/* Thanh tương tác tức thì (Không delay) */}
           <div className="mt-5 pt-4 border-t border-white/20 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="text-indigo-100 flex items-center gap-1.5 font-medium">
-              <span>⚡</span> Trao đổi trực tiếp không delay với Điều phối viên ({order.dispatcher_name || 'Phụ trách đơn'}):
+              <span>⚡</span> Trao đổi trực tiếp với Điều phối viên ({order.dispatcher_name || 'Phụ trách đơn'}):
             </span>
             <div className="flex items-center gap-2">
               <a
-                href={`tel:${(order.dispatcher_phone || '0988 123 456').replace(/[^0-9]/g, '')}`}
+                href={`tel:${dispatcherPhoneDigits}`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-sm transition-all"
               >
-                <PhoneCall size={13} /> Gọi Điều Phối: {order.dispatcher_phone || '0988 123 456'}
+                <PhoneCall size={13} /> Gọi Điều Phối: {dispatcherPhoneDisplay}
               </a>
-              <a
-                href={order.dispatcher_zalo || `https://zalo.me/${(order.dispatcher_phone || '0988123456').replace(/[^0-9]/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs shadow-sm transition-all"
-              >
-                <MessageSquare size={13} /> Chat Zalo Điều Phối
-              </a>
+              {(order.dispatcher_zalo || order.dispatcher_phone) && (
+                <a
+                  href={order.dispatcher_zalo || `https://zalo.me/${dispatcherPhoneDigits}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs shadow-sm transition-all"
+                >
+                  <MessageSquare size={13} /> Chat Zalo Điều Phối
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -223,17 +248,17 @@ export default function OrderConfirmationView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
               <span className="text-[11px] font-bold text-slate-500 uppercase block">1. Xe Quý khách chọn ban đầu</span>
-              <div className="text-sm font-bold text-slate-800 mt-1">{customerVehicleSpec.label}</div>
+              <div className="text-sm font-bold text-slate-800 mt-1">{customerVehicleSpec?.label || customerInitialVehicleKey}</div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                {customerVehicleSpec.boxText} · Tối đa {customerVehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg ({customerVehicleSpec.maxVolumeM3} m³)
+                {formatVehicleSpecSummary(customerVehicleSpec)}
               </div>
             </div>
 
             <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200">
               <span className="text-[11px] font-bold text-indigo-700 uppercase block">2. Phương án xe Điều phối đề xuất chốt</span>
-              <div className="text-sm font-extrabold text-indigo-900 mt-1">{proposedVehicleSpec.label}</div>
+              <div className="text-sm font-extrabold text-indigo-900 mt-1">{proposedVehicleSpec?.label || proposedVehicleKey}</div>
               <div className="text-[11px] text-indigo-700 mt-0.5">
-                {proposedVehicleSpec.boxText} · Tối đa {proposedVehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg ({proposedVehicleSpec.maxVolumeM3} m³)
+                {formatVehicleSpecSummary(proposedVehicleSpec)}
               </div>
             </div>
           </div>
@@ -403,8 +428,8 @@ export default function OrderConfirmationView() {
                 <PhoneCall size={16} className="text-amber-700 shrink-0" />
                 <span>
                   Nếu Quý khách muốn thương lượng lại giá cước hoặc đổi phương án xe, vui lòng <b>gọi trực tiếp Điều phối viên</b>: 
-                  <a href={`tel:${(order.dispatcher_phone || '0978886699').replace(/[^0-9]/g, '')}`} className="font-bold text-amber-950 underline ml-1">
-                    {order.dispatcher_name || 'ĐPV Phụ trách'} ({order.dispatcher_phone || '0978 886 699'})
+                  <a href={`tel:${dispatcherPhoneDigits}`} className="font-bold text-amber-950 underline ml-1">
+                    {order.dispatcher_name || 'ĐPV Phụ trách'} ({dispatcherPhoneDisplay})
                   </a>
                 </span>
               </div>

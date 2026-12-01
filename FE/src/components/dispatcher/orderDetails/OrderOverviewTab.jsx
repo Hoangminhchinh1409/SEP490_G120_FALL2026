@@ -14,7 +14,7 @@ import {
   Warehouse,
   Ban
 } from 'lucide-react';
-import RouteMapPicker from '../../common/RouteMapPicker';
+import RouteMapPicker from '../../common/maps/RouteMapPicker';
 import { getVehicleSpecByKey, VEHICLE_SPECS } from '../../../data/dispatcherPresets';
 import { orderApi } from '../../../api/orderApi';
 import { OrderVehicleRecommendationBox, OrderOverviewPreDocsBox } from './OrderOverviewSubSections';
@@ -30,6 +30,7 @@ const DEFAULT_ALS_WAREHOUSES = [
 
 export default function OrderOverviewTab({
   order,
+  readOnly = false,
   onUpdateOrder,
   routeInfo,
   setRouteInfo,
@@ -58,8 +59,8 @@ export default function OrderOverviewTab({
 }) {
   const cleanPhone = (order.customer_phone || '').replace(/[^0-9]/g, '');
   const isClosed = order.status === 'CANCELLED' || order.status === 'CLOSED';
-  const isLocked = isClosed || ['READY_FOR_PLANNING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'HANDED_OVER_VENDOR', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(order.status);
-  const canEditPrice = order.status === 'DRAFT' && !isClosed && !isLocked;
+  const isLocked = readOnly || isClosed || ['READY_FOR_PLANNING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'HANDED_OVER_VENDOR', 'DELIVERED', 'DELIVERED_EXCEPTION'].includes(order.status);
+  const canEditPrice = order.status === 'DRAFT' && !isClosed && !isLocked && !readOnly;
 
   const currentProposedSpec = getVehicleSpecByKey(proposedVehicleType || order.vehicle_type_required || 'TRUCK_2.5T') || VEHICLE_SPECS[1];
   const customerInitialSpec = vehicleRecommendation?.customerSpec || getVehicleSpecByKey(order.customer_requested_vehicle || order.vehicle_type_required || 'TRUCK_2.5T') || VEHICLE_SPECS[1];
@@ -212,33 +213,35 @@ export default function OrderOverviewTab({
             </div>
             <Tag color="purple" className="font-bold text-xs m-0">{order.status}</Tag>
           </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Select
-              value={vendorTargetStatus}
-              onChange={setVendorTargetStatus}
-              className="sm:w-56"
-              options={[
-                { value: 'PICKED_UP', label: 'PICKED_UP — Đã lấy hàng' },
-                { value: 'IN_TRANSIT', label: 'IN_TRANSIT — Đang vận chuyển' },
-                { value: 'DELIVERED', label: 'DELIVERED — Đã giao thành công' },
-                { value: 'DELIVERED_EXCEPTION', label: 'DELIVERED_EXCEPTION — Sự cố / Từ chối' }
-              ]}
-            />
-            <Input
-              value={vendorNote}
-              onChange={(e) => setVendorNote(e.target.value)}
-              placeholder="Ghi chú từ đối tác Vendor / Link POD..."
-              className="flex-1 text-xs"
-            />
-            <Button
-              type="primary"
-              loading={vendorUpdating}
-              onClick={handleManualVendorStatusUpdate}
-              className="bg-indigo-600 hover:bg-indigo-700 text-xs font-bold"
-            >
-              Cập nhật trạng thái Vendor
-            </Button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Select
+                value={vendorTargetStatus}
+                onChange={setVendorTargetStatus}
+                className="sm:w-56"
+                options={[
+                  { value: 'PICKED_UP', label: 'PICKED_UP — Đã lấy hàng' },
+                  { value: 'IN_TRANSIT', label: 'IN_TRANSIT — Đang vận chuyển' },
+                  { value: 'DELIVERED', label: 'DELIVERED — Đã giao thành công' },
+                  { value: 'DELIVERED_EXCEPTION', label: 'DELIVERED_EXCEPTION — Sự cố / Từ chối' }
+                ]}
+              />
+              <Input
+                value={vendorNote}
+                onChange={(e) => setVendorNote(e.target.value)}
+                placeholder="Ghi chú từ đối tác Vendor / Link POD..."
+                className="flex-1 text-xs"
+              />
+              <Button
+                type="primary"
+                loading={vendorUpdating}
+                onClick={handleManualVendorStatusUpdate}
+                className="bg-indigo-600 hover:bg-indigo-700 text-xs font-bold"
+              >
+                Cập nhật trạng thái Vendor
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -286,43 +289,49 @@ export default function OrderOverviewTab({
               )}
 
               {!(order.is_closed || order.status === 'CLOSED') ? (
-                <div className="pt-2 border-t border-red-100 space-y-2">
-                  <label className="font-bold text-gray-800 block">
-                    Chọn Kho ALS nhận hàng hoàn trả / lưu giữ:
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <Select
-                      value={selectedAlsWarehouse}
-                      onChange={setSelectedAlsWarehouse}
-                      className="flex-1"
-                      options={alsWarehouses.map((w) => ({
-                        value: w.name,
-                        label: `${w.name}${w.address ? ` — ${w.address}` : ''}`
-                      }))}
-                    />
-                    <Button
-                      type="primary"
-                      loading={redirectLoading}
-                      onClick={() => handleRedirectOrCloseRefusedOrder(false)}
-                      className="bg-amber-600 hover:bg-amber-700 border-none font-bold text-xs"
-                    >
-                      {order.redirected_to_warehouse
-                        ? 'Cập nhật Kho ALS điều về'
-                        : 'Điều tài xế về Kho ALS'}
-                    </Button>
-                    <Button
-                      type="primary"
-                      loading={redirectLoading}
-                      onClick={() => handleRedirectOrCloseRefusedOrder(true)}
-                      className="bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs"
-                    >
-                      Đã hạ hàng tại Kho ALS &amp; Đóng đơn
-                    </Button>
+                !readOnly ? (
+                  <div className="pt-2 border-t border-red-100 space-y-2">
+                    <label className="font-bold text-gray-800 block">
+                      Chọn Kho ALS nhận hàng hoàn trả / lưu giữ:
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Select
+                        value={selectedAlsWarehouse}
+                        onChange={setSelectedAlsWarehouse}
+                        className="flex-1"
+                        options={alsWarehouses.map((w) => ({
+                          value: w.name,
+                          label: `${w.name}${w.address ? ` — ${w.address}` : ''}`
+                        }))}
+                      />
+                      <Button
+                        type="primary"
+                        loading={redirectLoading}
+                        onClick={() => handleRedirectOrCloseRefusedOrder(false)}
+                        className="bg-amber-600 hover:bg-amber-700 border-none font-bold text-xs"
+                      >
+                        {order.redirected_to_warehouse
+                          ? 'Cập nhật Kho ALS điều về'
+                          : 'Điều tài xế về Kho ALS'}
+                      </Button>
+                      <Button
+                        type="primary"
+                        loading={redirectLoading}
+                        onClick={() => handleRedirectOrCloseRefusedOrder(true)}
+                        className="bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs"
+                      >
+                        Đã hạ hàng tại Kho ALS &amp; Đóng đơn
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 italic m-0">
+                      * Bấm <b>&quot;Điều tài xế về Kho ALS&quot;</b> để tự động chèn thêm điểm dừng Kho ALS vào lộ trình của tài xế. Hoặc bấm <b>&quot;Đã hạ hàng tại Kho ALS &amp; Đóng đơn&quot;</b> nếu xe đã hoàn tất hạ hàng tại kho lưu giữ.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-gray-500 italic m-0">
-                    * Bấm <b>&quot;Điều tài xế về Kho ALS&quot;</b> để tự động chèn thêm điểm dừng Kho ALS vào lộ trình của tài xế. Hoặc bấm <b>&quot;Đã hạ hàng tại Kho ALS &amp; Đóng đơn&quot;</b> nếu xe đã hoàn tất hạ hàng tại kho lưu giữ.
-                  </p>
-                </div>
+                ) : (
+                  <div className="pt-2 border-t border-red-100 text-xs text-gray-500 italic">
+                    Chế độ chỉ xem — Không thể điều hướng kho hoặc đóng đơn.
+                  </div>
+                )
               ) : (
                 <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
                   ✓ Hàng hóa đã được dỡ xuống lưu giữ an toàn tại <b>{order.warehouse_name || 'Kho ALS'}</b>. Đơn vận chuyển đã đóng và chuyến xe đã được giải phóng. Phí lưu kho phát sinh được tính cho khách theo ngày lưu kho thực tế.
@@ -608,6 +617,7 @@ export default function OrderOverviewTab({
         {order.status === 'DRAFT' && (
           <OrderOverviewPreDocsBox
             documents={documents}
+            readOnly={readOnly}
             onOpenAssistant={onOpenAssistant}
             handleDeleteOverviewDoc={handleDeleteOverviewDoc}
             overviewSelectedSpecDoc={overviewSelectedSpecDoc}

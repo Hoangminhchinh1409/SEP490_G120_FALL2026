@@ -146,6 +146,7 @@ export function OrderVehicleRecommendationBox({
 
 export function OrderOverviewPreDocsBox({
   documents,
+  readOnly = false,
   onOpenAssistant,
   handleDeleteOverviewDoc,
   overviewSelectedSpecDoc,
@@ -167,7 +168,7 @@ export function OrderOverviewPreDocsBox({
           </div>
         </div>
 
-        {onOpenAssistant && (
+        {!readOnly && onOpenAssistant && (
           <Button 
             size="small" 
             icon={<Sparkles size={13} className="text-purple-600" />} 
@@ -202,7 +203,7 @@ export function OrderOverviewPreDocsBox({
                 ) : (
                   <Tag color="purple" className="text-[10px] m-0">Chuyên ngành</Tag>
                 )}
-                {doc.isCustom && (
+                {!readOnly && doc.isCustom && (
                   <Button
                     size="small"
                     danger
@@ -217,64 +218,66 @@ export function OrderOverviewPreDocsBox({
           ))
         ) : (
           <div className="col-span-2 text-[11px] text-gray-400 italic text-center py-2">
-            Chưa có danh mục chứng từ nào. Vui lòng bấm &ldquo;Trợ lý AI gợi ý&rdquo; để AI tự động cấu hình theo loại hàng.
+            Chưa có danh mục chứng từ nào.
           </div>
         )}
       </div>
 
       {/* Bổ sung thêm loại chứng từ khác */}
-      <div className="mt-2.5 pt-2.5 border-t border-gray-150">
-        <div className="text-[11px] font-bold text-gray-700 mb-1.5 flex items-center gap-1">
-          <Plus size={13} className="text-indigo-600" /> Bổ sung thêm loại chứng từ khác:
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <div className="sm:col-span-6">
-            <Select
-              placeholder="-- Chọn chứng từ chuyên ngành có sẵn --"
-              value={overviewSelectedSpecDoc || undefined}
-              onChange={val => {
-                setOverviewSelectedSpecDoc(val);
-                setOverviewCustomDocName('');
-              }}
-              allowClear
-              className="w-full text-xs"
-            >
-              {SPECIALIZED_CARGO_CATEGORIES.map(cat => (
-                <Select.OptGroup key={cat.categoryKey} label={cat.categoryName}>
-                  {cat.specializedDocs.map(d => (
-                    <Select.Option key={d.name} value={d.name}>
-                      {d.name}
-                    </Select.Option>
-                  ))}
-                </Select.OptGroup>
-              ))}
-            </Select>
+      {!readOnly && (
+        <div className="mt-2.5 pt-2.5 border-t border-gray-150">
+          <div className="text-[11px] font-bold text-gray-700 mb-1.5 flex items-center gap-1">
+            <Plus size={13} className="text-indigo-600" /> Bổ sung thêm loại chứng từ khác:
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="sm:col-span-6">
+              <Select
+                placeholder="-- Chọn chứng từ chuyên ngành có sẵn --"
+                value={overviewSelectedSpecDoc || undefined}
+                onChange={val => {
+                  setOverviewSelectedSpecDoc(val);
+                  setOverviewCustomDocName('');
+                }}
+                allowClear
+                className="w-full text-xs"
+              >
+                {SPECIALIZED_CARGO_CATEGORIES.map(cat => (
+                  <Select.OptGroup key={cat.categoryKey} label={cat.categoryName}>
+                    {cat.specializedDocs.map(d => (
+                      <Select.Option key={d.name} value={d.name}>
+                        {d.name}
+                      </Select.Option>
+                    ))}
+                  </Select.OptGroup>
+                ))}
+              </Select>
+            </div>
 
-          <div className="sm:col-span-4">
-            <Input
-              placeholder="Hoặc tự gõ tên chứng từ khác..."
-              value={overviewCustomDocName}
-              onChange={e => {
-                setOverviewCustomDocName(e.target.value);
-                setOverviewSelectedSpecDoc('');
-              }}
-              className="text-xs"
-            />
-          </div>
+            <div className="sm:col-span-4">
+              <Input
+                placeholder="Hoặc tự gõ tên chứng từ khác..."
+                value={overviewCustomDocName}
+                onChange={e => {
+                  setOverviewCustomDocName(e.target.value);
+                  setOverviewSelectedSpecDoc('');
+                }}
+                className="text-xs"
+              />
+            </div>
 
-          <div className="sm:col-span-2">
-            <Button
-              type="primary"
-              icon={<Plus size={13} />}
-              className="w-full bg-[#7367f0] hover:bg-[#5e50ee] text-xs font-semibold"
-              onClick={handleAddOverviewCustomDoc}
-            >
-              Thêm
-            </Button>
+            <div className="sm:col-span-2">
+              <Button
+                type="primary"
+                icon={<Plus size={13} />}
+                className="w-full bg-[#7367f0] hover:bg-[#5e50ee] text-xs font-semibold"
+                onClick={handleAddOverviewCustomDoc}
+              >
+                Thêm
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

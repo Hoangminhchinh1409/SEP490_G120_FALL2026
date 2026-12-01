@@ -1,8 +1,8 @@
 "use client";
 import dynamic from 'next/dynamic';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
-import ReadOnlyBanner from '../../../src/components/common/ReadOnlyBanner';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
+import ReadOnlyBanner from '../../../src/components/common/feedback/ReadOnlyBanner';
 
 const TrackingMap = dynamic(() => import('../../../src/views/dispatcher/TrackingMap'), { ssr: false });
 
@@ -21,7 +21,7 @@ export default function ManagerTrackingPage() {
         <ReadOnlyBanner moduleName="Giám sát Hành trình Chuyến xe (Chế độ xem chéo Quản lý)" />
       </div>
       <div className="flex-1 w-full h-[calc(100%-60px)] min-h-[640px] bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden relative">
-        <TrackingMap />
+        <TrackingMap readOnly />
       </div>
     </div>
   );

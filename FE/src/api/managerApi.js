@@ -276,8 +276,12 @@ export const managerApi = {
       });
       return data;
     } catch (error) {
-      // Fallback nếu server chỉ nhận POST resolve
-      return managerApi.resolveIncident(id, payload);
+      // Chỉ fallback sang POST resolve nếu endpoint close trả về 404
+      if (error?.status === 404) {
+        return managerApi.resolveIncident(id, payload);
+      }
+      console.error('managerApi.closeIncident Error:', error);
+      throw error;
     }
   },
 

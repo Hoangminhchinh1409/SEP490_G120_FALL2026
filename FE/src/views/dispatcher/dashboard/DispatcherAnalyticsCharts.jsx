@@ -157,7 +157,7 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
         fontFamily: 'inherit',
         events: {
           dataPointSelection: () => {
-            router.push('/dispatcher/incidents');
+            router.push('/dispatcher/trips?tab=incidents');
           }
         }
       },
@@ -434,10 +434,10 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
           <div className="p-5 bg-surface-container-lowest rounded-2xl shadow-sm border border-outline-variant/30 flex flex-col justify-between">
             <div className="flex items-center justify-between mb-1">
               <h4 className="text-sm font-extrabold text-primary">
-                Sự cố theo loại (Incidents)
+                Sự cố theo loại
               </h4>
               <Link
-                href="/dispatcher/incidents"
+                href="/dispatcher/trips?tab=incidents"
                 className="text-xs text-secondary font-bold hover:underline flex items-center gap-0.5"
               >
                 <span>Chi tiết</span>

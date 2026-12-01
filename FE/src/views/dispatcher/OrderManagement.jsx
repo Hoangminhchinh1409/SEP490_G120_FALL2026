@@ -6,23 +6,23 @@ import { useRouter } from 'next/navigation';
 import { orderApi } from '../../api/orderApi';
 import { dispatcherApi } from '../../api/dispatcherApi';
 import { useAuth } from '../../providers/AuthProvider';
-import ReadOnlyBanner from '../../components/common/ReadOnlyBanner';
-import AccessDenied from '../../components/common/AccessDenied';
+import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
+import AccessDenied from '../../components/common/feedback/AccessDenied';
 
 const OrderFormModal = dynamic(
-  () => import('../../components/dispatcher/OrderFormModal'),
+  () => import('../../components/dispatcher/orderForm/OrderFormModal'),
   { ssr: false }
 );
 const OrderDetailsModal = dynamic(
-  () => import('../../components/dispatcher/OrderDetailsModal'),
+  () => import('../../components/dispatcher/orderDetails/OrderDetailsModal'),
   { ssr: false }
 );
 const CancelOrderModal = dynamic(
-  () => import('../../components/dispatcher/CancelOrderModal'),
+  () => import('../../components/dispatcher/orderDetails/CancelOrderModal'),
   { ssr: false }
 );
 const DocumentAssistantDrawer = dynamic(
-  () => import('../../components/dispatcher/DocumentAssistantDrawer'),
+  () => import('../../components/dispatcher/orderDetails/DocumentAssistantDrawer'),
   { ssr: false }
 );
 
@@ -73,6 +73,7 @@ const OrderManagement = () => {
   const [loading, setLoading] = useState(() => !cachedInitialOrders);
   const [filterText, setFilterText] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [dateRange, setDateRange] = useState(null);
   const pollingInFlightRef = useRef(false);
   
   // Modals state
@@ -83,6 +84,16 @@ const OrderManagement = () => {
   const [proposedFees, setProposedFees] = useState([]);
   const [isFeeModalOpen, setIsFeeModalOpen] = useState(false);
   const [reviewingFeeId, setReviewingFeeId] = useState(null);
+
+  const fetchProposedFees = useCallback(async () => {
+    if (!allowed) return;
+    try {
+      const fees = await dispatcherApi.getExtraFees('Proposed');
+      setProposedFees(fees || []);
+    } catch (err) {
+      console.warn('fetchProposedFees warn:', err?.message || err);
+    }
+  }, [allowed]);
 
   // Tải danh sách đơn hàng từ Backend Supabase (silent: true khi cập nhật nền không bật loading)
   const fetchOrders = useCallback(async (isSilent = false, force = true) => {
@@ -98,6 +109,11 @@ const OrderManagement = () => {
       ]);
       setOrders(data);
       setProposedFees(fees || []);
+      setSelectedOrderForDetails(prevSelected => {
+        if (!prevSelected || !Array.isArray(data)) return prevSelected;
+        const found = data.find(o => o.id === prevSelected.id || o.order_id === prevSelected.order_id);
+        return found ? { ...prevSelected, ...found } : prevSelected;
+      });
     } catch (err) {
       if (!isSilent) {
         console.warn('Fetch orders warn:', err?.message || err);
@@ -207,6 +223,10 @@ const OrderManagement = () => {
   };
 
   const handleUpdateOrder = (updatedOrder) => {
+    if (!updatedOrder) {
+      fetchOrders(true, true);
+      return;
+    }
     setOrders(prev => prev.map(o => (o.id === updatedOrder.id || o.order_id === updatedOrder.order_id) ? {...o,...updatedOrder }: o));
     setSelectedOrderForDetails(updatedOrder);
     fetchOrders(true);
@@ -240,6 +260,8 @@ const OrderManagement = () => {
     const searchLower = filterText.trim().toLowerCase();
     const currentUserId = user?.id ? Number(user.id): null;
     const isDispatcher = user && (Number(user.role_id) === 3 || user.role === 'DISPATCHER' || user.role_name === 'DISPATCHER');
+    const startMs = Array.isArray(dateRange) && dateRange[0] ? dateRange[0].startOf('day').valueOf() : null;
+    const endMs = Array.isArray(dateRange) && dateRange[1] ? dateRange[1].endOf('day').valueOf() : null;
 
     return orders.filter(item => {
       // Nếu là Dispatcher, chỉ xem đơn được phân công cho mình
@@ -267,9 +289,86 @@ const OrderManagement = () => {
           matchStatus = item.status === filterStatus;
         }
       }
-      return matchSearch && matchStatus;
+
+      let matchDate = true;
+      if (startMs !== null && endMs !== null) {
+        const rawDate = item.created_at || item.date || item.created_time;
+        if (!rawDate) {
+          matchDate = false;
+        } else {
+          const parsedMs = new Date(rawDate).getTime();
+          matchDate = !Number.isNaN(parsedMs) && parsedMs >= startMs && parsedMs <= endMs;
+        }
+      }
+
+      return matchSearch && matchStatus && matchDate;
     });
-  }, [orders, filterText, filterStatus, user]);
+  }, [orders, filterText, filterStatus, dateRange, user]);
+
+  const readyPlanningCount = useMemo(
+    () => filteredData.filter(o => o.status === 'READY_FOR_PLANNING').length,
+    [filteredData]
+  );
+
+  const handleExportCsv = useCallback(() => {
+    if (!filteredData || filteredData.length === 0) {
+      message.warning('Không có đơn hàng nào để xuất dữ liệu.');
+      return;
+    }
+    const escapeCell = (val) => {
+      const str = val === null || val === undefined ? '' : String(val);
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Mã đơn hàng',
+      'Khách hàng',
+      'Chiều vận chuyển',
+      'Nguồn đơn',
+      'Điểm lấy hàng',
+      'Điểm giao hàng',
+      'Số kiện',
+      'Trọng lượng thực (kg)',
+      'Trọng lượng tính cước (kg)',
+      'Giá cước (VNĐ)',
+      'Phụ phí (VNĐ)',
+      'Trạng thái',
+      'Ngày tạo'
+    ];
+    const rows = filteredData.map((o) => {
+      const createdRaw = o.created_at || o.date || o.created_time || '';
+      const createdText = createdRaw && !Number.isNaN(new Date(createdRaw).getTime())
+        ? new Date(createdRaw).toLocaleString('vi-VN')
+        : createdRaw;
+      return [
+        o.order_id || o.order_code || o.id || '',
+        o.customer || o.customer_name || '',
+        o.shipping_direction === 'EXPORT' ? 'Xuất khẩu' : 'Nhập khẩu',
+        o.source === 'HOMEPAGE' ? 'Đơn Web' : 'Hotline / Trực tiếp',
+        o.pickup || o.pickup_address || '',
+        o.dropoff || o.delivery_address || '',
+        `${o.package_count || 0} ${o.package_unit || 'Kiện'}`,
+        o.weight ?? o.weight_kg ?? 0,
+        o.chargeable ?? o.chargeable_weight ?? o.weight ?? 0,
+        o.agreed_price ?? 0,
+        o.extra_fees_surcharge ?? 0,
+        statusLabels[o.status] || o.status || '',
+        createdText
+      ].map(escapeCell).join(',');
+    });
+    const csvContent = '\uFEFF' + [headers.map(escapeCell).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    link.href = url;
+    link.download = `danh-sach-don-hang-${ymd}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    message.success(`Đã xuất ${filteredData.length} đơn hàng ra tệp CSV.`);
+  }, [filteredData]);
 
   const columns = useMemo(() => [
     { 
@@ -655,33 +754,37 @@ const OrderManagement = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold text-gray-800">Quản lý Đơn hàng</h1>
-              <Badge count={orders.filter(o => o.status === 'READY_FOR_PLANNING').length} overflowCount={99} title="Đơn sẵn sàng xếp chuyến">
-                <Tag color="cyan" className="font-semibold ml-1">Sẵn sàng: {orders.filter(o => o.status === 'READY_FOR_PLANNING').length}</Tag>
+              <Badge count={readyPlanningCount} overflowCount={99} title="Đơn sẵn sàng xếp chuyến">
+                <Tag color="cyan" className="font-semibold ml-1">Sẵn sàng: {readyPlanningCount}</Tag>
               </Badge>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Badge count={proposedFees.length} offset={[-4, 4]}>
-              <Button
-                icon={<DollarSign size={15} className="text-amber-600" />}
-                className="h-10 px-3.5 border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100 font-semibold"
-                onClick={() => {
-                  fetchProposedFees();
-                  setIsFeeModalOpen(true);
-                }}
-              >
-                Duyệt phụ phí tài xế
-              </Button>
-            </Badge>
+            {!readOnly && (
+              <>
+                <Badge count={proposedFees.length} offset={[-4, 4]}>
+                  <Button
+                    icon={<DollarSign size={15} className="text-amber-600" />}
+                    className="h-10 px-3.5 border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100 font-semibold"
+                    onClick={() => {
+                      fetchProposedFees();
+                      setIsFeeModalOpen(true);
+                    }}
+                  >
+                    Duyệt phụ phí tài xế
+                  </Button>
+                </Badge>
 
-            <Button 
-              icon={<Sparkles size={15} className="text-purple-600 animate-pulse" />} 
-              className="h-10 px-3.5 border-purple-200 bg-purple-50/70 text-purple-700 hover:bg-purple-100 font-semibold"
-              onClick={() => setAssistantDrawerOpen(true)}
-            >
-              Trợ lý AI Logistics (Gemini)
-            </Button>
+                <Button 
+                  icon={<Sparkles size={15} className="text-purple-600 animate-pulse" />} 
+                  className="h-10 px-3.5 border-purple-200 bg-purple-50/70 text-purple-700 hover:bg-purple-100 font-semibold"
+                  onClick={() => setAssistantDrawerOpen(true)}
+                >
+                  Trợ lý AI Logistics
+                </Button>
+              </>
+            )}
 
             <Button 
               icon={<RefreshCw size={15} className={loading ? "animate-spin text-indigo-600": "text-gray-600"} />} 
@@ -726,14 +829,14 @@ const OrderManagement = () => {
                 className="w-full" 
                 options={[
                   { value: 'all', label: 'Tất cả trạng thái' },
-                  { value: 'DRAFT', label: 'Đơn nháp (DRAFT)' },
-                  { value: 'CONFIRMED', label: 'Đã xác nhận (CONFIRMED)' },
-                  { value: 'READY_FOR_PLANNING', label: 'Sẵn sàng xếp xe (READY_FOR_PLANNING)' },
-                  { value: 'ASSIGNED', label: 'Đã gán xe (ASSIGNED)' },
-                  { value: 'ACCEPTED', label: 'Tài xế đã nhận (ACCEPTED)' },
-                  { value: 'PICKED_UP', label: 'Đã lấy hàng (PICKED_UP)' },
-                  { value: 'IN_TRANSIT', label: 'Đang vận chuyển (IN_TRANSIT)' },
-                  { value: 'HANDED_OVER_VENDOR', label: 'Giao nhà xe ngoài (HANDED_OVER_VENDOR)' },
+                  { value: 'DRAFT', label: 'Đơn nháp' },
+                  { value: 'CONFIRMED', label: 'Đã xác nhận' },
+                  { value: 'READY_FOR_PLANNING', label: 'Sẵn sàng xếp xe' },
+                  { value: 'ASSIGNED', label: 'Đã gán xe' },
+                  { value: 'ACCEPTED', label: 'Tài xế đã nhận' },
+                  { value: 'PICKED_UP', label: 'Đã lấy hàng' },
+                  { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },
+                  { value: 'HANDED_OVER_VENDOR', label: 'Giao nhà xe ngoài' },
                   { value: 'CUSTOMS_HOLD', label: 'Tắc thông quan / Chờ chứng từ' },
                   { value: 'STORED_IN_WAREHOUSE', label: 'Đang lưu kho ALS' },
                   { value: 'DELIVERED', label: 'Đã giao hàng' },
@@ -745,10 +848,16 @@ const OrderManagement = () => {
             </Col>
             <Col xs={24} md={6}>
               <p className="text-xs font-semibold text-gray-500 mb-1.5 uppercase">Khoảng thời gian tạo</p>
-              <RangePicker className="w-full" />
+              <RangePicker
+                className="w-full"
+                value={dateRange}
+                onChange={setDateRange}
+                format="DD/MM/YYYY"
+                allowClear
+              />
             </Col>
             <Col xs={24} md={4} className="flex gap-2">
-              <Button icon={<Download size={16} />} className="w-full" onClick={() => message.info('Đang xuất bảng kê đơn hàng ra Excel...')}>
+              <Button icon={<Download size={16} />} className="w-full" onClick={handleExportCsv}>
                 Xuất Excel
               </Button>
             </Col>
@@ -770,7 +879,7 @@ const OrderManagement = () => {
       </div>
 
       {/* Modal Tạo Đơn Hàng Mới */}
-      {isCreateModalOpen && (
+      {!readOnly && isCreateModalOpen && (
         <OrderFormModal 
           open={isCreateModalOpen} 
           onCancel={() => setIsCreateModalOpen(false)} 
@@ -790,7 +899,7 @@ const OrderManagement = () => {
       )}
 
       {/* Modal Hủy Đơn Hàng theo chuẩn */}
-      {Boolean(selectedOrderForCancel) && (
+      {!readOnly && Boolean(selectedOrderForCancel) && (
         <CancelOrderModal
           open={Boolean(selectedOrderForCancel)}
           order={selectedOrderForCancel}
@@ -799,8 +908,8 @@ const OrderManagement = () => {
         />
       )}
 
-      {/* Trợ lý AI Logistics (Gemini) mở trực tiếp ngoài màn hình Quản lý đơn hàng */}
-      {assistantDrawerOpen && (
+      {/* Trợ lý AI Logistics mở trực tiếp ngoài màn hình Quản lý đơn hàng */}
+      {!readOnly && assistantDrawerOpen && (
         <DocumentAssistantDrawer
           open={assistantDrawerOpen}
           onClose={() => setAssistantDrawerOpen(false)}
@@ -812,7 +921,8 @@ const OrderManagement = () => {
         />
       )}
 
-      {/* Modal Duyệt Phụ Phí Tài Xế Đề Xuất (BUG-ITD-07) */}
+      {/* Modal Duyệt Phụ Phí Tài Xế Đề Xuất */}
+      {!readOnly && (
       <Modal
         title={
           <div className="flex items-center gap-2 text-amber-800">
@@ -887,6 +997,7 @@ const OrderManagement = () => {
           </div>
         )}
       </Modal>
+      )}
     </div>
   );
 };

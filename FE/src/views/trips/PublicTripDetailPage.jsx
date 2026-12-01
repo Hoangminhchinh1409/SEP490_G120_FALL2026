@@ -21,11 +21,11 @@ import {
   Navigation
 } from 'lucide-react';
 import { fetchWithoutAuth } from '../../api/apiClient';
-import Footer from '@/src/components/common/Footer';
+import Footer from '@/src/components/common/layout/Footer';
 
 // Dynamic import Route Map để không bị lỗi SSR trên Next.js
 const InnerRouteMap = dynamic(
-  () => import('../../components/common/InnerRouteMap'),
+  () => import('../../components/common/maps/InnerRouteMap'),
   {
     ssr: false,
     loading: () => (
@@ -137,13 +137,15 @@ export default function PublicTripDetailPage() {
   }
 
   // Bóc tách thông tin hiển thị
-  const cleanPhone = String(trip.driver_phone || '0912345678').replace(/\D/g, '');
+  const cleanPhone = String(trip.driver_phone || '').replace(/\D/g, '');
   const primaryOrder = trip.orders_data?.[0] || {};
-  const orderCode = primaryOrder.order_id || trip.orders?.[0] || 'NEX-LOG';
-  const customerName = trip.customer || primaryOrder.customer || 'Khách hàng NEXLOG';
+  const orderCode = primaryOrder.order_id || primaryOrder.order_code || trip.orders?.[0] || '—';
+  const customerName = trip.customer || primaryOrder.customer || 'Chưa cập nhật';
 
-  const pickupAddress = trip.pickup || 'Kho ALS Cảng Hàng Không Quốc Tế Nội Bài';
-  const dropoffAddress = trip.dropoff || 'Điểm giao nhận hàng';
+  const pickupAddress = trip.pickup || 'Chưa cập nhật';
+  const dropoffAddress = trip.dropoff || 'Chưa cập nhật';
+  const truckStatusLabel = trip.truck_status || trip.gps_status || 'Chưa cập nhật';
+  const documentStatusLabel = trip.document_status || primaryOrder.document_status || 'Chưa cập nhật';
 
   // Trạng thái badge nổi bật, sắc nét 100%, dùng mã màu hex cố định chống mờ/lỗi CSS
   const getStatusBadge = () => {
@@ -238,7 +240,8 @@ export default function PublicTripDetailPage() {
                 </button>
               </h1>
               <p className="text-xs text-slate-500 mt-1">
-                Số Waybill: <span className="font-semibold text-slate-700">{trip.waybill_number || `WB-${trip.trip_code}`}</span> • Phiên bản: v{trip.waybill_version || 1}
+                Số Waybill: <span className="font-semibold text-slate-700">{trip.waybill_number || 'Chưa cập nhật'}</span>
+                {trip.waybill_version ? ` • Phiên bản: v${trip.waybill_version}` : ''}
               </p>
             </div>
 
@@ -270,7 +273,7 @@ export default function PublicTripDetailPage() {
                 </span>
               </div>
               <span className="text-xs text-slate-700 font-semibold mt-1.5 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-blue-600" /> Dự kiến đến kho: <strong className="text-slate-900 font-extrabold">{trip.planned_start || '08:30'}</strong>
+                <Clock className="w-3.5 h-3.5 text-blue-600" /> Dự kiến đến kho: <strong className="text-slate-900 font-extrabold">{trip.planned_start || 'Chưa cập nhật'}</strong>
               </span>
             </div>
           </div>
@@ -282,28 +285,30 @@ export default function PublicTripDetailPage() {
                 <Truck className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-xs font-medium text-slate-500">Bác tài phụ trách chuyến</p>
-                <p className="text-base font-bold text-slate-900">{trip.driver_name || 'Nguyễn Văn Lái'}</p>
-                <p className="text-xs text-blue-700 font-semibold">{trip.driver_phone || '0912.345.678'}</p>
+                <p className="text-xs font-medium text-slate-500">Tài xế phụ trách chuyến</p>
+                <p className="text-base font-bold text-slate-900">{trip.driver_name || 'Chưa cập nhật'}</p>
+                <p className="text-xs text-blue-700 font-semibold">{trip.driver_phone || 'Chưa cập nhật'}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <a
-                href={`tel:${cleanPhone}`}
-                className="flex-1 sm:flex-initial py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm text-sm flex items-center justify-center gap-2 transition"
-              >
-                <Phone className="w-4 h-4" /> Gọi Bác Tài Ngay
-              </a>
-              <a
-                href={`https://zalo.me/${cleanPhone}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex-1 sm:flex-initial py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-sm text-sm flex items-center justify-center gap-2 transition"
-              >
-                <MessageCircle className="w-4 h-4" /> Nhắn Zalo
-              </a>
-            </div>
+            {cleanPhone && (
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <a
+                  href={`tel:${cleanPhone}`}
+                  className="flex-1 sm:flex-initial py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <Phone className="w-4 h-4" /> Gọi tài xế
+                </a>
+                <a
+                  href={`https://zalo.me/${cleanPhone}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex-1 sm:flex-initial py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-sm text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <MessageCircle className="w-4 h-4" /> Nhắn Zalo
+                </a>
+              </div>
+            )}
           </div>
         </div>
 
@@ -320,21 +325,21 @@ export default function PublicTripDetailPage() {
                 <div className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Biển số xe</span>
                   <span className="font-mono font-black text-sm bg-amber-300 text-slate-900 px-2.5 py-0.5 rounded border border-amber-400 shadow-xs">
-                    {trip.plate || '29A-115.68'}
+                    {trip.plate || 'Chưa cập nhật'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Loại phương tiện</span>
-                  <span className="font-semibold text-slate-800">{trip.truck_model || 'Thaco Ollin 2.5T (Thùng kín)'}</span>
+                  <span className="font-semibold text-slate-800">{trip.truck_model || 'Chưa cập nhật'}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Tải trọng cho phép</span>
-                  <span className="font-semibold text-slate-800">{trip.max_payload ? `${Number(trip.max_payload).toLocaleString()} kg` : '2,500 kg'}</span>
+                  <span className="font-semibold text-slate-800">{trip.max_payload != null ? `${Number(trip.max_payload).toLocaleString('vi-VN')} kg` : 'Chưa cập nhật'}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm py-1.5">
                   <span className="text-slate-500">Trạng thái xe</span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
-                    <CheckCircle2 className="w-3 h-3" /> GPS Hoạt động bình thường
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                    {truckStatusLabel}
                   </span>
                 </div>
               </div>
@@ -359,12 +364,12 @@ export default function PublicTripDetailPage() {
                 </div>
                 <div className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Trọng lượng hàng</span>
-                  <span className="font-bold text-slate-900">{trip.total_weight ? `${Number(trip.total_weight).toLocaleString()} kg` : '2,150 kg'}</span>
+                  <span className="font-bold text-slate-900">{trip.total_weight != null ? `${Number(trip.total_weight).toLocaleString('vi-VN')} kg` : 'Chưa cập nhật'}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm py-1.5">
                   <span className="text-slate-500">Hồ sơ Hải quan</span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Đã duyệt trực tuyến
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                    {documentStatusLabel}
                   </span>
                 </div>
               </div>
@@ -380,7 +385,7 @@ export default function PublicTripDetailPage() {
               <span>Lộ Trình Điểm Dừng</span>
             </div>
             <span className="text-xs text-slate-500">
-              Quãng đường: ~{trip.planned_distance || 35} km • Thời gian chạy: ~{trip.planned_duration || 50} phút
+              Quãng đường: {trip.planned_distance != null ? `~${trip.planned_distance} km` : '—'} • Thời gian chạy: {trip.planned_duration != null ? `~${trip.planned_duration} phút` : '—'}
             </span>
           </div>
 
@@ -392,8 +397,8 @@ export default function PublicTripDetailPage() {
               </div>
               <div className="bg-slate-50 rounded-xl p-3 flex-1 border border-slate-100">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-blue-700 uppercase">Điểm lấy hàng (Xuất phát)</span>
-                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_start || '07:30'}</span>
+                  <span className="text-xs font-bold text-blue-700 uppercase">Điểm lấy hàng</span>
+                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_start || 'Chưa cập nhật'}</span>
                 </div>
                 <p className="text-sm font-semibold text-slate-900 mt-1">{pickupAddress}</p>
                 <p className="text-xs text-slate-500 mt-0.5">Thủ tục: Trình lệnh xuất kho điện tử & niêm phong chì seal</p>
@@ -407,11 +412,11 @@ export default function PublicTripDetailPage() {
               </div>
               <div className="bg-slate-50 rounded-xl p-3 flex-1 border border-slate-100">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-700 uppercase">Điểm trả hàng (Giao hàng)</span>
-                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_finish || '09:00'}</span>
+                  <span className="text-xs font-bold text-emerald-700 uppercase">Điểm trả hàng</span>
+                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_finish || 'Chưa cập nhật'}</span>
                 </div>
                 <p className="text-sm font-semibold text-slate-900 mt-1">{dropoffAddress}</p>
-                <p className="text-xs text-slate-500 mt-0.5">Thủ tục: Bàn giao hàng hóa & ký biên bản giao nhận (POD)</p>
+                <p className="text-xs text-slate-500 mt-0.5">Thủ tục: Bàn giao hàng hóa & ký biên bản giao nhận</p>
               </div>
             </div>
           </div>
@@ -435,7 +440,7 @@ export default function PublicTripDetailPage() {
             </div>
             <div>
               <p className="text-xs text-slate-400">Trực ban Điều hành ALS Nội Bài</p>
-              <p className="text-sm font-bold text-slate-100">Hotline: 0988.111.xxx / 1900 3133</p>
+              <p className="text-sm font-bold text-slate-100">Hotline: 1900 3133</p>
               <p className="text-[11px] text-slate-400 mt-0.5">Hỗ trợ đối soát lệnh xuất kho 24/7</p>
             </div>
           </div>

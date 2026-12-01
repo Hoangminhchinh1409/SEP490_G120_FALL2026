@@ -1,7 +1,7 @@
 const express = require("express");
 const { rateLimit } = require("express-rate-limit");
 
-const authController = require("../controllers/authController");
+const authController = require("../controllers/auth/authController");
 const { requireAuth } = require("../middlewares/authMiddleware");
 
 const router = express.Router();

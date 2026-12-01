@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Table, Button, Input, Modal, Form, Select, InputNumber, Row, Col, Space, Card, message, Popconfirm, Tooltip } from 'antd';
 import { MapPin, Plus, Search, Edit3, Trash2, Phone, User, RefreshCw, Lock } from 'lucide-react';
 import { dispatcherApi } from '../../api/dispatcherApi';
-import LocationSearchInput, { VIETNAM_PROVINCES_2026, validateVietnamAddressText } from '../../components/common/LocationSearchInput';
+import LocationSearchInput, { VIETNAM_PROVINCES_2026, validateVietnamAddressText } from '../../components/common/inputs/LocationSearchInput';
 
 const { Option } = Select;
 

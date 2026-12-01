@@ -12,10 +12,10 @@ import {
   detectShiftType,
   isSystemAutoAssigned,
   mergeDriverTrips,
-} from "./components/shiftRegistrationHelpers";
-import ShiftRegistrationFormSection from "./components/ShiftRegistrationFormSection";
-import ShiftRegistrationCalendar from "./components/ShiftRegistrationCalendar";
-import ShiftRegistrationModals from "./components/ShiftRegistrationModals";
+} from "./shifts/shiftRegistrationHelpers";
+import ShiftRegistrationFormSection from "./shifts/ShiftRegistrationFormSection";
+import ShiftRegistrationCalendar from "./shifts/ShiftRegistrationCalendar";
+import ShiftRegistrationModals from "./shifts/ShiftRegistrationModals";
 
 export default function ShiftRegistrationPage() {
   const router = useRouter();
@@ -311,7 +311,12 @@ export default function ShiftRegistrationPage() {
     };
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await queueOfflineAction("REGISTER_SHIFT", null, null, payload);
+      await queueOfflineAction({
+        type: "REGISTER_SHIFT",
+        tripId: null,
+        stopId: null,
+        payload,
+      });
       message.info(
         "Đang mất mạng: Yêu cầu đăng ký ca cả tuần đã lưu vào hàng đợi ngoại tuyến!",
       );
@@ -458,6 +463,8 @@ export default function ShiftRegistrationPage() {
 
       <ShiftRegistrationCalendar
         selectedMonday={selectedMonday}
+        currentMonday={currentMonday}
+        onChangeWeek={setSelectedMonday}
         weekEnd={weekEnd}
         activeWeekShifts={activeWeekShifts}
         weekTripsCount={weekTripsCount}

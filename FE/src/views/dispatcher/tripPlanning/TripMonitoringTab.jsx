@@ -22,6 +22,8 @@ import { orderApi } from '../../../api/orderApi';
 
 const { Option } = Select;
 
+const RESOLVED_INCIDENT_STATUSES = ['RESOLVED', 'CLOSED', 'APPROVED', 'REJECTED', 'PAID'];
+
 export default function TripMonitoringTab({
   trips,
   incidents,
@@ -42,6 +44,10 @@ export default function TripMonitoringTab({
   onOpenReassignModal,
   isReadOnly = false
 }) {
+  const firstUnresolvedIncident = incidents.find(
+    (i) => !RESOLVED_INCIDENT_STATUSES.includes(String(i.status || '').toUpperCase())
+  );
+
   const filteredTrips = trips.filter(item => {
     const matchSearch = searchText === '' ||
       item.id?.toLowerCase().includes(searchText.toLowerCase()) ||
@@ -179,10 +185,14 @@ export default function TripMonitoringTab({
       key: 'actions',
       width: '26%',
       render: (_, record) => {
-        const tripIncident = incidents.find(i => i.trip_code === record.id && i.status === 'PENDING');
+        const tripIncident = incidents.find(
+          (i) =>
+            i.trip_code === record.id &&
+            !RESOLVED_INCIDENT_STATUSES.includes(String(i.status || '').toUpperCase())
+        );
         return (
           <Space size="small" wrap>
-            {record.needs_driver_reassign && onOpenReassignModal ? (
+            {!isReadOnly && record.needs_driver_reassign && onOpenReassignModal ? (
               <Tooltip title="Điều phối tài xế thay thế cho chuyến này">
                 <Button
                   size="small"
@@ -204,18 +214,31 @@ export default function TripMonitoringTab({
               </Tooltip>
             ) : null}
             {record.has_incident && tripIncident ? (
-              <Tooltip title="Mở cửa sổ xử lý sự cố hiện trường ngay lập tức">
-                <Button
-                  size="small"
-                  danger
-                  type="primary"
-                  icon={<AlertTriangle size={13} />}
-                  className="font-bold text-xs"
-                  onClick={() => setActiveIncidentModal(tripIncident)}
-                >
-                  Xử lý Sự cố
-                </Button>
-              </Tooltip>
+              isReadOnly ? (
+                <Tooltip title="Xem chi tiết sự cố hiện trường">
+                  <Button
+                    size="small"
+                    icon={<Eye size={13} className="text-red-500" />}
+                    className="font-semibold text-xs text-red-600 border-red-200"
+                    onClick={() => setActiveIncidentModal(tripIncident)}
+                  >
+                    Xem sự cố
+                  </Button>
+                </Tooltip>
+              ) : (
+                <Tooltip title="Mở cửa sổ xử lý sự cố hiện trường ngay lập tức">
+                  <Button
+                    size="small"
+                    danger
+                    type="primary"
+                    icon={<AlertTriangle size={13} />}
+                    className="font-bold text-xs"
+                    onClick={() => setActiveIncidentModal(tripIncident)}
+                  >
+                    Xử lý Sự cố
+                  </Button>
+                </Tooltip>
+              )
             ) : null}
             <Tooltip title="Chi tiết chuyến & Điểm dừng">
               <Button
@@ -493,7 +516,7 @@ export default function TripMonitoringTab({
       )}
 
       {/* Banner Cảnh báo sự cố hiện trường khẩn cấp */}
-      {pendingIncidentsCount > 0 && incidents[0] && (
+      {firstUnresolvedIncident && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex flex-col sm:flex-row justify-between sm:items-center gap-3 shadow-xs">
           <div className="flex items-start gap-3">
             <div className="p-2 bg-red-100 text-red-600 rounded-lg shrink-0 mt-0.5">
@@ -501,10 +524,10 @@ export default function TripMonitoringTab({
             </div>
             <div>
               <h4 className="font-bold text-red-900 text-sm">
-                Cảnh báo: Có {pendingIncidentsCount} sự cố chuyến xe đang cần xử lý khẩn cấp!
+                Cảnh báo: Có {pendingIncidentsCount || 1} sự cố chuyến xe đang cần xử lý khẩn cấp!
               </h4>
               <p className="text-xs text-red-700 mt-0.5">
-                Chuyến {incidents[0].trip_code} ({incidents[0].truck} - {incidents[0].driver}): {incidents[0].description}
+                Chuyến {firstUnresolvedIncident.trip_code} ({firstUnresolvedIncident.truck} - {firstUnresolvedIncident.driver}): {firstUnresolvedIncident.description}
               </p>
             </div>
           </div>
@@ -512,7 +535,7 @@ export default function TripMonitoringTab({
             <Button
               icon={<Eye size={15} />}
               className="font-bold shrink-0 shadow-sm text-gray-700 bg-white"
-              onClick={() => setActiveIncidentModal(incidents[0])}
+              onClick={() => setActiveIncidentModal(firstUnresolvedIncident)}
             >
               Xem chi tiết sự cố
             </Button>
@@ -522,7 +545,7 @@ export default function TripMonitoringTab({
               danger
               icon={<AlertTriangle size={15} />}
               className="font-bold shrink-0 shadow-sm"
-              onClick={() => setActiveIncidentModal(incidents[0])}
+              onClick={() => setActiveIncidentModal(firstUnresolvedIncident)}
             >
               Xử lý sự cố ngay
             </Button>
@@ -551,14 +574,14 @@ export default function TripMonitoringTab({
             </div>
             <div className="text-2xl font-bold text-red-600 mt-1 font-mono flex items-center gap-2">
               {pendingIncidentsCount}
-              {pendingIncidentsCount > 0 && <span className="text-xs font-normal text-red-500">(Xem chi tiết &rarr;)</span>}
+              {pendingIncidentsCount > 0 && <span className="text-xs font-normal text-red-500">Xem chi tiết &rarr;</span>}
             </div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="rounded-xl border-gray-100 shadow-xs" styles={{ body: { padding: '16px' } }}>
             <div className="text-xs text-amber-600 flex items-center gap-1 font-semibold">
-              <Clock size={13} /> Nguy cơ trễ hẹn (Late-risk)
+              <Clock size={13} /> Nguy cơ trễ hẹn
             </div>
             <div className="text-2xl font-bold text-amber-600 mt-1 font-mono">
               {trips.filter(t => t.is_late_risk).length}
@@ -568,7 +591,7 @@ export default function TripMonitoringTab({
         <Col xs={12} sm={6}>
           <Card className="rounded-xl border-gray-100 shadow-xs" styles={{ body: { padding: '16px' } }}>
             <div className="text-xs text-emerald-600 flex items-center gap-1 font-semibold">
-              <CheckCircle2 size={13} /> Đã hoàn thành hôm nay
+              <CheckCircle2 size={13} /> Tổng chuyến đã hoàn thành
             </div>
             <div className="text-2xl font-bold text-emerald-600 mt-1 font-mono">
               {trips.filter(t => t.status === 'COMPLETED').length}

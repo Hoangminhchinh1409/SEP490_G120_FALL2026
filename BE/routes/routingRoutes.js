@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const routingController = require('../controllers/routingController');
+const routingController = require('../controllers/routing/routingController');
 
 // Proxy bản đồ, tìm kiếm địa chỉ & tính tuyến đường VietMap v4 qua Back-end để bảo mật API keys
 router.get('/road-route', routingController.calculateRoadRoute);

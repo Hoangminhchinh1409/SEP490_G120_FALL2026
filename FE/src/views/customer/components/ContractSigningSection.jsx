@@ -60,7 +60,7 @@ export default function ContractSigningSection({
           <div>
             <div className="font-bold text-xs text-slate-800 uppercase tracking-wide flex items-center gap-1.5 mb-1.5">
               <span className="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px]">1</span>
-              Ký &amp; Tải lên bản Scan (PDF / Ảnh)
+              Ký &amp; Tải lên bản Scan PDF
             </div>
             {!(order?.contract_file || order?.contract_uploaded) ? (
               <>
@@ -82,7 +82,7 @@ export default function ContractSigningSection({
               </>
             ) : (
               <p className="text-xs text-emerald-800 leading-relaxed m-0">
-                Hợp đồng vận chuyển bản scan PDF đã được tải lên và lưu vào hồ sơ đơn hàng. Quý khách có thể đổi sang tệp khác nếu cần chỉnh sửa trước khi xe lăn bánh.
+                Hợp đồng vận chuyển bản scan PDF đã được tải lên và lưu vào hồ sơ đơn hàng.
               </p>
             )}
           </div>
@@ -93,46 +93,12 @@ export default function ContractSigningSection({
                 <div className="flex items-center gap-2">
                   <FileCheck size={18} className="text-emerald-600 shrink-0" />
                   <div>
-                    <div className="font-bold text-emerald-950 truncate max-w-[180px]">
+                    <div className="font-bold text-emerald-950 truncate max-w-[220px]">
                       {order.contract_file || 'hop-dong-da-ky.pdf'}
                     </div>
                     <div className="text-[10px] text-emerald-700">Đã tiếp nhận vào hồ sơ</div>
                   </div>
                 </div>
-                <label className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer">
-                  Đổi tệp khác
-                  <input
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        setUploadingContractScan(true);
-                        const orderId = order.id || order.order_id;
-                        const uploaded = await uploadApi.uploadToCloudinary(
-                          file,
-                          `nexlog/orders/${orderId}/contract`,
-                          { requireAuthCookie: false, trackingToken: token }
-                        );
-                        await orderApi.uploadContractFile(orderId, {
-                          file_name: file.name,
-                          file_data: uploaded.url,
-                          file_url: uploaded.url,
-                          file_size: `${(file.size / 1024 / 1024).toFixed(2)} MB`
-                        });
-                        message.success('Đã tải lên bản scan hợp đồng đã ký!');
-                        const latest = await orderApi.getOrderByToken(token);
-                        if (latest) setOrder(latest);
-                      } catch (err) {
-                        message.error(err.message || 'Lỗi khi tải tệp');
-                      } finally {
-                        setUploadingContractScan(false);
-                      }
-                    }}
-                  />
-                </label>
               </div>
             ) : (
               <label className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer shadow-sm transition-all">
@@ -140,7 +106,7 @@ export default function ContractSigningSection({
                 <span>{uploadingContractScan ? 'Đang tải lên...' : 'Tải lên Bản Scan Hợp đồng đã ký (PDF)'}</span>
                 <input
                   type="file"
-                  accept=".pdf,image/*"
+                  accept=".pdf"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -153,7 +119,7 @@ export default function ContractSigningSection({
                         `nexlog/orders/${orderId}/contract`,
                         { requireAuthCookie: false, trackingToken: token }
                       );
-                      await orderApi.uploadContractFile(orderId, {
+                      await orderApi.customerUploadContractFile(token, {
                         file_name: file.name,
                         file_data: uploaded.url,
                         file_url: uploaded.url,

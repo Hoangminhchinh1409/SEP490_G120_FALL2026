@@ -1,7 +1,7 @@
 "use client";
 import ApprovalsPage from '../../../src/views/manager/ApprovalsPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 export default function Page() {
   const { user, hasPermission } = useAuth();

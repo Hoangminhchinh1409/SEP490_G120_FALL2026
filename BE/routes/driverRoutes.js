@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const { requireAuth, requireRole } = require("../middlewares/authMiddleware");
-const driverController = require("../controllers/driverController");
+const driverController = require("../controllers/driver/driverController");
 
 // Tất cả endpoints đều yêu cầu đăng nhập và có vai trò DRIVER (hoặc ADMINISTRATOR)
 router.use(requireAuth);

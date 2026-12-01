@@ -25,18 +25,32 @@ import { adminApi } from '../../api/adminApi';
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [recentLogs, setRecentLogs] = useState([]);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const resolveMaintenanceMode = (statsData, settingsList) => {
+    if (statsData && statsData.maintenance_mode !== undefined) {
+      return statsData.maintenance_mode === true || statsData.maintenance_mode === 'true';
+    }
+    if (Array.isArray(settingsList)) {
+      const found = settingsList.find((s) => s.key === 'maintenance_mode');
+      if (found) return found.value === true || found.value === 'true';
+    }
+    return false;
+  };
 
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [statsData, logsData] = await Promise.all([
+      const [statsData, logsData, settingsList] = await Promise.all([
         adminApi.getDashboardStats(),
-        adminApi.getActivityLogs({ page: 1, limit: 6 })
+        adminApi.getActivityLogs({ page: 1, limit: 6 }),
+        adminApi.getSystemSettings().catch(() => [])
       ]);
 
       setStats(statsData || null);
       setRecentLogs(logsData?.logs || []);
+      setMaintenanceMode(resolveMaintenanceMode(statsData, settingsList));
     } catch (error) {
       console.error('Lỗi tải dữ liệu Dashboard:', error);
       message.error(error.message || 'Không thể tải thống kê Dashboard');
@@ -49,13 +63,15 @@ export default function AdminDashboard() {
     let ignore = false;
     const initData = async () => {
       try {
-        const [statsData, logsData] = await Promise.all([
+        const [statsData, logsData, settingsList] = await Promise.all([
           adminApi.getDashboardStats(),
-          adminApi.getActivityLogs({ page: 1, limit: 6 })
+          adminApi.getActivityLogs({ page: 1, limit: 6 }),
+          adminApi.getSystemSettings().catch(() => [])
         ]);
         if (!ignore) {
           setStats(statsData || null);
           setRecentLogs(logsData?.logs || []);
+          setMaintenanceMode(resolveMaintenanceMode(statsData, settingsList));
         }
       } catch (error) {
         if (!ignore) {
@@ -133,10 +149,17 @@ export default function AdminDashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 p-6 rounded-2xl shadow-md text-white border border-slate-700/50">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              Hệ thống Vận hành Trực tuyến
-            </span>
+            {maintenanceMode ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/40">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                Hệ thống đang ở chế độ bảo trì
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Hệ thống Vận hành Trực tuyến
+              </span>
+            )}
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             Tổng quan Hệ thống
@@ -308,10 +331,17 @@ export default function AdminDashboard() {
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">Giám sát sức khỏe hạ tầng, kết nối dữ liệu và bảo mật</p>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-              Hoạt động bình thường
-            </span>
+            {maintenanceMode ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                <span className="w-2 h-2 rounded-full bg-amber-500"></span>
+                Đang bảo trì
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                Hoạt động bình thường
+              </span>
+            )}
           </div>
 
           {/* Status grid */}

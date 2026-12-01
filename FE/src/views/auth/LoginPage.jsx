@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../providers/AuthProvider';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
-import { Mail, Lock, Eye, EyeOff, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, CheckCircle2, ArrowRight, AlertTriangle } from 'lucide-react';
 
 const LoginPage = () => {
   const [form, setForm] = useState({
@@ -18,6 +18,10 @@ const LoginPage = () => {
   const [resetDone] = useState(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('reset') === '1';
+  });
+  const [maintenanceMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('maintenance') === 'true';
   });
 
   const applyFieldChange = (field, value) => {
@@ -50,6 +54,18 @@ const LoginPage = () => {
         <h2 className="text-3xl font-bold text-slate-800 mb-3 tracking-tight">Chào mừng trở lại</h2>
         <p className="text-slate-500 text-lg">Đăng nhập vào hệ thống để tiếp tục công việc của bạn.</p>
       </div>
+
+      {maintenanceMode && (
+        <div className="mb-6 p-4 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-sm font-medium flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold text-amber-950">Hệ thống đang bảo trì</div>
+            <p className="text-amber-800 mt-0.5 mb-0">
+              Hệ thống đang bảo trì. Vui lòng quay lại sau. Chỉ Quản trị viên mới được phép đăng nhập trong thời gian này.
+            </p>
+          </div>
+        </div>
+      )}
 
       <form className="space-y-6" onSubmit={handleSubmit}>
         <div className="space-y-2">

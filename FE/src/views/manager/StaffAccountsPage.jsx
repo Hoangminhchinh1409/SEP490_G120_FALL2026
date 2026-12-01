@@ -85,6 +85,7 @@ export default function StaffAccountsPage() {
       } catch (error) {
         if (isMounted) {
           console.error('Lỗi khi tải danh sách tài khoản:', error);
+          message.error(error?.message || 'Không thể tải danh sách tài khoản nhân viên.');
           setLoading(false);
         }
       }
@@ -271,7 +272,7 @@ export default function StaffAccountsPage() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    const url = `${window.location.origin}/customer/order?token=${record.order_form_token}`;
+                    const url = `${window.location.origin}/f/${encodeURIComponent(record.order_form_token)}`;
                     navigator.clipboard.writeText(url);
                     message.success('Đã sao chép link đặt đơn của điều phối viên!');
                   }}
@@ -740,21 +741,27 @@ export default function StaffAccountsPage() {
                   </p>
                   <div className="mt-2 p-2 bg-white rounded-lg border border-blue-100 flex items-center justify-between gap-2">
                     <span className="font-mono text-xs text-slate-700 truncate select-all">
-                      {typeof window !== 'undefined' ? `${window.location.origin}/customer/order?token=${selectedAccount.order_form_token || 'chua-co-token'}`: `/customer/order?token=${selectedAccount.order_form_token}`}
+                      {selectedAccount.order_form_token
+                        ? (typeof window !== 'undefined'
+                            ? `${window.location.origin}/f/${encodeURIComponent(selectedAccount.order_form_token)}`
+                            : `/f/${encodeURIComponent(selectedAccount.order_form_token)}`)
+                        : 'Chưa có liên kết'}
                     </span>
-                    <Button 
-                      size="small"
-                      type="primary"
-                      icon={<Copy className="w-3.5 h-3.5" />}
-                      className="bg-blue-600 hover:bg-blue-500 rounded-lg text-xs shrink-0 flex items-center gap-1"
-                      onClick={() => {
-                        const url = `${window.location.origin}/customer/order?token=${selectedAccount.order_form_token}`;
-                        navigator.clipboard.writeText(url);
-                        message.success('Đã sao chép link đặt đơn thành công!');
-                      }}
-                    >
-                      Sao chép
-                    </Button>
+                    {selectedAccount.order_form_token && (
+                      <Button 
+                        size="small"
+                        type="primary"
+                        icon={<Copy className="w-3.5 h-3.5" />}
+                        className="bg-blue-600 hover:bg-blue-500 rounded-lg text-xs shrink-0 flex items-center gap-1"
+                        onClick={() => {
+                          const url = `${window.location.origin}/f/${encodeURIComponent(selectedAccount.order_form_token)}`;
+                          navigator.clipboard.writeText(url);
+                          message.success('Đã sao chép link đặt đơn thành công!');
+                        }}
+                      >
+                        Sao chép
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>

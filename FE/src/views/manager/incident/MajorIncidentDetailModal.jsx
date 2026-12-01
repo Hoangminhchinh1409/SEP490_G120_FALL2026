@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Tag, message, Spin } from 'antd';
 import { managerApi } from '../../../api/managerApi';
-import TripReplayModal from '../../../components/common/TripReplayModal';
+import TripReplayModal from '../../../components/common/maps/TripReplayModal';
 import {
   calculateAutoCompensation as calcCompensation,
   checkHasFrameworkContract,
@@ -598,7 +598,7 @@ export default function MajorIncidentDetailModal({
         open={isLocationMapOpen}
         onClose={() => setIsLocationMapOpen(false)}
         mode="INCIDENT_LOCATION"
-        tripId={currentData.trip_id || currentData.trip?.id || (currentData.trip_code ? parseInt(String(currentData.trip_code).replace(/\D/g, ''), 10) : null)}
+        tripId={currentData.trip_id || currentData.trip?.id || null}
         incidentInfo={{
           incident_location_lat: currentData.incident_lat ?? currentData.latitude ?? null,
           incident_location_lng: currentData.incident_lng ?? currentData.longitude ?? null,

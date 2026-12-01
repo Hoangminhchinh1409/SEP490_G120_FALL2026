@@ -6,7 +6,8 @@ export function BlogPreviewModal({
   previewArticle,
   onClose,
   setDeleteConfirmTarget,
-  handleOpenEditModal
+  handleOpenEditModal,
+  isReadOnly = false
 }) {
   if (!previewArticle) return null;
 
@@ -51,32 +52,36 @@ export function BlogPreviewModal({
             )}
           </div>
         </div>
-        <div className="p-4 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              const target = previewArticle;
-              onClose();
-              setDeleteConfirmTarget({ type: 'single', article: target });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer transition-colors"
-          >
-            <span className="material-symbols-outlined text-[16px]">delete</span>
-            <span>Xoá bài viết</span>
-          </button>
-          <div className="flex items-center gap-2">
+        <div className={`p-4 bg-surface-container-low border-t border-outline-variant/30 flex items-center ${isReadOnly ? 'justify-end' : 'justify-between'}`}>
+          {!isReadOnly && (
             <button
               type="button"
               onClick={() => {
                 const target = previewArticle;
                 onClose();
-                handleOpenEditModal(target);
+                setDeleteConfirmTarget({ type: 'single', article: target });
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-surface-container text-primary hover:bg-surface-container-high cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer transition-colors"
             >
-              <span className="material-symbols-outlined text-[16px]">edit</span>
-              <span>Chỉnh sửa</span>
+              <span className="material-symbols-outlined text-[16px]">delete</span>
+              <span>Xoá bài viết</span>
             </button>
+          )}
+          <div className="flex items-center gap-2">
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewArticle;
+                  onClose();
+                  handleOpenEditModal(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-surface-container text-primary hover:bg-surface-container-high cursor-pointer transition-colors"
+              >
+                <span className="material-symbols-outlined text-[16px]">edit</span>
+                <span>Chỉnh sửa</span>
+              </button>
+            )}
             <button
               onClick={onClose}
               className="px-5 py-2 rounded-xl text-xs font-bold bg-primary text-white cursor-pointer"

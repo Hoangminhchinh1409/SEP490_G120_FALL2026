@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../providers/AuthProvider';
-import Footer from '../components/common/Footer';
+import Footer from '../components/common/layout/Footer';
 
 export default function ManagerLayout({ children }) {
   const pathname = usePathname();
@@ -14,17 +14,18 @@ export default function ManagerLayout({ children }) {
   const allNavItems = [
     { href: '/manager', icon: 'insights', name: 'Tổng quan' },
     { href: '/manager/orders', icon: 'package_2', name: 'Khối lượng đơn' },
-    { href: '/manager/incidents', icon: 'gavel', name: 'Sự cố & Bồi thường', permission: 'INCIDENT_MANAGE' },
+    { href: '/manager/incidents', icon: 'gavel', name: 'Sự cố vận hành', permission: 'INCIDENT_MANAGE' },
+    { href: '/manager/approvals', icon: 'fact_check', name: 'Khiếu nại bồi thường', permission: 'INCIDENT_MANAGE' },
     { href: '/manager/fleet', icon: 'local_shipping', name: 'Đội xe', permission: 'FLEET_MANAGE' },
     { href: '/manager/shifts', icon: 'calendar_month', name: 'Lịch ca trực', permission: 'DRIVER_SHIFT_MANAGE' },
     { href: '/manager/vendors', icon: 'handshake', name: 'Nhà xe & Hợp đồng', permission: 'VENDOR_MANAGE' },
     { href: '/manager/blogs', icon: 'newspaper', name: 'Tin tức', permission: 'NEWS_MANAGE' },
     { href: '/manager/accounts', icon: 'manage_accounts', name: 'Tài khoản nhân viên' },
-    // Menu xem chéo được cấp quyền bởi Admin (Chỉ xem - Read-only)
-    { href: '/manager/all-orders', icon: 'assignment', name: 'Đơn hàng ĐP (Chỉ xem)', permission: 'ORDER_MANAGE', isCrossRole: true },
-    { href: '/manager/trips', icon: 'alt_route', name: 'Kế hoạch chuyến xe (Chỉ xem)', permission: 'ORDER_ASSIGN', isCrossRole: true },
-    { href: '/manager/tracking', icon: 'explore', name: 'Bản đồ giám sát GPS (Chỉ xem)', permission: 'TRIP_MONITOR', isCrossRole: true },
-    { href: '/manager/contracts', icon: 'description', name: 'Hợp đồng Vận chuyển (Chỉ xem)', permission: 'CONTRACT_MANAGE', isCrossRole: true },
+    // Menu xem chéo được cấp quyền bởi Admin (Chỉ xem)
+    { href: '/manager/all-orders', icon: 'assignment', name: 'Đơn hàng ĐP', permission: 'ORDER_MANAGE', isCrossRole: true },
+    { href: '/manager/trips', icon: 'alt_route', name: 'Kế hoạch chuyến xe', permission: 'ORDER_ASSIGN', isCrossRole: true },
+    { href: '/manager/tracking', icon: 'explore', name: 'Bản đồ giám sát GPS', permission: 'TRIP_MONITOR', isCrossRole: true },
+    { href: '/manager/contracts', icon: 'description', name: 'Hợp đồng Vận chuyển', permission: 'CONTRACT_MANAGE', isCrossRole: true },
   ];
 
   const navItems = allNavItems.filter(item => {
@@ -45,9 +46,6 @@ export default function ManagerLayout({ children }) {
 
   const isActive = (href) => {
     if (href === '/manager') return pathname === '/manager';
-    if (href === '/manager/incidents') {
-      return pathname?.startsWith('/manager/incidents') || pathname?.startsWith('/manager/approvals');
-    }
     return pathname?.startsWith(href);
   };
 
@@ -138,35 +136,8 @@ export default function ManagerLayout({ children }) {
       {/* Main Wrapper */}
       <div className="pl-64 flex flex-col min-h-screen">
         {/* Fixed Top Header */}
-        <header className="fixed top-0 left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-space-lg flex items-center justify-between border-b border-surface-container/60">
-          <div className="flex items-center gap-space-md">
-            <div className="relative flex items-center">
-              <span className="material-symbols-outlined absolute left-3 text-outline text-[18px] pointer-events-none">
-                search
-              </span>
-              <input
-                className="w-80 h-10 pl-9 pr-space-md bg-surface-container-low rounded-xl font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-1 focus:ring-secondary transition-all"
-                placeholder="Tìm kiếm mã vận đơn, xe, tài xế..."
-                type="text"
-              />
-            </div>
-          </div>
-
+        <header className="fixed top-0 left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-space-lg flex items-center justify-end border-b border-surface-container/60">
           <div className="flex items-center gap-space-lg">
-            {/* Notification */}
-            <div className="relative flex items-center">
-              <button
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors relative cursor-pointer"
-                type="button"
-                title="Thông báo hệ thống"
-              >
-                <span className="material-symbols-outlined text-[22px]">notifications</span>
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-error ring-2 ring-surface-container-lowest"></span>
-              </button>
-            </div>
-
-            <div className="h-6 w-[1px] bg-surface-container"></div>
-
             {/* User Profile Pill */}
             <div className="relative">
               <button

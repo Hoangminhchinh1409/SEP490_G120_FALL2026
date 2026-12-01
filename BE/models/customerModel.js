@@ -22,7 +22,8 @@ const mapContract = (c) => {
     id: toPlainNumber(c.id),
     customer_id: toPlainNumber(c.customer_id),
     vendor_id: toPlainNumber(c.vendor_id),
-    waiting_fee_per_hour: toPlainNumber(c.waiting_fee_per_hour),
+    waiting_fee_rate: toPlainNumber(c.waiting_fee_rate),
+    waiting_fee_per_hour: toPlainNumber(c.waiting_fee_rate ?? c.waiting_fee_per_hour),
     liability_cap: toPlainNumber(c.liability_cap),
     customer,
     vendor
@@ -69,7 +70,6 @@ const seedDefaultContracts = async () => {
       free_waiting_time: 60,
       waiting_fee_rate: 150000,
       liability_cap: 200000000,
-      signed_on: new Date('2026-01-01'),
       valid_from: new Date('2026-01-01'),
       valid_to: new Date('2026-12-31'),
       status: 'ACTIVE'
@@ -87,9 +87,9 @@ const seedDefaultContracts = async () => {
 const createContract = async (contractData) => {
   const data = { ...contractData };
   delete data.id;
+  delete data.signed_on;
   if (data.customer_id) data.customer_id = BigInt(data.customer_id);
   if (data.vendor_id) data.vendor_id = BigInt(data.vendor_id);
-  if (data.signed_on) data.signed_on = new Date(data.signed_on);
   if (data.valid_from) data.valid_from = new Date(data.valid_from);
   if (data.valid_to) data.valid_to = new Date(data.valid_to);
 

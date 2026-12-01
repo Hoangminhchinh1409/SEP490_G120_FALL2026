@@ -1,7 +1,7 @@
 "use client";
 import React from 'react';
-import Header from '../../../src/components/common/Header';
-import Footer from '@/src/components/common/Footer';
+import Header from '../../../src/components/common/layout/Header';
+import Footer from '@/src/components/common/layout/Footer';
 
 export default function GuestLayout({ children }) {
   return (

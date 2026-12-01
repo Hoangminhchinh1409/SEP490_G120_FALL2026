@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Button, Tag, Spin, message, Alert, Table, Tooltip, Progress } from 'antd';
+import { Button, Card, Result, Tag, Spin, message, Alert, Table, Tooltip, Progress } from 'antd';
 import { 
   FileText, 
   Upload, 
@@ -20,7 +20,7 @@ import { uploadApi } from '../../../src/api/uploadApi';
 import { getRecommendedDocsByCargo } from '../../../src/data/dispatcherPresets';
 import ContractSigningSection from './components/ContractSigningSection';
 import ContractPreviewModal from './components/ContractPreviewModal';
-import Footer from '@/src/components/common/Footer';
+import Footer from '@/src/components/common/layout/Footer';
 
 export default function OrderDocumentsView() {
   const params = useParams();
@@ -29,7 +29,7 @@ export default function OrderDocumentsView() {
   const token = params?.token || searchParams?.get('token') || searchParams?.get('order_code') || '';
 
   const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(token));
   const [documents, setDocuments] = useState([]);
   const [uploadingDocKey, setUploadingDocKey] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -38,12 +38,14 @@ export default function OrderDocumentsView() {
   // State upload file scan hợp đồng
   const [uploadingContractScan, setUploadingContractScan] = useState(false);
   const [contractModalOpen, setContractModalOpen] = useState(false);
-  const contractInputRef = useRef(null);
 
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      Promise.resolve().then(() => setLoading(false));
+      return;
+    }
     const loadOrder = async () => {
       try {
         setLoading(true);
@@ -249,6 +251,25 @@ export default function OrderDocumentsView() {
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <Spin size="large" />
         <p className="mt-4 text-sm text-slate-500 font-medium">Đang tải danh mục hồ sơ chứng từ cần thiết...</p>
+      </div>
+    );
+  }
+
+  if (!order) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <Card className="max-w-md w-full text-center shadow-lg rounded-2xl border-0">
+          <Result
+            status="404"
+            title="Đường link không hợp lệ"
+            subTitle="Không tìm thấy đơn hàng hoặc đường dẫn nộp chứng từ đã hết hạn."
+            extra={
+              <Button type="primary" className="bg-[#4f46e5]" onClick={() => router.push('/')}>
+                Về Trang Chủ
+              </Button>
+            }
+          />
+        </Card>
       </div>
     );
   }
@@ -558,7 +579,7 @@ export default function OrderDocumentsView() {
           {!submitted && !isDocsApproved ? (
             <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
               <span className="text-xs text-slate-500">
-                Chấp nhận định dạng: PDF, JPG, PNG, DOC (Tối đa 15MB/tệp).
+                Chấp nhận định dạng: PDF, JPG, PNG, DOC (Tối đa 10MB/tệp).
               </span>
               <Button
                 type="primary"

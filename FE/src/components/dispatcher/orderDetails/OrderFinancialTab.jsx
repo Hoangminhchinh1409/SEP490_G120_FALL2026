@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Select, InputNumber, Input, Button, Tag, message, Image } from 'antd';
-import { Plus, Trash2, CheckCircle, XCircle } from 'lucide-react';
+import { Plus, CheckCircle, XCircle } from 'lucide-react';
 import { dispatcherApi } from '../../../api/dispatcherApi';
 
 const { Option } = Select;
 
 export default function OrderFinancialTab({
   order,
+  readOnly = false,
   currentAgreedPrice,
   totalExtraFees,
   extraFees,
@@ -63,52 +64,54 @@ export default function OrderFinancialTab({
       </div>
 
       {/* Form thêm phụ phí phát sinh */}
-      <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-3">
-        <div className="font-bold text-xs text-gray-800 uppercase tracking-wide flex items-center gap-1.5">
-          <Plus size={14} className="text-indigo-600" /> Thêm phụ phí phát sinh (Sau khi chốt đơn &amp; ký hợp đồng):
-        </div>
+      {!readOnly && (
+        <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-3">
+          <div className="font-bold text-xs text-gray-800 uppercase tracking-wide flex items-center gap-1.5">
+            <Plus size={14} className="text-indigo-600" /> Thêm phụ phí phát sinh
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Select 
-            value={newFeeType} 
-            onChange={setNewFeeType} 
-            className="w-full text-xs"
-          >
-            {extraFeeTypes.map((t, idx) => {
-              const val = typeof t === 'string' ? t : t.value;
-              const lbl = typeof t === 'string' ? t : t.label;
-              return <Option key={val || idx} value={val}>{lbl}</Option>;
-            })}
-          </Select>
-          <InputNumber
-            placeholder="Nhập số tiền phát sinh..."
-            value={newFeeAmount}
-            onChange={val => setNewFeeAmount(val || 0)}
-            formatter={val => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-            parser={val => val.replace(/\$\s?|(,*)/g, '')}
-            min={0}
-            className="w-full font-bold text-indigo-700 text-xs"
-          />
-          <Input
-            placeholder="Lý do / Biên bản ghi nhận phát sinh..."
-            value={newFeeReason}
-            onChange={e => setNewFeeReason(e.target.value)}
-            className="text-xs"
-          />
-        </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Select 
+              value={newFeeType} 
+              onChange={setNewFeeType} 
+              className="w-full text-xs"
+            >
+              {extraFeeTypes.map((t, idx) => {
+                const val = typeof t === 'string' ? t : t.value;
+                const lbl = typeof t === 'string' ? t : t.label;
+                return <Option key={val || idx} value={val}>{lbl}</Option>;
+              })}
+            </Select>
+            <InputNumber
+              placeholder="Nhập số tiền phát sinh..."
+              value={newFeeAmount}
+              onChange={val => setNewFeeAmount(val || 0)}
+              formatter={val => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+              parser={val => val.replace(/\$\s?|(,*)/g, '')}
+              min={0}
+              className="w-full font-bold text-indigo-700 text-xs"
+            />
+            <Input
+              placeholder="Lý do / Biên bản ghi nhận phát sinh..."
+              value={newFeeReason}
+              onChange={e => setNewFeeReason(e.target.value)}
+              className="text-xs"
+            />
+          </div>
 
-        <div className="flex justify-end">
-          <Button 
-            type="primary" 
-            size="small" 
-            icon={<Plus size={13} />} 
-            className="bg-[#7367f0] text-xs font-semibold"
-            onClick={handleAddExtraFee}
-          >
-            Ghi nhận phụ phí
-          </Button>
+          <div className="flex justify-end">
+            <Button 
+              type="primary" 
+              size="small" 
+              icon={<Plus size={13} />} 
+              className="bg-[#7367f0] text-xs font-semibold"
+              onClick={handleAddExtraFee}
+            >
+              Ghi nhận phụ phí
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Danh sách các phụ phí đã thêm */}
       {extraFees.length > 0 && (
@@ -153,7 +156,7 @@ export default function OrderFinancialTab({
                     <span className={`font-bold font-mono text-sm ${isRejected ? 'line-through text-gray-400' : isProposed ? 'text-amber-600' : 'text-indigo-700'}`}>
                       {(Number(fee.amount) || 0).toLocaleString()} VNĐ
                     </span>
-                    {isProposed ? (
+                    {!readOnly && isProposed && (
                       <>
                         <Button
                           size="small"
@@ -176,17 +179,6 @@ export default function OrderFinancialTab({
                           Từ chối
                         </Button>
                       </>
-                    ) : (
-                      <Button 
-                        type="text" 
-                        danger 
-                        size="small" 
-                        icon={<Trash2 size={13} />} 
-                        onClick={() => {
-                          const updated = extraFees.filter(f => f.id !== fee.id);
-                          setExtraFees(updated);
-                        }}
-                      />
                     )}
                   </div>
                 </div>

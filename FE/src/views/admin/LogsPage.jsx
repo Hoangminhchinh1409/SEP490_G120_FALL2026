@@ -25,6 +25,8 @@ export default function LogsPage() {
     endDate: null,
     keyword: ''
   });
+  const [dateRange, setDateRange] = useState(null);
+  const [searchInput, setSearchInput] = useState('');
 
   // Load danh sách người dùng để lọc (BUG-ADM-12 / SRS Section 10)
   useEffect(() => {
@@ -99,6 +101,8 @@ export default function LogsPage() {
   };
 
   const handleDateChange = (dates) => {
+    setDateRange(dates || null);
+    setPagination(prev => ({ ...prev, current: 1 }));
     if (dates && dates[0] && dates[1]) {
       setFilters(prev => ({
         ...prev,
@@ -115,19 +119,24 @@ export default function LogsPage() {
   };
 
   const handleUserChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, actorId: value }));
   };
 
   const handleActionChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, action: value }));
   };
 
   const handleTargetTypeChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, targetType: value }));
   };
 
   const handleSearch = (value) => {
-    setFilters(prev => ({ ...prev, keyword: value }));
+    setSearchInput(value || '');
+    setPagination(prev => ({ ...prev, current: 1 }));
+    setFilters(prev => ({ ...prev, keyword: value || '' }));
   };
 
   const handleRefresh = () => {
@@ -135,6 +144,9 @@ export default function LogsPage() {
   };
 
   const handleResetFilters = () => {
+    setDateRange(null);
+    setSearchInput('');
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters({
       actorId: 'ALL',
       action: 'ALL',
@@ -270,6 +282,18 @@ export default function LogsPage() {
           }
         }
 
+        const formatChangeValue = (val) => {
+          if (val === null || val === undefined) return '—';
+          if (typeof val === 'object') {
+            try {
+              return JSON.stringify(val);
+            } catch {
+              return String(val);
+            }
+          }
+          return String(val);
+        };
+
         return (
           <div className="space-y-1">
             <div className="text-sm text-slate-800 font-medium">
@@ -278,7 +302,7 @@ export default function LogsPage() {
             {parsedChanges && typeof parsedChanges === 'object' && (
               <Tooltip title={JSON.stringify(parsedChanges, null, 2)}>
                 <div className="text-[11px] text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded inline-block max-w-md truncate border border-slate-100">
-                  Thay đổi: {Object.keys(parsedChanges).map(k => `${k}: ${parsedChanges[k]}`).join(', ')}
+                  Thay đổi: {Object.entries(parsedChanges).map(([k, v]) => `${k}: ${formatChangeValue(v)}`).join(', ')}
                 </div>
               </Tooltip>
             )}
@@ -328,6 +352,7 @@ export default function LogsPage() {
       {/* Filter Toolbar */}
       <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center gap-3">
         <RangePicker
+          value={dateRange}
           className="h-10 rounded-xl"
           placeholder={['Từ ngày', 'Đến ngày']}
           onChange={handleDateChange}
@@ -403,6 +428,15 @@ export default function LogsPage() {
 
         <div className="flex-1 min-w-[220px]">
           <Input.Search
+            value={searchInput}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setSearchInput(nextVal);
+              if (!nextVal) {
+                setPagination(prev => ({ ...prev, current: 1 }));
+                setFilters(prev => ({ ...prev, keyword: '' }));
+              }
+            }}
             placeholder="Tìm theo người thực hiện, lý do, hành động..."
             allowClear
             enterButton={<Search size={16} />}

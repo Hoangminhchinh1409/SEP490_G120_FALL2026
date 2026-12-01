@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 
-const fleetController = require('../controllers/fleetController');
+const fleetController = require('../controllers/fleet');
 
 // BUG-ADM-11: Bảo vệ toàn bộ endpoint của Dispatcher với requireAuth & requireRole
 // Cho phép Dispatcher (3) và Admin (1). Các vai trò khác (như Manager 2) chỉ được truy cập đọc (GET/HEAD) nếu được cấp quyền liên quan trong ma trận phân quyền
@@ -18,18 +18,15 @@ router.use(requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1], [
 ]));
 
 const requireDispatcherOrAdmin = requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1]);
-const requireManagerOrAdmin = requireRole(['MANAGER', 2, 'ADMINISTRATOR', 1]);
-const locationController = require('../controllers/locationController');
-const contractController = require('../controllers/contractController');
-const tripController = require('../controllers/tripController');
-const incidentController = require('../controllers/incidentController');
-const oversightController = require('../controllers/oversightController');
+const locationController = require('../controllers/location/locationController');
+const contractController = require('../controllers/contract/contractController');
+const tripController = require('../controllers/trip/tripController');
+const incidentController = require('../controllers/incident');
+const oversightController = require('../controllers/oversight/oversightController');
 const orderWorkflowController = require('../controllers/order/orderWorkflowController');
 
-// 1. Fleet & Drivers (BR-29: Dispatcher chỉ xem xe, chỉ Manager/Admin tạo/sửa xe)
+// 1. Fleet & Drivers (BR-29: Dispatcher chỉ xem xe; Manager tạo/sửa xe tại /api/manager/trucks)
 router.get('/fleet/trucks', fleetController.getFleetTrucks);
-router.post('/fleet/trucks', requireManagerOrAdmin, fleetController.createFleetTruck);
-router.patch('/fleet/trucks/:id', requireManagerOrAdmin, fleetController.updateFleetTruck);
 router.get('/fleet/drivers', fleetController.getFleetDrivers);
 router.patch('/fleet/drivers/:id', requireDispatcherOrAdmin, fleetController.updateFleetDriver);
 router.get('/fleet/vendors', fleetController.getFleetVendors);

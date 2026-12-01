@@ -193,11 +193,12 @@ const getLeaveRequests = async (req, res, next) => {
 const decideLeaveRequest = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { decision, comment } = req.body || {};
+    const { decision, comment, force_release } = req.body || {};
     const result = await fleetService.decideLeaveRequest({
       id,
       decision,
       comment,
+      force_release: Boolean(force_release),
       reviewerId: req.user?.id || null,
     });
     return res.status(200).json({

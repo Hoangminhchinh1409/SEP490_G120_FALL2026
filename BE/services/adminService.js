@@ -378,14 +378,19 @@ const updateUser = async (id, updateData, adminId = null, ipAddress = null) => {
     const updated = await adminModel.updateUser(numId, fieldsToUpdate);
     userModel.invalidateAuthSessionCache(numId);
 
-    // Auto-audit log
+    // Auto-audit log (strip sensitive password_hash)
+    const auditChanges = { ...fieldsToUpdate };
+    if (auditChanges.password_hash !== undefined) {
+        delete auditChanges.password_hash;
+        auditChanges.password_changed = true;
+    }
     await adminModel.createActivityLog({
         actorId: adminId,
         actorType: "USER",
         action: "UPDATE_USER",
         targetType: "USER",
         targetId: numId,
-        changes: fieldsToUpdate,
+        changes: auditChanges,
         reason: "Administrator updated user details",
         ipAddress
     });

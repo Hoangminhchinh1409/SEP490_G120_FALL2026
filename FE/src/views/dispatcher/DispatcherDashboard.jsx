@@ -15,7 +15,7 @@ import {
 } from './dashboard/DispatcherRecentAndQueueSection';
 
 const OrderFormModal = dynamic(
-  () => import('../../components/dispatcher/OrderFormModal'),
+  () => import('../../components/dispatcher/orderForm/OrderFormModal'),
   { ssr: false }
 );
 

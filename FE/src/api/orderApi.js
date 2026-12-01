@@ -154,8 +154,8 @@ export const orderApi = {
       invalidateOrdersCache();
       return data.order;
     } catch (error) {
-      console.warn('orderApi.closeOrder API note:', error);
-      return { id: orderId, status: 'CLOSED', is_closed: true };
+      console.error('orderApi.closeOrder Error:', error);
+      throw error;
     }
   },
 
@@ -326,6 +326,20 @@ export const orderApi = {
     }
   },
 
+  // 14a. Khách hàng: Tải lên tệp hợp đồng đã ký (PDF) qua token công khai
+  customerUploadContractFile: async (token, payload) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/public/${encodeURIComponent(token)}/contract-file`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return data;
+    } catch (error) {
+      console.error('orderApi.customerUploadContractFile Error:', error);
+      throw error;
+    }
+  },
+
   // 14b. Gửi email hợp đồng vận tải chính thức kèm điều khoản bổ sung & thông tin điều chỉnh cho khách hàng
   sendContractToCustomer: async (orderId, { custom_terms = [], contract_details = {}, pdf_base64 = null } = {}) => {
     try {
@@ -345,7 +359,7 @@ export const orderApi = {
     try {
       const data = await fetchWithoutAuth(`/orders/${orderId}/hardcopy-contract`, {
         method: 'PATCH',
-        body: JSON.stringify({ received, notes, postal_code })
+        body: JSON.stringify({ received, notes, received_notes: notes, postal_code })
       });
       return data;
     } catch (error) {

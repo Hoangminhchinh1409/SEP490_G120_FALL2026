@@ -1,7 +1,8 @@
 import React from 'react';
 import { Tag as AntTag, Drawer as AntDrawer, Modal as AntModal, Button as AntButton } from 'antd';
 import { Route, Clock, CheckCircle2, Printer, Download } from 'lucide-react';
-import LoadPlan3DModal from '../../../components/dispatcher/LoadPlan3DModal';
+import LoadPlan3DModal from '../../../components/dispatcher/loadPlan/LoadPlan3DModal';
+import { useAuth } from '../../../providers/AuthProvider';
 
 export function TripDetailsDrawer({ selectedTripDetails, onClose }) {
   if (!selectedTripDetails) return null;
@@ -146,9 +147,11 @@ export function TripDetailsDrawer({ selectedTripDetails, onClose }) {
   );
 }
 
-export function TripWaybillModal({ selectedTripWaybill, onClose, onPrintWaybill }) {
+export function TripWaybillModal({ selectedTripWaybill, dispatcherName, onClose, onPrintWaybill }) {
+  const { user } = useAuth();
   if (!selectedTripWaybill) return null;
 
+  const resolvedDispatcherName = dispatcherName || user?.full_name || 'Điều phối viên NEXLOG';
   const issueDate = new Date().toLocaleDateString('vi-VN');
 
   const handlePrintWindow = () => {
@@ -206,8 +209,8 @@ export function TripWaybillModal({ selectedTripWaybill, onClose, onPrintWaybill 
                 </tbody>
               </table>
               <div class="sign">
-                <div><b>ĐIỀU PHỐI VIÊN</b><br/><br/><br/>Hoàng Minh Chính</div>
-                <div><b>TÀI XẾ NHẬN LỆNH</b><br/><br/><br/>${selectedTripWaybill.driver_name}</div>
+                <div><b>ĐIỀU PHỐI VIÊN</b><br/><br/><br/>${resolvedDispatcherName}</div>
+                <div><b>TÀI XẾ NHẬN LỆNH</b><br/><br/><br/>${selectedTripWaybill.driver_name || ''}</div>
                 <div><b>NGƯỜI NHẬN HÀNG</b><br/><br/><br/>(Ký &amp; ghi rõ họ tên)</div>
               </div>
             </body>
@@ -295,7 +298,7 @@ export function TripWaybillModal({ selectedTripWaybill, onClose, onPrintWaybill 
           <div>
             <p className="font-bold">ĐIỀU PHỐI VIÊN</p>
             <p className="text-[11px] text-gray-400 mt-1">(Ký &amp; ghi rõ họ tên)</p>
-            <p className="mt-8 font-semibold text-gray-800">Hoàng Minh Chính</p>
+            <p className="mt-8 font-semibold text-gray-800">{resolvedDispatcherName}</p>
           </div>
           <div>
             <p className="font-bold">TÀI XẾ NHẬN LỆNH</p>
@@ -316,36 +319,35 @@ export function TripWaybillModal({ selectedTripWaybill, onClose, onPrintWaybill 
 export function Trip3DModal({ selectedTrip3D, onClose }) {
   if (!selectedTrip3D) return null;
 
+  const tripOrders =
+    Array.isArray(selectedTrip3D.orders_data) && selectedTrip3D.orders_data.length > 0
+      ? selectedTrip3D.orders_data
+      : (Array.isArray(selectedTrip3D.orders) ? selectedTrip3D.orders : []).map((ord) => ({
+          order_id: typeof ord === 'string' ? ord : ord?.order_code || ord?.id || '',
+          customer: selectedTrip3D.customer || '',
+          weight: selectedTrip3D.total_weight ?? selectedTrip3D.weight ?? 0,
+          package_count: selectedTrip3D.package_count || 1,
+          dropoff: selectedTrip3D.dropoff || ''
+        }));
+
   return (
     <LoadPlan3DModal
       open={Boolean(selectedTrip3D)}
       trip={{
-        trip_code: selectedTrip3D.id || selectedTrip3D.trip_code || 'TR261026-009',
-        plate: selectedTrip3D.plate || '29C-456.78',
-        truck_model: selectedTrip3D.truck_model || 'Hyundai 2.5 t',
-        box_dim: selectedTrip3D.box_dim || 'Thùng 4,2 × 1,9 × 1,9 m',
-        max_payload: selectedTrip3D.max_payload || 2500,
-        total_weight: selectedTrip3D.total_weight || selectedTrip3D.weight || 1450,
-        orders_count: selectedTrip3D.orders_count || (selectedTrip3D.orders ? selectedTrip3D.orders.length : 1),
-        stops_count: selectedTrip3D.stops ? selectedTrip3D.stops.length : 1,
-        total_volume: selectedTrip3D.total_volume || selectedTrip3D.volume || 3.4,
-        max_volume: selectedTrip3D.max_volume || 15.2,
-        orders: selectedTrip3D.orders_data && selectedTrip3D.orders_data.length > 0
-          ? selectedTrip3D.orders_data
-          : [
-              {
-                order_id: selectedTrip3D.orders?.[0] || selectedTrip3D.id || 'NEX-140280',
-                customer: selectedTrip3D.customer || 'Khách hàng vận tải',
-                weight: selectedTrip3D.total_weight || 700,
-                package_count: selectedTrip3D.orders_count || 4,
-                length_cm: 110,
-                width_cm: 90,
-                height_cm: 85,
-                dropoff: selectedTrip3D.dropoff || 'Điểm giao'
-              }
-            ],
+        ...selectedTrip3D,
+        trip_code: selectedTrip3D.id || selectedTrip3D.trip_code || '',
+        plate: selectedTrip3D.plate || '',
+        truck_model: selectedTrip3D.truck_model || '',
+        box_dim: selectedTrip3D.box_dim || '',
+        max_payload: selectedTrip3D.max_payload || 0,
+        total_weight: selectedTrip3D.total_weight ?? selectedTrip3D.weight ?? 0,
+        orders_count: selectedTrip3D.orders_count || (selectedTrip3D.orders ? selectedTrip3D.orders.length : 0),
+        stops_count: selectedTrip3D.stops ? selectedTrip3D.stops.length : 0,
+        total_volume: selectedTrip3D.total_volume ?? selectedTrip3D.volume ?? 0,
+        max_volume: selectedTrip3D.max_volume || 0,
+        orders: tripOrders,
         assignment_stops: selectedTrip3D.stops || [],
-        is_multi_drop: (selectedTrip3D.stops && selectedTrip3D.stops.filter(s => s.type === 'DROPOFF').length > 1)
+        is_multi_drop: Boolean(selectedTrip3D.stops && selectedTrip3D.stops.filter(s => s.type === 'DROPOFF').length > 1)
       }}
       onClose={onClose}
     />
@@ -353,4 +355,4 @@ export function Trip3DModal({ selectedTrip3D, onClose }) {
 }
 
 // Re-export TripReplayModal chuẩn hóa tích hợp bản đồ VietMap số & Telemetry
-export { default as TripReplayModal } from '../../../components/common/TripReplayModal';
+export { default as TripReplayModal } from '../../../components/common/maps/TripReplayModal';

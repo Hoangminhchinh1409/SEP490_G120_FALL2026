@@ -246,7 +246,8 @@ const sendContractToCustomer = async (req, res) => {
 const confirmHardcopyContractReceived = async (req, res) => {
   try {
     const { id } = req.params;
-    const { received_notes, postal_code } = req.body;
+    const { received_notes, notes, postal_code } = req.body || {};
+    const effectiveNotes = received_notes ?? notes ?? '';
 
     const currentOrder = await findOrderByIdentifier(id, false);
     if (!currentOrder) {
@@ -261,7 +262,7 @@ const confirmHardcopyContractReceived = async (req, res) => {
       });
     }
 
-    const codeToVerify = (postal_code || received_notes || '').trim();
+    const codeToVerify = (postal_code || effectiveNotes || '').trim();
     if (!codeToVerify) {
       return res.status(400).json({
         message: 'Vui lòng nhập mã bưu điện / mã vận đơn chuyển phát nhanh để hệ thống xác minh!'
@@ -395,8 +396,31 @@ const issueInvoiceToAccounting = async (req, res) => {
   }
 };
 
+// 9a. KHÁCH HÀNG CÔNG KHAI TẢI TỆP HỢP ĐỒNG PDF ĐÃ KÝ QUA TRACKING TOKEN (KHÔNG CẦN ĐĂNG NHẬP NHÂN VIÊN)
+const customerUploadContractFile = async (req, res) => {
+  try {
+    const cleanToken = String(req.params.token || '').trim();
+    if (!cleanToken) {
+      return res.status(400).json({ message: 'Thiếu mã xác thực đơn hàng.' });
+    }
+    const order = await prisma.orders.findFirst({
+      where: { tracking_token: cleanToken },
+      select: { id: true }
+    });
+    if (!order) {
+      return res.status(404).json({ message: 'Liên kết đơn hàng không hợp lệ hoặc đã hết hạn.' });
+    }
+    req.params.id = String(order.id);
+    return uploadContractFile(req, res);
+  } catch (err) {
+    console.error('customerUploadContractFile Error:', err);
+    return res.status(500).json({ message: err.message || 'Lỗi khi tải lên hợp đồng khách hàng' });
+  }
+};
+
 module.exports = {
   uploadContractFile,
+  customerUploadContractFile,
   sendContractToCustomer,
   confirmHardcopyContractReceived,
   issueInvoiceToAccounting

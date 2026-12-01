@@ -1,8 +1,8 @@
 "use client";
 import BlogManagementPage from '../../../src/views/manager/BlogManagementPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
-import ReadOnlyBanner from '../../../src/components/common/ReadOnlyBanner';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
+import ReadOnlyBanner from '../../../src/components/common/feedback/ReadOnlyBanner';
 
 export default function DispatcherBlogsPage() {
   const { user, hasPermission } = useAuth();

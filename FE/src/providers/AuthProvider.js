@@ -6,6 +6,7 @@ import React, {
     useState,
     useEffect,
     useRef,
+    useCallback,
 } from "react";
 
 import { useRouter } from "next/navigation";
@@ -69,13 +70,13 @@ export const AuthProvider = ({ children }) => {
     // Đánh dấu user đã thực hiện login/logout
     const authActionRef = useRef(false);
 
-    const setUser = (nextUser) => {
+    const setUser = useCallback((nextUser) => {
         setUserState((prev) => {
             const resolved = typeof nextUser === "function" ? nextUser(prev) : nextUser;
             writeCachedUser(resolved);
             return resolved;
         });
-    };
+    }, []);
 
     // Kiểm tra đăng nhập khi mở ứng dụng
     useEffect(() => {
@@ -105,7 +106,7 @@ export const AuthProvider = ({ children }) => {
         };
 
         initializeAuth();
-    }, []);
+    }, [setUser]);
 
     // Chuyển hướng theo role
     const redirectByRole = (roleId) => {

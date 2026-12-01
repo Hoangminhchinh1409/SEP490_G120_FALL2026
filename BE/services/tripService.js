@@ -806,6 +806,7 @@ const createTrip = async (payload, userId = 1) => {
   });
 
   // 7. Thông báo cho tài xế về chuyến xe mới (UC-14, UC-29, MSG17)
+  let primaryDriverPhone = null;
   const targetDriverIds = [driverId, secondaryDriverId].filter(Boolean);
   if (targetDriverIds.length > 0 && allocation_type !== "VENDOR") {
     try {
@@ -813,8 +814,14 @@ const createTrip = async (payload, userId = 1) => {
       for (const dId of targetDriverIds) {
         const driverProf = await prisma.driver_profiles.findUnique({
           where: { id: BigInt(Number(dId)) },
-          select: { user_account_id: true },
+          select: {
+            user_account_id: true,
+            users: { select: { phone: true } },
+          },
         });
+        if (Number(dId) === Number(driverId) && driverProf?.users?.phone) {
+          primaryDriverPhone = driverProf.users.phone;
+        }
         if (driverProf?.user_account_id) {
           await driverModel.createSystemNotification({
             userAccountId: Number(driverProf.user_account_id),
@@ -835,13 +842,20 @@ const createTrip = async (payload, userId = 1) => {
     const matchedCargo = Array.isArray(matchedOrder?.order_cargos)
       ? matchedOrder.order_cargos[0]
       : matchedOrder?.order_cargos;
+    const lastStopPlannedArrival =
+      resolvedStopsData[resolvedStopsData.length - 1]?.planned_arrival ||
+      new Date(resolvedPlannedStart.getTime() + (parsedDuration || 60) * 60000);
+    const etaVnDate = new Date(new Date(lastStopPlannedArrival).getTime() + 7 * 3600 * 1000);
+    const resolvedPlannedEta = Number.isNaN(etaVnDate.getTime())
+      ? null
+      : `${String(etaVnDate.getUTCHours()).padStart(2, "0")}:${String(etaVnDate.getUTCMinutes()).padStart(2, "0")}`;
     zaloService
       .sendOpsTripNotification({
         tripCode,
         orderCode: matchedOrder?.order_code || order_code,
         truckPlate: cleanPlate,
         driverName: cleanDriverName,
-        driverPhone: "0912.345.678",
+        driverPhone: primaryDriverPhone || "",
         pickupAddress:
           rawStops.find(
             (s) =>
@@ -856,7 +870,7 @@ const createTrip = async (payload, userId = 1) => {
           )?.address ||
           matchedOrder?.delivery_address ||
           "Điểm giao nhận",
-        plannedEta: "08:30",
+        plannedEta: resolvedPlannedEta || "",
         weightKg: matchedCargo?.actual_weight_kg || 2150,
       })
       .catch((err) =>

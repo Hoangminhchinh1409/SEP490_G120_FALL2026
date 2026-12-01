@@ -1,13 +1,13 @@
 const express = require('express');
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 
-const fleetController = require('../controllers/fleetController');
-const oversightController = require('../controllers/oversightController');
-const incidentController = require('../controllers/incidentController');
-const tripController = require('../controllers/tripController');
-const contractController = require('../controllers/contractController');
-const locationController = require('../controllers/locationController');
-const blogController = require('../controllers/blogController');
+const fleetController = require('../controllers/fleet');
+const oversightController = require('../controllers/oversight/oversightController');
+const incidentController = require('../controllers/incident');
+const tripController = require('../controllers/trip/tripController');
+const contractController = require('../controllers/contract/contractController');
+const locationController = require('../controllers/location/locationController');
+const blogController = require('../controllers/blog/blogController');
 
 const router = express.Router();
 

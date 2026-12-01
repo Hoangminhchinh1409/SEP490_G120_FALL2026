@@ -26,31 +26,25 @@ const {
   rejectOrderDocument,
   approveWebOrderDocuments,
   uploadContractFile,
+  customerUploadContractFile,
   uploadOrderDocuments,
   issueInvoiceToAccounting,
   sendContractToCustomer,
   confirmHardcopyContractReceived
-} = require('../controllers/orderController');
+} = require('../controllers/order');
 
 const router = express.Router();
-const locationController = require('../controllers/locationController');
+const locationController = require('../controllers/location/locationController');
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 const requireDispatcherOrAdmin = [requireAuth, requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1])];
 
-const requireDispatcherOnly = (req, res, next) => {
-  const roleId = Number(req.user?.role_id);
-  const roleName = String(req.user?.role || '').toUpperCase();
-  if (roleId === 3 || roleName === 'DISPATCHER') {
-    return next();
-  }
-  return res.status(403).json({
-    message: 'Forbidden: You do not have permission to access this resource',
-    code: 'MSG_FORBIDDEN'
-  });
-};
-
-// 1. Lấy danh sách đơn hàng (Chỉ dành riêng cho Điều phối viên - BUG-OL-01)
-router.get('/', requireAuth, requireDispatcherOnly, getAllOrders);
+// 1. Lấy danh sách đơn hàng (Điều phối viên, Quản trị viên, và Quản lý có quyền xem chéo)
+router.get(
+  '/',
+  requireAuth,
+  requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
+  getAllOrders
+);
 
 // 1b. Webhook Vendor cập nhật trạng thái đơn thuê ngoài tự động (API-07)
 const vendorWebhookLimiter = rateLimit({
@@ -114,6 +108,9 @@ const claimSubmitLimiter = rateLimit({
 
 // 5. Khách hàng: Upload hồ sơ chứng từ liên quan (Public)
 router.post('/customer-upload-docs/:token', customerUploadDocuments);
+
+// 5.1 Khách hàng: Upload bản scan hợp đồng PDF đã ký qua token công khai (Public)
+router.post('/public/:token/contract-file', customerUploadContractFile);
 
 // 5a. Khách hàng: Gửi yêu cầu bồi thường thiệt hại hàng hóa từ Tracking Page (Public, <= 14 ngày - BR-59)
 router.post('/customer-claim/:token', claimSubmitLimiter, submitGuestClaimByToken);
