@@ -125,6 +125,18 @@ export default function DriverDashboardModals({
   setDocsModalOpen
 }) {
   const { message } = App.useApp();
+  const activeOrderCargos =
+    Array.isArray(activeStopTarget?.order?.order_cargos) &&
+    activeStopTarget.order.order_cargos.length > 0
+      ? activeStopTarget.order.order_cargos
+      : activeStopTarget?.order?.cargos
+        ? [activeStopTarget.order.cargos]
+        : [];
+  const orderTotalPackages = activeOrderCargos.reduce(
+    (sum, c) => sum + Number(c?.quantity || 0),
+    0,
+  );
+  const maxPackages = orderTotalPackages > 0 ? orderTotalPackages : 9999;
   return (
     <>
       {/* MODAL 0: XÁC NHẬN NHẬN CHUYẾN */}
@@ -247,6 +259,11 @@ export default function DriverDashboardModals({
               <label className="font-bold text-slate-800 block mb-1">Số kiện bốc (*)</label>
               <InputNumber 
                 min={1} 
+                max={maxPackages}
+                precision={0}
+                maxLength={4}
+                placeholder={orderTotalPackages > 0 ? `Tối đa ${orderTotalPackages}` : "VD: 20"}
+                parser={(val) => String(val || '').replace(/[^\d]/g, '').slice(0, 4)}
                 value={loadedPackages} 
                 onChange={setLoadedPackages} 
                 className="w-full"
@@ -256,17 +273,33 @@ export default function DriverDashboardModals({
               <label className="font-bold text-slate-800 block mb-1">Khối lượng (kg) (*)</label>
               <InputNumber 
                 min={1} 
+                max={Number(tripData?.trip?.truck?.allowed_payload) || 4000}
+                precision={2}
+                maxLength={6}
+                placeholder="VD: 850"
+                parser={(val) => {
+                  const cleaned = String(val || '').replace(/[^0-9.]/g, '');
+                  const [intPart = '', decPart] = cleaned.split('.');
+                  return decPart !== undefined ? `${intPart.slice(0, 5)}.${decPart.slice(0, 2)}` : intPart.slice(0, 5);
+                }}
                 value={loadedWeight} 
                 onChange={setLoadedWeight} 
                 className="w-full"
               />
             </div>
           </div>
-          {tripData?.trip?.truck && (
-            <span className="text-[11px] text-slate-600 block">
-              Tải trọng cho phép của xe: <b>{tripData.trip.truck.allowed_payload} kg</b>
-            </span>
-          )}
+          <div className="space-y-0.5 text-[11px] text-slate-600">
+            {orderTotalPackages > 0 && (
+              <span className="block">
+                Số kiện theo đơn hàng: <b>{orderTotalPackages} kiện</b>
+              </span>
+            )}
+            {tripData?.trip?.truck && (
+              <span className="block">
+                Tải trọng cho phép của xe: <b>{tripData.trip.truck.allowed_payload} kg</b>
+              </span>
+            )}
+          </div>
         </div>
       </Modal>
 
@@ -521,6 +554,11 @@ export default function DriverDashboardModals({
                 </label>
                 <InputNumber
                   min={1}
+                  max={maxPackages}
+                  precision={0}
+                  maxLength={4}
+                  placeholder={orderTotalPackages > 0 ? `Tối đa ${orderTotalPackages}` : "VD: 20"}
+                  parser={(val) => String(val || '').replace(/[^\d]/g, '').slice(0, 4)}
                   value={deliveredPackages}
                   onChange={setDeliveredPackages}
                   className="w-full"

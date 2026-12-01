@@ -7,6 +7,7 @@ import {
   Clock,
   FileText,
   Calendar,
+  Box,
 } from "lucide-react";
 import DriverDeviceGpsCard from "./DriverDeviceGpsCard";
 import {
@@ -23,6 +24,7 @@ export default function DriverTripDetailsSection({
   truck,
   message,
   onOpenDocs,
+  onOpenLoadPlan,
 }) {
   return (
     <>
@@ -33,8 +35,15 @@ export default function DriverTripDetailsSection({
         </h2>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
+            onClick={onOpenLoadPlan}
+            className="bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
+          >
+            <Box size={11} /> Sơ đồ 3D
+          </button>
+          <button
             onClick={onOpenDocs}
-            className="bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm transition-colors"
+            className="bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
           >
             <FileText size={11} /> Chứng từ
           </button>
@@ -172,16 +181,41 @@ export default function DriverTripDetailsSection({
                   <p className="text-[11px] text-slate-300/80">
                     {stop.location?.address}
                   </p>
-                  {stop.order && (
-                    <div className="text-[10px] text-blue-200 mt-0.5 flex items-center gap-2">
-                      <span>
-                        Đơn: <b>{stop.order.order_code}</b>
-                      </span>
-                      {stop.order.receiver_name && (
-                        <span>• Nhận: {stop.order.receiver_name}</span>
-                      )}
-                    </div>
-                  )}
+                  {stop.order && (() => {
+                    const cargoList = Array.isArray(stop.order.order_cargos) && stop.order.order_cargos.length > 0
+                      ? stop.order.order_cargos
+                      : stop.order.cargos
+                        ? [stop.order.cargos]
+                        : [];
+                    const totalWeightKg = cargoList.reduce(
+                      (sum, c) => sum + Number(c?.actual_weight_kg ?? c?.chargeable_weight_kg ?? 0),
+                      0,
+                    );
+                    const totalQty = cargoList.reduce(
+                      (sum, c) => sum + Number(c?.quantity ?? 0),
+                      0,
+                    );
+                    return (
+                      <div className="text-[10px] text-blue-200 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          Đơn: <b>{stop.order.order_code}</b>
+                        </span>
+                        {stop.order.receiver_name && (
+                          <span>• Nhận: {stop.order.receiver_name}</span>
+                        )}
+                        {(totalWeightKg > 0 || totalQty > 0) && (
+                          <span>
+                            • Hàng:{' '}
+                            <b>
+                              {totalQty > 0 ? `${totalQty} kiện` : ''}
+                              {totalQty > 0 && totalWeightKg > 0 ? ' • ' : ''}
+                              {totalWeightKg > 0 ? `${totalWeightKg.toLocaleString('vi-VN')} kg` : ''}
+                            </b>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );

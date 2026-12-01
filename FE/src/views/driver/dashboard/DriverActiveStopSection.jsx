@@ -1,5 +1,5 @@
 "use client";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Tag, Button } from "antd";
 import {
@@ -10,15 +10,21 @@ import {
   Navigation2,
   Clock,
   DollarSign,
+  Lock,
+  Truck,
+  ArrowRight,
 } from "lucide-react";
 import {
   isPickupStop,
   isDropoffStop,
   formatStopStatus,
+  getTripExecutionLockReason,
 } from "./driverDashboardHelpers";
 
 export default function DriverActiveStopSection({
   trip,
+  allTrips = [],
+  onSelectTrip,
   currentStop,
   actionLoading,
   onOpenExtraFee,
@@ -30,6 +36,14 @@ export default function DriverActiveStopSection({
   onLeftStop,
   onCompleteReset,
 }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const executionLock = getTripExecutionLockReason(trip, allTrips, nowMs);
+
   return (
     <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3 mb-4 shadow-2xl">
       {/* Header Toolbar: Title on left, Action pills on right */}
@@ -41,15 +55,17 @@ export default function DriverActiveStopSection({
 
         {trip.status !== "Completed" && (
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => onOpenExtraFee(currentStop)}
-              style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-              className="text-[10px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 px-2 py-1 rounded-lg border border-amber-500/35 transition-all shrink-0 active:scale-95 shadow-sm"
-              title="Đề xuất phụ phí phát sinh"
-            >
-              <DollarSign size={11} className="text-amber-400 shrink-0" />
-              <span>Đề xuất phí</span>
-            </button>
+            {!executionLock.locked && (
+              <button
+                onClick={() => onOpenExtraFee(currentStop)}
+                style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                className="text-[10px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 px-2 py-1 rounded-lg border border-amber-500/35 transition-all shrink-0 active:scale-95 shadow-sm"
+                title="Đề xuất phụ phí phát sinh"
+              >
+                <DollarSign size={11} className="text-amber-400 shrink-0" />
+                <span>Đề xuất phí</span>
+              </button>
+            )}
 
             <Link
               href={`/driver/incidents?trip_id=${trip.id}`}
@@ -121,6 +137,73 @@ export default function DriverActiveStopSection({
             </button>
           </div>
 
+          {/* Khóa thao tác nếu đang có chuyến khác chạy dở hoặc chưa tới trước giờ khởi hành 4 tiếng */}
+          {executionLock.locked ? (
+            (() => {
+              const isParallel = executionLock.reasonType === "PARALLEL_TRIP";
+              const countdownText = !isParallel ? executionLock.countdownText : "";
+
+              return (
+                <div className="p-3.5 rounded-2xl bg-white border border-blue-200/80 shadow-xs space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div
+                        className={`p-2 rounded-xl border shrink-0 ${
+                          isParallel
+                            ? "bg-amber-50 border-amber-200 text-amber-600"
+                            : "bg-blue-50 border-blue-200 text-blue-600"
+                        }`}
+                      >
+                        {isParallel ? <Truck size={16} /> : <Lock size={16} />}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 text-xs leading-snug">
+                          {isParallel
+                            ? `Đang có chuyến ${executionLock.blockingTripCode} chưa hoàn thành`
+                            : "Chưa tới giờ mở thao tác chuyến xe"}
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                          {isParallel
+                            ? "Vui lòng hoàn tất chuyến hiện tại trước khi bắt đầu chuyến này."
+                            : "Hệ thống tự động mở thao tác trước giờ khởi hành 4 tiếng."}
+                        </p>
+                      </div>
+                    </div>
+                    {countdownText && (
+                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[10px] whitespace-nowrap">
+                        {countdownText}
+                      </span>
+                    )}
+                  </div>
+
+                  {!isParallel && (
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                      <div className="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-200/70">
+                        <span className="text-slate-500 block text-[10px]">Giờ khởi hành</span>
+                        <b className="text-slate-800">{executionLock.plannedStartText}</b>
+                      </div>
+                      <div className="bg-blue-50/70 rounded-xl px-2.5 py-1.5 border border-blue-200/70">
+                        <span className="text-blue-600 block text-[10px]">Mở khóa lúc</span>
+                        <b className="text-blue-800">{executionLock.unlockAtText}</b>
+                      </div>
+                    </div>
+                  )}
+
+                  {isParallel && executionLock.blockingTripId && onSelectTrip && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTrip(executionLock.blockingTripId)}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <span>Chuyển tới chuyến {executionLock.blockingTripCode}</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  )}
+                </div>
+              );
+            })()
+          ) : (
+            <>
           {/* 4-Step Progress Stepper (BR-36, Workflow Spec Giai đoạn 3) */}
           <div className="bg-slate-900/60 p-3 rounded-2xl border border-slate-700/80 mb-2">
             <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2 flex justify-between items-center">
@@ -307,6 +390,8 @@ export default function DriverActiveStopSection({
                 </span>
               </div>
             </Button>
+          )}
+            </>
           )}
         </div>
       )}

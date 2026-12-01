@@ -90,6 +90,70 @@ export const formatDuration = (minutes) => {
   return `${m}p`;
 };
 
+export const TRIP_UNLOCK_BEFORE_HOURS = 4;
+
+export const getTripExecutionLockReason = (trip, allTrips = [], nowMs = Date.now()) => {
+  if (!trip) return { locked: false };
+  const normStatus = String(trip.status || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "_");
+
+  if (normStatus === "IN_PROGRESS" || normStatus === "COMPLETED" || normStatus === "CANCELLED") {
+    return { locked: false };
+  }
+
+  const activeOther = (allTrips || []).find((other) => {
+    if (!other || other.id === trip.id) return false;
+    const otherStatus = String(other.status || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_");
+    return otherStatus === "IN_PROGRESS";
+  });
+
+  if (activeOther) {
+    const otherCode = activeOther.trip_code || `#${activeOther.id}`;
+    return {
+      locked: true,
+      reasonType: "PARALLEL_TRIP",
+      blockingTripId: activeOther.id,
+      blockingTripCode: otherCode,
+      message: `Bạn đang có chuyến ${otherCode} đang chạy dở. Vui lòng hoàn tất chuyến hiện tại trước khi bắt đầu chuyến khác.`,
+    };
+  }
+
+  if (trip.planned_start) {
+    const unlockAtMs =
+      new Date(trip.planned_start).getTime() - TRIP_UNLOCK_BEFORE_HOURS * 3600 * 1000;
+    if (Number.isFinite(unlockAtMs) && nowMs < unlockAtMs) {
+      const unlockAtText = formatTripDateTime(new Date(unlockAtMs).toISOString());
+      const plannedStartText = formatTripDateTime(trip.planned_start);
+      const totalMins = Math.max(1, Math.ceil((unlockAtMs - nowMs) / 60000));
+      const days = Math.floor(totalMins / 1440);
+      const hours = Math.floor((totalMins % 1440) / 60);
+      const mins = totalMins % 60;
+      const countdownText =
+        days > 0
+          ? `Còn ${days} ngày ${hours} giờ`
+          : hours > 0
+            ? `Còn ${hours} giờ ${mins} phút`
+            : `Còn ${mins} phút`;
+      return {
+        locked: true,
+        reasonType: "TOO_EARLY",
+        unlockAtMs,
+        unlockAtText,
+        plannedStartText,
+        countdownText,
+        message: `Chuyến xe dự kiến khởi hành lúc ${plannedStartText}. Thao tác sẽ tự động mở trước ${TRIP_UNLOCK_BEFORE_HOURS} tiếng (từ ${unlockAtText}).`,
+      };
+    }
+  }
+
+  return { locked: false };
+};
+
 // Helper lấy tọa độ GPS
 export const getCurrentGps = () => {
   return new Promise((resolve) => {

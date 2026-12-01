@@ -244,15 +244,53 @@ export function useDriverDashboardActions({
       message.error("Hãy chụp rõ số chì và biển số xe, rồi nhập số chì");
       return;
     }
-    if (!loadedPackages || !loadedWeight) {
-      message.error("Vui lòng nhập số kiện và khối lượng hàng bốc thực tế");
+    const activeOrderCargos =
+      Array.isArray(activeStopTarget?.order?.order_cargos) &&
+      activeStopTarget.order.order_cargos.length > 0
+        ? activeStopTarget.order.order_cargos
+        : activeStopTarget?.order?.cargos
+          ? [activeStopTarget.order.cargos]
+          : [];
+    const orderTotalPackages = activeOrderCargos.reduce(
+      (sum, c) => sum + Number(c?.quantity || 0),
+      0,
+    );
+    const maxAllowedPackages = orderTotalPackages > 0 ? orderTotalPackages : 9999;
+
+    const pkgNum = Number(loadedPackages);
+    const weightNum = Number(loadedWeight);
+    if (
+      loadedPackages === null ||
+      loadedPackages === undefined ||
+      loadedPackages === "" ||
+      !Number.isFinite(pkgNum) ||
+      !Number.isInteger(pkgNum) ||
+      pkgNum < 1 ||
+      pkgNum > maxAllowedPackages
+    ) {
+      message.error(
+        orderTotalPackages > 0
+          ? `Số kiện bốc phải là số nguyên từ 1 đến ${orderTotalPackages} kiện (theo đơn hàng)`
+          : "Số kiện bốc phải là số nguyên từ 1 đến 9.999",
+      );
+      return;
+    }
+    if (
+      loadedWeight === null ||
+      loadedWeight === undefined ||
+      loadedWeight === "" ||
+      !Number.isFinite(weightNum) ||
+      weightNum < 1 ||
+      weightNum > 50000
+    ) {
+      message.error("Khối lượng hàng bốc không hợp lệ (tối thiểu 1 kg)");
       return;
     }
 
-    const truckPayload = targetTrip.truck?.allowed_payload || 5000;
-    if (parseFloat(loadedWeight) > truckPayload) {
+    const truckPayload = Number(targetTrip.truck?.allowed_payload) || 5000;
+    if (weightNum > truckPayload) {
       message.error(
-        `Tổng khối lượng ${loadedWeight} kg vượt tải trọng cho phép ${truckPayload} kg của xe.`,
+        `Tổng khối lượng ${weightNum} kg vượt tải trọng cho phép ${truckPayload} kg của xe.`,
       );
       return;
     }
@@ -338,6 +376,37 @@ export function useDriverDashboardActions({
 
     if (!docsHandedOver) {
       message.error("Vui lòng xác nhận đã bàn giao đủ chứng từ");
+      return;
+    }
+
+    const activeOrderCargos =
+      Array.isArray(activeStopTarget?.order?.order_cargos) &&
+      activeStopTarget.order.order_cargos.length > 0
+        ? activeStopTarget.order.order_cargos
+        : activeStopTarget?.order?.cargos
+          ? [activeStopTarget.order.cargos]
+          : [];
+    const orderTotalPackages = activeOrderCargos.reduce(
+      (sum, c) => sum + Number(c?.quantity || 0),
+      0,
+    );
+    const maxAllowedPackages = orderTotalPackages > 0 ? orderTotalPackages : 9999;
+
+    const deliveredPkgNum = Number(deliveredPackages);
+    if (
+      deliveredPackages === null ||
+      deliveredPackages === undefined ||
+      deliveredPackages === "" ||
+      !Number.isFinite(deliveredPkgNum) ||
+      !Number.isInteger(deliveredPkgNum) ||
+      deliveredPkgNum < 1 ||
+      deliveredPkgNum > maxAllowedPackages
+    ) {
+      message.error(
+        orderTotalPackages > 0
+          ? `Số kiện đã giao phải là số nguyên từ 1 đến ${orderTotalPackages} kiện (theo đơn hàng)`
+          : "Số kiện đã giao thực tế phải là số nguyên từ 1 đến 9.999",
+      );
       return;
     }
 

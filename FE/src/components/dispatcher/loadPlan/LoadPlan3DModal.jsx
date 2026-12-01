@@ -295,46 +295,50 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
       onCancel={onClose}
       footer={null}
       width={1160}
+      style={{ maxWidth: 'calc(100vw - 16px)', margin: '8px auto' }}
       centered
       closable={false}
       styles={{ body: { padding: '0px' } }}
       className="load-plan-3d-modal"
     >
-      <div className="bg-white rounded-lg overflow-hidden border border-gray-300 font-sans text-gray-800">
+      <div className="bg-white rounded-lg overflow-hidden border border-gray-300 font-sans text-gray-800 flex flex-col max-h-[88vh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-gray-200 flex items-center justify-between bg-white">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
-              <Box size={22} className="text-indigo-600" />
-              Xếp hàng 3D – Chuyến {tripCode}
+        <div className="p-3 sm:p-5 border-b border-gray-200 flex items-center justify-between gap-2 bg-white shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-xl font-bold text-gray-900 tracking-tight flex items-center gap-1.5 sm:gap-2 truncate">
+              <Box size={18} className="text-indigo-600 shrink-0" />
+              <span className="truncate">Xếp hàng 3D – {tripCode}</span>
             </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5 truncate">
               Thuật toán <b>3D Extreme-Point + LIFO Layer Bin Packing</b>
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {canEditLayout && Object.keys(manualOverrides).length > 0 && (
               <>
-                <Button danger onClick={handleResetAutoLayout} className="h-9 font-semibold rounded">
-                  Đặt lại xếp tự động
+                <Button danger onClick={handleResetAutoLayout} className="h-8 sm:h-9 px-2.5 sm:px-4 text-xs sm:text-sm font-semibold rounded">
+                  Đặt lại
                 </Button>
                 <Button
                   type="primary"
                   onClick={handleSaveCustomLayout}
-                  className="h-9 px-5 font-semibold bg-indigo-600 hover:bg-indigo-700 rounded"
+                  className="h-8 sm:h-9 px-3 sm:px-5 text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 rounded"
                 >
-                  Lưu sơ đồ 3D
+                  Lưu sơ đồ
                 </Button>
               </>
             )}
             <Button
               onClick={onClose}
-              className="px-6 h-9 font-semibold text-gray-700 border-gray-400 hover:border-gray-600 rounded"
+              className="px-3 sm:px-6 h-8 sm:h-9 text-xs sm:text-sm font-semibold text-gray-700 border-gray-400 hover:border-gray-600 rounded"
             >
               Đóng
             </Button>
           </div>
         </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto">
 
         {/* Thanh chọn từng xe khi đơn tách nhiều xe (N sơ đồ 3D độc lập) */}
         {totalVehicleCount > 1 && (
@@ -426,9 +430,9 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
         )}
 
         {/* Thân chính */}
-        <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 max-h-[78vh] overflow-y-auto">
-          {/* Danh sách điểm dừng */}
-          <div className="lg:col-span-3 space-y-3">
+        <div className="p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+          {/* Danh sách điểm dừng (hiển thị dưới canvas trên mobile) */}
+          <div className="order-2 lg:order-1 lg:col-span-3 space-y-3">
             <div className="text-xs font-bold text-gray-700">
               {stops.length > 1 ? 'Điểm giao hàng': 'Điểm giao hàng duy nhất'}
             </div>
@@ -499,16 +503,16 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
             </div>
           </div>
 
-          {/* Vùng hiển thị 3D */}
-          <div className="lg:col-span-9 space-y-3">
+          {/* Vùng hiển thị 3D (ưu tiên lên trên trên mobile) */}
+          <div className="order-1 lg:order-2 lg:col-span-9 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {['3D', 'Trên', 'Cạnh', 'Trước'].map((view) => (
                   <button
                     key={view}
                     type="button"
                     onClick={() => setActiveView(view)}
-                    className={`px-4 py-1.5 text-xs font-semibold rounded border transition ${
+                    className={`px-2.5 sm:px-4 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded border transition whitespace-nowrap ${
                       activeView === view 
                         ? 'bg-indigo-600 border-indigo-600 text-white font-bold shadow-2xs' 
                         : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
@@ -525,7 +529,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
                         setCameraAngle({ yaw: -22, pitch: 26 });
                         if (resetThreeViewRef.current) resetThreeViewRef.current();
                       }}
-                      className="px-2.5 py-1.5 text-xs border border-gray-300 rounded text-gray-600 hover:bg-gray-100 flex items-center gap-1 cursor-pointer"
+                      className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded text-gray-600 hover:bg-gray-100 flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <RotateCcw size={12} /> Góc chuẩn
                     </button>
@@ -533,12 +537,12 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
                 )}
               </div>
 
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded border border-slate-200 text-[11px]">
-                <span className="text-slate-500 px-1.5 font-medium">Quy cách số đo:</span>
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded border border-slate-200 text-[11px]">
+                <span className="text-slate-500 px-1.5 font-medium whitespace-nowrap">Quy cách số đo:</span>
                 <button
                   type="button"
                   onClick={() => setPackingMode('AUTO')}
-                  className={`px-2.5 py-1 rounded font-semibold transition ${
+                  className={`px-2 sm:px-2.5 py-1 rounded font-semibold transition whitespace-nowrap ${
                     packingMode === 'AUTO' || packingMode === 'LOT_SUBDIVIDED'
                       ? 'bg-white text-indigo-700 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -549,7 +553,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
                 <button
                   type="button"
                   onClick={() => setPackingMode('SINGLE_LOT_BLOCK')}
-                  className={`px-2.5 py-1 rounded font-semibold transition ${
+                  className={`px-2 sm:px-2.5 py-1 rounded font-semibold transition whitespace-nowrap ${
                     packingMode === 'SINGLE_LOT_BLOCK'
                       ? 'bg-white text-indigo-700 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -560,7 +564,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
                 <button
                   type="button"
                   onClick={() => setPackingMode('PER_PACKAGE')}
-                  className={`px-2.5 py-1 rounded font-semibold transition ${
+                  className={`px-2 sm:px-2.5 py-1 rounded font-semibold transition whitespace-nowrap ${
                     packingMode === 'PER_PACKAGE'
                       ? 'bg-white text-indigo-700 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -785,6 +789,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
               </div>
             )}
           </div>
+        </div>
         </div>
       </div>
     </Modal>

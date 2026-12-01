@@ -11,6 +11,63 @@ const {
   getMyProfile,
 } = require("./driverHelper");
 
+const TRIP_UNLOCK_BEFORE_HOURS = 4;
+
+/**
+ * Chặn tài xế chạy song song 2 chuyến và chặn thao tác chuyến tương lai trước 4 tiếng so với planned_start.
+ */
+const assertTripExecutableWindowAndSingleActive = async (profileId, trip) => {
+  const tripStatusNorm = String(trip?.status || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "_");
+
+  if (tripStatusNorm !== "IN_PROGRESS" && tripStatusNorm !== "COMPLETED") {
+    const activeOther = await prisma.trip_drivers.findFirst({
+      where: {
+        driver_id: BigInt(profileId),
+        released_time: null,
+        trip_id: { not: BigInt(trip.id) },
+        trips: {
+          status: { in: ["In Progress", "IN_PROGRESS"] },
+        },
+      },
+      select: {
+        trips: { select: { id: true, trip_code: true } },
+      },
+    });
+
+    if (activeOther?.trips) {
+      const otherCode = activeOther.trips.trip_code || `#${activeOther.trips.id}`;
+      const error = new Error(
+        `Bạn đang có chuyến ${otherCode} đang chạy dở. Vui lòng hoàn thành chuyến hiện tại trước khi bắt đầu chuyến khác.`,
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (trip?.planned_start) {
+      const unlockAtMs =
+        new Date(trip.planned_start).getTime() - TRIP_UNLOCK_BEFORE_HOURS * 3600 * 1000;
+      if (Number.isFinite(unlockAtMs) && Date.now() < unlockAtMs) {
+        const unlockStr = new Date(unlockAtMs).toLocaleString("vi-VN", {
+          timeZone: "Asia/Ho_Chi_Minh",
+          hour: "2-digit",
+          minute: "2-digit",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+        });
+        const error = new Error(
+          `Chuyến xe chưa tới thời gian mở thao tác (mở trước giờ khởi hành ${TRIP_UNLOCK_BEFORE_HOURS} tiếng, từ ${unlockStr}).`,
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+  }
+};
+
 // ==========================================
 // 2. TRIP WORKFLOW: ACCEPT TRIP
 // ==========================================
@@ -121,6 +178,7 @@ const arriveAtStop = async (
     error.statusCode = 400;
     throw error;
   }
+  await assertTripExecutableWindowAndSingleActive(profile.id, trip);
 
   const stop = await driverModel.getTripStopById(stopId, tripId);
   if (!stop) {
@@ -280,6 +338,7 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
     error.statusCode = 400;
     throw error;
   }
+  await assertTripExecutableWindowAndSingleActive(profile.id, trip);
 
   // 2. Kiểm tra quá tải trọng xe
   const truckPayload = trip.truck?.allowed_payload || 5000;
@@ -463,6 +522,7 @@ const recordDelivery = async (userId, tripId, stopId, deliveryData) => {
     error.statusCode = 400;
     throw error;
   }
+  await assertTripExecutableWindowAndSingleActive(profile.id, trip);
 
   const stop = await driverModel.getTripStopById(stopId, tripId);
   if (!stop || !isDropoffStop(stop)) {
@@ -733,6 +793,8 @@ const recordStopEvent = async (
     error.statusCode = 400;
     throw error;
   }
+  await assertTripExecutableWindowAndSingleActive(profile.id, trip);
+
   const stop = await driverModel.getTripStopById(stopId, tripId);
   if (!stop) {
     const error = new Error("Điểm dừng không tồn tại");

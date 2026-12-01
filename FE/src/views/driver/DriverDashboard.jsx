@@ -13,6 +13,7 @@ import DriverUpcomingTripsSection from "./dashboard/DriverUpcomingTripsSection";
 import DriverTripDetailsSection from "./dashboard/DriverTripDetailsSection";
 import DriverActiveStopSection from "./dashboard/DriverActiveStopSection";
 import DriverDashboardModals from "./dashboard/DriverDashboardModals";
+import LoadPlan3DModal from "../../components/dispatcher/loadPlan/LoadPlan3DModal";
 import { getMondayOfWeek } from "./dashboard/driverDashboardHelpers";
 import { useDriverDashboardActions } from "./dashboard/useDriverDashboardActions";
 
@@ -38,6 +39,7 @@ export default function DriverDashboard() {
   const [refusalModalOpen, setRefusalModalOpen] = useState(false);
   const [extraFeeModalOpen, setExtraFeeModalOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
+  const [loadPlanModalOpen, setLoadPlanModalOpen] = useState(false);
   const [activeStopTarget, setActiveStopTarget] = useState(null);
 
   // Form Inputs for Pickup (BR-11, BR-33)
@@ -45,8 +47,8 @@ export default function DriverDashboard() {
   const [loadedCargoPhotoUrl, setLoadedCargoPhotoUrl] = useState("");
   const [sealPhotoUrl, setSealPhotoUrl] = useState("");
   const [sealNumber, setSealNumber] = useState("");
-  const [loadedPackages, setLoadedPackages] = useState(50);
-  const [loadedWeight, setLoadedWeight] = useState(500);
+  const [loadedPackages, setLoadedPackages] = useState(null);
+  const [loadedWeight, setLoadedWeight] = useState(null);
 
   // Form Inputs for POD & Delivery (BR-12)
   const [podPhotoUrl, setPodPhotoUrl] = useState("");
@@ -54,7 +56,7 @@ export default function DriverDashboard() {
   const [unloadedCargoPhotoUrl, setUnloadedCargoPhotoUrl] = useState("");
   const [receiverName, setReceiverName] = useState("");
   const [docsHandedOver, setDocsHandedOver] = useState(true);
-  const [deliveredPackages, setDeliveredPackages] = useState(50);
+  const [deliveredPackages, setDeliveredPackages] = useState(null);
 
   // Form Inputs for Customer Refusal (BR-57)
   const [refusalReason, setRefusalReason] = useState("");
@@ -204,6 +206,59 @@ export default function DriverDashboard() {
   const stops = trip?.stops || [];
   const truck = trip?.truck;
 
+  const loadPlanTripData = useMemo(() => {
+    if (!trip) return null;
+    const orderMap = new Map();
+    stops.forEach((s) => {
+      const ord = s.order;
+      if (!ord) return;
+      const key = ord.order_code || ord.id || s.order_id;
+      if (!orderMap.has(key)) {
+        const cargoList =
+          Array.isArray(ord.order_cargos) && ord.order_cargos.length > 0
+            ? ord.order_cargos
+            : ord.cargos
+              ? [ord.cargos]
+              : [];
+        const weight = cargoList.reduce(
+          (sum, c) => sum + Number(c?.actual_weight_kg ?? c?.chargeable_weight_kg ?? 0),
+          0,
+        );
+        const packageCount = cargoList.reduce(
+          (sum, c) => sum + Number(c?.quantity ?? 0),
+          0,
+        );
+        orderMap.set(key, {
+          order_id: ord.id,
+          order_code: ord.order_code,
+          status: ord.status,
+          customer: ord.receiver_name || "Khách hàng",
+          weight,
+          package_count: packageCount || 1,
+          dropoff: s.location?.name || s.location?.address || "",
+          order_cargos: cargoList,
+          cargos: cargoList[0] || null,
+        });
+      }
+    });
+    const ordersData = Array.from(orderMap.values());
+    const totalWeight = ordersData.reduce((sum, o) => sum + Number(o.weight || 0), 0);
+    return {
+      ...trip,
+      trip_code: trip.trip_code,
+      plate: truck?.plate_number || "",
+      truck_model: truck?.model || "",
+      max_payload: truck?.allowed_payload || 2500,
+      truck_length_cm: truck?.length_cm,
+      truck_width_cm: truck?.width_cm,
+      truck_height_cm: truck?.height_cm,
+      total_weight: totalWeight,
+      orders_count: ordersData.length,
+      orders_data: ordersData,
+      order: ordersData[0] || null,
+    };
+  }, [trip, stops, truck]);
+
   const {
     handleAcceptTrip,
     handleArriveStop,
@@ -347,10 +402,13 @@ export default function DriverDashboard() {
               truck={truck}
               message={message}
               onOpenDocs={() => setDocsModalOpen(true)}
+              onOpenLoadPlan={() => setLoadPlanModalOpen(true)}
             />
 
             <DriverActiveStopSection
               trip={trip}
+              allTrips={upcomingTrips}
+              onSelectTrip={(id) => setSelectedTripId(id)}
               currentStop={currentStop}
               actionLoading={actionLoading}
               onOpenExtraFee={(stop) => {
@@ -442,6 +500,14 @@ export default function DriverDashboard() {
         docsModalOpen={docsModalOpen}
         setDocsModalOpen={setDocsModalOpen}
       />
+
+      {loadPlanModalOpen && loadPlanTripData && (
+        <LoadPlan3DModal
+          open={loadPlanModalOpen}
+          trip={loadPlanTripData}
+          onClose={() => setLoadPlanModalOpen(false)}
+        />
+      )}
     </div>
   );
 }
