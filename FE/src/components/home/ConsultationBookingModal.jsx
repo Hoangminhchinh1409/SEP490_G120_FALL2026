@@ -17,14 +17,19 @@ import {
   PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
   MSG52_TEXT
 } from './consultation/ConsultationSections';
+import { validateCargoItems, clearCargoFieldError } from './consultation/cargoValidation';
+import { getLocalTodayYmd } from './consultation/ConsultationRouteSection';
 import { validateVietnamAddressText } from '../common/LocationSearchInput';
 
 const CUSTOMS_SERVICE_FEE = 500000;
+const NOTES_MAX_LENGTH = 1000;
+const EMAIL_MAX_LENGTH = 100;
 
 const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
   const [form] = Form.useForm();
   const [submittedOrder, setSubmittedOrder] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cargoErrors, setCargoErrors] = useState({});
   const [dbLocations, setDbLocations] = useState([]);
   
   // Quản lý chế độ chọn địa điểm: 'PRESET' hoặc 'CUSTOM'
@@ -259,41 +264,48 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       return;
     }
     setCargoItems(prev => prev.filter(it => it.id !== id));
+    setCargoErrors(prev => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const handleUpdateCargoItem = (id, field, value) => {
     setCargoItems(prev => prev.map(it => it.id === id ? { ...it, [field]: value } : it));
+    setCargoErrors(prev => {
+      let next = clearCargoFieldError(prev, id, field);
+      // Đổi sang hàng rời thì không còn kiểm tra kích thước
+      if (field === 'cargo_type' && value === 'BULK') next = clearCargoFieldError(next, id, 'dimensions');
+      return next;
+    });
   };
 
   const handleSubmit = async () => {
+    // Kiểm tra hàng hóa trước để lỗi của form và của từng mặt hàng hiện cùng lúc
+    const nextCargoErrors = validateCargoItems(cargoItems);
+    setCargoErrors(nextCargoErrors);
+    const firstErrorItem = cargoItems.find((it) => nextCargoErrors[it.id]);
+
     try {
-      const formValues = await form.validateFields();
-      
-      for (let i = 0; i < cargoItems.length; i++) {
-        const it = cargoItems[i];
-        if (!it.cargo_name || !it.cargo_name.trim()) {
-          message.error(`Vui lòng nhập tên hàng hóa cho mặt hàng #${i + 1}`);
+      let formValues;
+      try {
+        formValues = await form.validateFields();
+      } catch (validationErr) {
+        if (validationErr?.errorFields) {
+          form.scrollToField(validationErr.errorFields[0]?.name, { behavior: 'smooth', block: 'center' });
+          message.error('Vui lòng kiểm tra lại các ô được đánh dấu đỏ');
           return;
         }
-        if (it.cargo_name.trim().length > 255) {
-          message.error(`Tên hàng hóa cho mặt hàng #${i + 1} quá dài (tối đa 255 ký tự)`);
-          return;
-        }
-        if (!it.cargo_type) {
-          message.error(`Vui lòng chọn loại hàng cho mặt hàng #${i + 1}`);
-          return;
-        }
-        if (!it.weight || Number(it.weight) <= 0) {
-          message.error(`Vui lòng nhập trọng lượng hợp lệ cho mặt hàng #${i + 1}`);
-          return;
-        }
-        if (it.package_count !== null && it.package_count !== undefined && it.package_count !== '') {
-          const qtyNum = Number(it.package_count);
-          if (!Number.isInteger(qtyNum) || qtyNum < 1) {
-            message.error(`Số lượng cho mặt hàng #${i + 1} phải là số nguyên >= 1`);
-            return;
-          }
-        }
+        throw validationErr;
+      }
+
+      if (firstErrorItem) {
+        const idx = cargoItems.indexOf(firstErrorItem);
+        document.getElementById(`cargo-item-${firstErrorItem.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        message.error(`Mặt hàng #${idx + 1} chưa hợp lệ, vui lòng kiểm tra các ô được đánh dấu đỏ`);
+        return;
       }
 
       const phoneRegex = /^(0[35789])[0-9]{8}$/;
@@ -313,6 +325,11 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
           message.error('Mã số thuế phải gồm 10 hoặc 13 chữ số');
           return;
         }
+      }
+      if (shippingDirection === 'IMPORT' && formValues.flight_arrival_date
+        && String(formValues.flight_arrival_date) < getLocalTodayYmd()) {
+        message.error('Ngày máy bay hạ cánh không được ở quá khứ');
+        return;
       }
       if (shippingDirection === 'EXPORT' && formValues.flight_datetime) {
         const flightDt = new Date(formValues.flight_datetime);
@@ -458,6 +475,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         weight: null
       }
     ]);
+    setCargoErrors({});
     setSubmittedOrder(null);
     onCancel();
   };
@@ -543,7 +561,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 ]}
                 className="mb-0"
               >
-                <Input placeholder="VD: Công ty TNHH ADTEK" className="text-xs" />
+                <Input placeholder="VD: Công ty TNHH ADTEK" maxLength={255} className="text-xs" />
               </Form.Item>
               <Form.Item
                 label="Mã số thuế"
@@ -580,8 +598,18 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               >
                 <Input placeholder="VD: 0988 123 456" className="text-xs font-semibold" />
               </Form.Item>
-              <Form.Item label="Email" name="customer_email" rules={[{ required: true, type: 'email', message: 'Email hợp lệ để nhận hợp đồng' }]} className="mb-0">
-                <Input placeholder="contact@company.com" className="text-xs" />
+              <Form.Item
+                label="Email"
+                name="customer_email"
+                normalize={(v) => (typeof v === 'string' ? v.trim() : v)}
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập email để nhận hợp đồng' },
+                  { type: 'email', message: 'Email không hợp lệ' },
+                  { max: EMAIL_MAX_LENGTH, message: `Email tối đa ${EMAIL_MAX_LENGTH} ký tự` }
+                ]}
+                className="mb-0"
+              >
+                <Input placeholder="contact@company.com" maxLength={EMAIL_MAX_LENGTH} className="text-xs" />
               </Form.Item>
             </div>
 
@@ -616,6 +644,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               handleAddCargoItem={handleAddCargoItem}
               handleRemoveCargoItem={handleRemoveCargoItem}
               handleUpdateCargoItem={handleUpdateCargoItem}
+              cargoErrors={cargoErrors}
             />
 
             {/* ── PHẦN 5: Dịch vụ Hải quan ── */}
@@ -635,8 +664,13 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
             </div>
 
             {/* Ghi chú thêm */}
-            <Form.Item label="Ghi chú yêu cầu đặc biệt (nếu có):" name="notes" className="mb-4">
-              <Input.TextArea rows={2} placeholder="Thời gian lấy hàng mong muốn, yêu cầu nhiệt độ bảo quản, ghi chú lộ trình... (để trống nếu không có)" className="text-xs" />
+            <Form.Item
+              label="Ghi chú yêu cầu đặc biệt (nếu có):"
+              name="notes"
+              rules={[{ max: NOTES_MAX_LENGTH, message: `Ghi chú tối đa ${NOTES_MAX_LENGTH} ký tự` }]}
+              className="mb-4"
+            >
+              <Input.TextArea rows={2} maxLength={NOTES_MAX_LENGTH} showCount placeholder="Thời gian lấy hàng mong muốn, yêu cầu nhiệt độ bảo quản, ghi chú lộ trình... (để trống nếu không có)" className="text-xs" />
             </Form.Item>
 
             {/* Nút hành động */}

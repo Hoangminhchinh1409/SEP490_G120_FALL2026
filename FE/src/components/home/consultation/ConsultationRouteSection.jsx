@@ -3,11 +3,39 @@ import { Form, Select, Input } from 'antd';
 import { MapPin, PlaneLanding, PlaneTakeoff } from 'lucide-react';
 import LocationSearchInput, { validateVietnamAddressText } from '../../common/LocationSearchInput';
 
+import { formatAlsWarehouseOptionLabel } from '../../../data/dispatcherPresets';
+
 const validateConsultationAddressRule = (_, val) => {
   const res = validateVietnamAddressText(val, { requireVietmap: true });
   return res.valid ? Promise.resolve() : Promise.reject(new Error(res.reason));
 };
-import { formatAlsWarehouseOptionLabel } from '../../../data/dispatcherPresets';
+
+const pad2 = (n) => String(n).padStart(2, '0');
+// Ngày/giờ theo múi giờ máy người dùng (toISOString() là UTC, lệch 7 tiếng ở VN)
+export const getLocalTodayYmd = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+const getLocalNowDatetime = () => {
+  const d = new Date();
+  return `${getLocalTodayYmd()}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+const validateArrivalDateRule = (_, val) => {
+  if (!val) return Promise.resolve();
+  return String(val) < getLocalTodayYmd()
+    ? Promise.reject(new Error('Ngày hạ cánh không được ở quá khứ'))
+    : Promise.resolve();
+};
+
+const validateFlightDatetimeRule = (_, val) => {
+  if (!val) return Promise.resolve();
+  const dt = new Date(val);
+  if (Number.isNaN(dt.getTime())) return Promise.reject(new Error('Ngày giờ bay không hợp lệ'));
+  return dt.getTime() < Date.now()
+    ? Promise.reject(new Error('Lịch bay dự kiến không được ở quá khứ'))
+    : Promise.resolve();
+};
 
 const { Option } = Select;
 
@@ -167,13 +195,16 @@ export function ConsultationRouteSection({
                     <Form.Item
                       label={<span className="text-[10px] text-gray-500">Ngày máy bay hạ cánh</span>}
                       name="flight_arrival_date"
-                      rules={[{ required: true, message: 'Chọn ngày hàng hạ cánh' }]}
+                      rules={[
+                        { required: true, message: 'Chọn ngày hàng hạ cánh' },
+                        { validator: validateArrivalDateRule }
+                      ]}
                       className="mb-0"
                     >
                       <Input
                         type="date"
                         className="text-xs bg-white"
-                        min={new Date().toISOString().split('T')[0]}
+                        min={getLocalTodayYmd()}
                       />
                     </Form.Item>
                     <Form.Item
@@ -200,13 +231,16 @@ export function ConsultationRouteSection({
                   </div>
                   <Form.Item
                     name="flight_datetime"
-                    rules={[{ required: true, message: 'Vui lòng chọn ngày giờ bay dự kiến' }]}
+                    rules={[
+                      { required: true, message: 'Vui lòng chọn ngày giờ bay dự kiến' },
+                      { validator: validateFlightDatetimeRule }
+                    ]}
                     className="mb-1"
                   >
                     <Input
                       type="datetime-local"
                       className="text-xs bg-white"
-                      min={new Date().toISOString().slice(0, 16)}
+                      min={getLocalNowDatetime()}
                     />
                   </Form.Item>
 

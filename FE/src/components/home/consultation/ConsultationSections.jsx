@@ -1,12 +1,35 @@
-import React, { useState } from 'react';
-import { Form, Input, Select, Button, Tooltip, InputNumber, Checkbox, Radio, Alert } from 'antd';
-import { Package, Plus, Trash2, Split, Info, Truck } from 'lucide-react';
+import React from 'react';
+import { Form, Input, Select, Button, Tooltip, InputNumber, Checkbox } from 'antd';
+import { Package, Plus, Trash2, Split, Info } from 'lucide-react';
+import {
+  CARGO_NAME_MAX_LENGTH,
+  CARGO_UNIT_MAX_LENGTH,
+  CARGO_DIMENSION_MAX_CM,
+  DECLARED_VALUE_MAX_VND
+} from './cargoValidation';
 
 const { Option } = Select;
 
 // BR-01 / MSG52: form công khai nhận tối đa 4.000 kg khối lượng thực (khớp BE orderCreationHelper)
 export const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
 export const MSG52_TEXT = 'Đơn hàng trên 4.000 kg. Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.';
+
+const FieldError = ({ message }) =>
+  message ? <div className="text-[10px] text-red-500 mt-0.5 leading-tight">{message}</div> : null;
+
+// Chỉ các loại xe BE nhận (VEHICLE_MAX_PAYLOAD)
+const CONSULTATION_VEHICLE_OPTIONS = [
+  { value: 'TRUCK_1.25T', label: 'Xe tải 1.25 tấn', icon: '🚐' },
+  { value: 'TRUCK_2.5T', label: 'Xe tải 2.5 tấn', icon: '🚛' },
+  { value: 'TRUCK_3.5T', label: 'Xe tải 3.5 tấn', icon: '🚛' },
+  { value: 'TRUCK_5T', label: 'Xe tải 5 tấn', icon: '🚛' },
+  { value: 'CONTAINER_20', label: 'Container 20ft', icon: '📦' },
+  { value: 'CONTAINER_40', label: 'Container 40ft', icon: '📦' }
+];
+const renderVehicleOptions = (withIcon = false) =>
+  CONSULTATION_VEHICLE_OPTIONS.map((v) => (
+    <Option key={v.value} value={v.value}>{withIcon ? `${v.icon} ${v.label}` : v.label}</Option>
+  ));
 
 export function ConsultationReceiverSection({
   watchedValues,
@@ -59,12 +82,7 @@ export function ConsultationReceiverSection({
             className="mb-0"
           >
             <Select className="text-xs w-full" placeholder="Chọn loại xe">
-              <Option value="TRUCK_1.25T">🚐 Xe tải 1.25 tấn</Option>
-              <Option value="TRUCK_2.5T">🚛 Xe tải 2.5 tấn</Option>
-              <Option value="TRUCK_3.5T">🚛 Xe tải 3.5 tấn</Option>
-              <Option value="TRUCK_5T">🚛 Xe tải 5 tấn</Option>
-              <Option value="CONTAINER_20">📦 Container 20ft</Option>
-              <Option value="CONTAINER_40">📦 Container 40ft</Option>
+              {renderVehicleOptions(true)}
             </Select>
           </Form.Item>
         </div>
@@ -158,14 +176,7 @@ export function ConsultationReceiverSection({
                           form.setFieldsValue({ split_vehicles: nextArr });
                         }}
                       >
-                        <Option value="TRUCK_1.25T">Xe tải 1.25 tấn</Option>
-                        <Option value="TRUCK_1.5T">Xe tải 1.5 tấn</Option>
-                        <Option value="TRUCK_2.5T">Xe tải 2.5 tấn</Option>
-                        <Option value="TRUCK_3.5T">Xe tải 3.5 tấn</Option>
-                        <Option value="TRUCK_5T">Xe tải 5 tấn</Option>
-                        <Option value="TRUCK_8T">Xe tải 8 tấn</Option>
-                        <Option value="CONTAINER_20">Container 20ft</Option>
-                        <Option value="CONTAINER_40">Container 40ft</Option>
+                        {renderVehicleOptions()}
                       </Select>
                     </Form.Item>
                   </div>
@@ -185,14 +196,7 @@ export function ConsultationReceiverSection({
                           className="mb-0"
                         >
                           <Select className="text-xs w-full">
-                            <Option value="TRUCK_1.25T">Xe tải 1.25 tấn</Option>
-                            <Option value="TRUCK_1.5T">Xe tải 1.5 tấn</Option>
-                            <Option value="TRUCK_2.5T">Xe tải 2.5 tấn</Option>
-                            <Option value="TRUCK_3.5T">Xe tải 3.5 tấn</Option>
-                            <Option value="TRUCK_5T">Xe tải 5 tấn</Option>
-                            <Option value="TRUCK_8T">Xe tải 8 tấn</Option>
-                            <Option value="CONTAINER_20">Container 20ft</Option>
-                            <Option value="CONTAINER_40">Container 40ft</Option>
+                            {renderVehicleOptions()}
                           </Select>
                         </Form.Item>
                       ))}
@@ -249,7 +253,8 @@ export function ConsultationCargoSection({
   totals,
   handleAddCargoItem,
   handleRemoveCargoItem,
-  handleUpdateCargoItem
+  handleUpdateCargoItem,
+  cargoErrors = {}
 }) {
   return (
     <div>
@@ -271,8 +276,15 @@ export function ConsultationCargoSection({
       <div className="space-y-3 mb-4">
         {cargoItems.map((item, index) => {
           const isBulk = item.cargo_type === 'BULK';
+          const errs = cargoErrors[item.id] || {};
+          const st = (key) => (errs[key] ? 'error' : undefined);
+          const hasErrors = Object.keys(errs).length > 0;
           return (
-            <div key={item.id} className="bg-gray-50/90 p-3 rounded-xl border border-gray-200 relative transition-all hover:border-indigo-200">
+            <div
+              key={item.id}
+              id={`cargo-item-${item.id}`}
+              className={`bg-gray-50/90 p-3 rounded-xl border relative transition-all hover:border-indigo-200 ${hasErrors ? 'border-red-300' : 'border-gray-200'}`}
+            >
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-200/80">
                 <div className="flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
@@ -300,18 +312,22 @@ export function ConsultationCargoSection({
                 <div>
                   <div className="text-[11px] font-medium text-gray-600 mb-1">Tên hàng hóa *</div>
                   <Input 
-                    placeholder="VD: Linh kiện, Nông sản..." 
+                    placeholder="VD: Linh kiện, Nông sản..."
+                    maxLength={CARGO_NAME_MAX_LENGTH}
                     value={item.cargo_name}
+                    status={st('cargo_name')}
                     onChange={(e) => handleUpdateCargoItem(item.id, 'cargo_name', e.target.value)}
                     className="text-xs"
                   />
+                  <FieldError message={errs.cargo_name} />
                 </div>
 
                 <div>
                   <div className="text-[11px] font-medium text-gray-600 mb-1">Loại hàng *</div>
                   <Select 
                     placeholder="Chọn loại hàng..."
-                    value={item.cargo_type} 
+                    value={item.cargo_type}
+                    status={st('cargo_type')}
                     onChange={(val) => handleUpdateCargoItem(item.id, 'cargo_type', val)}
                     className="text-xs w-full"
                     allowClear
@@ -323,6 +339,7 @@ export function ConsultationCargoSection({
                     <Option value="VALUABLE">🔒 Hàng giá trị cao (Niêm chì)</Option>
                     <Option value="PERISHABLE">❄️ Hàng thực phẩm / Bảo quản lạnh</Option>
                   </Select>
+                  <FieldError message={errs.cargo_type} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -332,19 +349,24 @@ export function ConsultationCargoSection({
                       min={1} 
                       precision={0}
                       placeholder="Số lượng"
-                      value={item.package_count} 
+                      value={item.package_count}
+                      status={st('package_count')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'package_count', val)}
                       className="w-full text-xs"
                     />
+                    <FieldError message={errs.package_count} />
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Đơn vị</div>
                     <Input 
-                      placeholder="Kiện, Thùng..." 
+                      placeholder="Kiện, Thùng..."
+                      maxLength={CARGO_UNIT_MAX_LENGTH}
                       value={item.package_unit}
+                      status={st('package_unit')}
                       onChange={(e) => handleUpdateCargoItem(item.id, 'package_unit', e.target.value)}
                       className="text-xs"
                     />
+                    <FieldError message={errs.package_unit} />
                   </div>
                 </div>
 
@@ -352,11 +374,13 @@ export function ConsultationCargoSection({
                   <div className="text-[11px] font-medium text-gray-600 mb-1">Trọng lượng (kg/kiện) *</div>
                   <InputNumber 
                     min={0.1} 
-                    value={item.weight} 
+                    value={item.weight}
+                    status={st('weight')}
                     onChange={(val) => handleUpdateCargoItem(item.id, 'weight', val)}
                     placeholder="VD: 150 kg/kiện"
                     className="w-full text-xs font-semibold text-emerald-700"
                   />
+                  <FieldError message={errs.weight} />
                   {Number(item.package_count) > 1 && Number(item.weight) > 0 && (
                     <div className="text-[10px] text-gray-500 mt-0.5">
                       Tổng lô: <b className="text-emerald-700">{((Number(item.package_count) || 1) * Number(item.weight)).toLocaleString('vi-VN')} kg</b>
@@ -369,34 +393,45 @@ export function ConsultationCargoSection({
                 <div className="pt-2 border-t border-gray-150 grid grid-cols-3 gap-2">
                   <div>
                     <span className="text-[10px] text-gray-500">Dài (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <InputNumber
+                      min={1}
+                      max={CARGO_DIMENSION_MAX_CM}
                       placeholder="Dài..."
-                      value={item.length_cm} 
+                      value={item.length_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'length_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Rộng (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <InputNumber
+                      min={1}
+                      max={CARGO_DIMENSION_MAX_CM}
                       placeholder="Rộng..."
-                      value={item.width_cm} 
+                      value={item.width_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'width_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Cao (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <InputNumber
+                      min={1}
+                      max={CARGO_DIMENSION_MAX_CM}
                       placeholder="Cao..."
-                      value={item.height_cm} 
+                      value={item.height_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'height_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
+                  {errs.dimensions && (
+                    <div className="col-span-3">
+                      <FieldError message={errs.dimensions} />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-2 bg-emerald-50 rounded text-[11px] text-emerald-800">
@@ -410,14 +445,17 @@ export function ConsultationCargoSection({
                 </span>
                 <InputNumber
                   min={0}
+                  max={DECLARED_VALUE_MAX_VND}
                   step={1000000}
                   placeholder="VD: 100,000,000"
                   formatter={(v) => (v ? `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '')}
                   parser={(v) => (v ? v.replace(/,/g, '') : '')}
                   value={item.declared_value}
+                  status={st('declared_value')}
                   onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
                   className="w-full text-xs"
                 />
+                <FieldError message={errs.declared_value} />
               </div>
             </div>
           );

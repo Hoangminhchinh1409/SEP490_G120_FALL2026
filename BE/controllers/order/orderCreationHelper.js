@@ -202,6 +202,97 @@ const toDeclaredValueBigInt = (vndInput, usdInput) => {
 };
 
 const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
+const CONSULTATION_NOTES_MAX_LENGTH = 1000;
+const SPLIT_REASON_MAX_LENGTH = 255;
+const SPLIT_TRUCK_MIN = 2;
+const SPLIT_TRUCK_MAX = 10;
+const DECLARED_VALUE_MAX_VND = 1000000000000; // 1.000 tỷ VNĐ
+// Phí dịch vụ hải quan cố định của form công khai; không nhận số tiền do client gửi lên
+const CONSULTATION_CUSTOMS_FEE_VND = 500000;
+const CONSULTATION_VEHICLE_KEYS = Object.keys(VEHICLE_MAX_PAYLOAD);
+const CONSULTATION_VEHICLE_LABELS = {
+  "TRUCK_1.25T": "Xe tải 1.25 tấn",
+  "TRUCK_2.5T": "Xe tải 2.5 tấn",
+  "TRUCK_3.5T": "Xe tải 3.5 tấn",
+  TRUCK_5T: "Xe tải 5 tấn",
+  CONTAINER_20: "Container 20ft",
+  CONTAINER_40: "Container 40ft",
+};
+
+const getTodayYmdGMT7 = () =>
+  new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+const isBlankInput = (val) =>
+  val === undefined || val === null || String(val).trim() === "";
+
+const parseDeclaredValueVnd = (val, label) => {
+  if (isBlankInput(val)) return { value: null };
+  const num = Number(String(val).replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num < 0 || num > DECLARED_VALUE_MAX_VND) {
+    return {
+      error: `Giá trị khai báo ${label} không hợp lệ (từ 0 đến 1.000.000.000.000 VNĐ)`,
+    };
+  }
+  return { value: Math.round(num) };
+};
+
+const normalizeConsultationVehicleKey = (val) => {
+  if (isBlankInput(val)) return { value: null };
+  const key = String(val).trim().toUpperCase();
+  if (!CONSULTATION_VEHICLE_KEYS.includes(key)) {
+    return { error: "Loại xe yêu cầu không hợp lệ" };
+  }
+  return { value: key };
+};
+
+const validateConsultationSplitDetails = (requestSplit, rawDetails, fallbackVehicle) => {
+  const isRequested = requestSplit === true || requestSplit === "true";
+  if (!isRequested) return { value: null };
+  if (rawDetails !== undefined && rawDetails !== null && (typeof rawDetails !== "object" || Array.isArray(rawDetails))) {
+    return { error: "Thông tin tách xe không hợp lệ" };
+  }
+  const details = rawDetails || {};
+
+  const rawCount = isBlankInput(details.split_count) ? SPLIT_TRUCK_MIN : Number(details.split_count);
+  if (!Number.isInteger(rawCount) || rawCount < SPLIT_TRUCK_MIN || rawCount > SPLIT_TRUCK_MAX) {
+    return { error: `Số lượng xe cần tách phải là số nguyên từ ${SPLIT_TRUCK_MIN} đến ${SPLIT_TRUCK_MAX}` };
+  }
+
+  const targetCheck = normalizeConsultationVehicleKey(details.vehicle_target);
+  if (targetCheck.error) return { error: "Loại xe tách mặc định không hợp lệ" };
+  const defaultVehicle = targetCheck.value || fallbackVehicle;
+
+  if (details.split_vehicles !== undefined && details.split_vehicles !== null && !Array.isArray(details.split_vehicles)) {
+    return { error: "Danh sách loại xe tách không hợp lệ" };
+  }
+  const rawList = Array.isArray(details.split_vehicles) ? details.split_vehicles : [];
+  if (rawList.length > rawCount) {
+    return { error: "Danh sách loại xe tách nhiều hơn số lượng xe cần tách" };
+  }
+  const splitVehicles = [];
+  for (let i = 0; i < rawCount; i += 1) {
+    const vCheck = normalizeConsultationVehicleKey(rawList[i]);
+    if (vCheck.error) return { error: `Loại xe tách #${i + 1} không hợp lệ` };
+    splitVehicles.push(vCheck.value || defaultVehicle);
+  }
+
+  const reason = isBlankInput(details.reason) ? "Đường kho hẹp/cấm xe tải trọng lớn" : String(details.reason).trim();
+  if (reason.length > SPLIT_REASON_MAX_LENGTH) {
+    return { error: `Lý do tách xe quá dài (tối đa ${SPLIT_REASON_MAX_LENGTH} ký tự)` };
+  }
+
+  return {
+    value: {
+      split_count: rawCount,
+      vehicle_target: splitVehicles[0],
+      split_vehicles: splitVehicles,
+      vehicle_target_label: splitVehicles
+        .map((k, idx) => `Xe ${idx + 1}: ${CONSULTATION_VEHICLE_LABELS[k] || k}`)
+        .join(", "),
+      reason,
+    },
+  };
+};
 
 const validateConsultationOrderInput = (body = {}) => {
   const {
@@ -376,6 +467,9 @@ const validateConsultationOrderInput = (body = {}) => {
     if (!isValidCalendarDateYmd(arrivalDate)) {
       return { error: "Ngày máy bay hạ cánh không hợp lệ" };
     }
+    if (arrivalDate < getTodayYmdGMT7()) {
+      return { error: "Ngày máy bay hạ cánh không được ở quá khứ" };
+    }
     if (!arrivalTime) {
       return { error: "Vui lòng nhập giờ hàng xuống khỏi máy bay" };
     }
@@ -416,6 +510,33 @@ const validateConsultationOrderInput = (body = {}) => {
       return { error: "Giá trị khai báo hàng hóa không hợp lệ" };
     }
   }
+
+  const topDeclaredCheck = parseDeclaredValueVnd(body.declared_value, "hàng hóa");
+  if (topDeclaredCheck.error) return { error: topDeclaredCheck.error };
+  const cleanDeclaredValue = topDeclaredCheck.value;
+
+  let cleanNotes = null;
+  if (!isBlankInput(body.notes)) {
+    if (typeof body.notes !== "string") {
+      return { error: "Ghi chú không hợp lệ" };
+    }
+    cleanNotes = body.notes.trim();
+    if (cleanNotes.length > CONSULTATION_NOTES_MAX_LENGTH) {
+      return { error: `Ghi chú quá dài (tối đa ${CONSULTATION_NOTES_MAX_LENGTH} ký tự)` };
+    }
+  }
+
+  const vehicleCheck = normalizeConsultationVehicleKey(body.vehicle_type_required);
+  if (vehicleCheck.error) return { error: vehicleCheck.error };
+  const cleanVehicleType = vehicleCheck.value || "TRUCK_2.5T";
+
+  const splitCheck = validateConsultationSplitDetails(
+    body.request_split_trucks,
+    body.split_details,
+    cleanVehicleType,
+  );
+  if (splitCheck.error) return { error: splitCheck.error };
+  const cleanSplitDetails = splitCheck.value;
 
   const normalizedItems = [];
   if (items !== undefined && items !== null) {
@@ -465,6 +586,14 @@ const validateConsultationOrderInput = (body = {}) => {
       const itemLength = isBulk ? null : lCheck.value;
       const itemWidth = isBulk ? null : wCheck.value;
       const itemHeight = isBulk ? null : hCheck.value;
+      const dimCount = [itemLength, itemWidth, itemHeight].filter((d) => d !== null).length;
+      if (dimCount > 0 && dimCount < 3) {
+        return { error: `Vui lòng nhập đủ cả Dài, Rộng, Cao cho ${itemLabel} (hoặc để trống cả ba)` };
+      }
+
+      const itemDeclaredCheck = parseDeclaredValueVnd(it.declared_value, itemLabel);
+      if (itemDeclaredCheck.error) return { error: itemDeclaredCheck.error };
+
       const actualWeightKg = Number((unitWeight * qty).toFixed(2));
       const hasAllDims = !isBulk && itemLength !== null && itemWidth !== null && itemHeight !== null;
       const volWeightKg = hasAllDims
@@ -486,7 +615,7 @@ const validateConsultationOrderInput = (body = {}) => {
         width_cm: itemWidth,
         height_cm: itemHeight,
         stackable: !isBulk && it.stackable !== false,
-        declared_value: it.declared_value ?? null,
+        declared_value: itemDeclaredCheck.value,
         declared_value_usd: it.declared_value_usd ?? null,
         note: it.note ? String(it.note).trim() : null,
       });
@@ -531,6 +660,10 @@ const validateConsultationOrderInput = (body = {}) => {
     const itemLength = isBulk ? null : lCheck.value;
     const itemWidth = isBulk ? null : wCheck.value;
     const itemHeight = isBulk ? null : hCheck.value;
+    const dimCount = [itemLength, itemWidth, itemHeight].filter((d) => d !== null).length;
+    if (dimCount > 0 && dimCount < 3) {
+      return { error: "Vui lòng nhập đủ cả Dài, Rộng, Cao (hoặc để trống cả ba)" };
+    }
     const actualWeightKg = Number(parsedWeight.toFixed(2));
     const hasAllDims = !isBulk && itemLength !== null && itemWidth !== null && itemHeight !== null;
     const volWeightKg = hasAllDims
@@ -596,6 +729,10 @@ const validateConsultationOrderInput = (body = {}) => {
     totalChargeableWeight,
     totalPackages,
     effectiveWeight,
+    cleanDeclaredValue,
+    cleanNotes,
+    cleanVehicleType,
+    cleanSplitDetails,
   };
 };
 
@@ -998,6 +1135,7 @@ module.exports = {
   resolveOrderPickupAndDeliveryLocations,
   normalizeCargoType,
   validateConsultationOrderInput,
+  CONSULTATION_CUSTOMS_FEE_VND,
   buildConsultationCargoRows,
   calculateConsultationCargoMetrics,
   validateDirectOrderInput,

@@ -15,6 +15,7 @@ const {
   getNextDispatcherForWebOrder,
   resolveOrderPickupAndDeliveryLocations,
   validateConsultationOrderInput,
+  CONSULTATION_CUSTOMS_FEE_VND,
   buildConsultationCargoRows,
   validateDirectOrderInput,
   buildDirectOrderCargoRows,
@@ -27,9 +28,7 @@ const createConsultationOrder = async (req, res) => {
     const {
       pickup_coords,
       delivery_coords,
-      notes,
       required_pickup_date,
-      vehicle_type_required,
       loading_unloading_required,
       declared_value_usd,
       authorized_bank,
@@ -65,7 +64,12 @@ const createConsultationOrder = async (req, res) => {
       totalActualWeight,
       totalChargeableWeight,
       totalPackages,
+      cleanDeclaredValue,
+      cleanNotes: notes,
+      cleanVehicleType: vehicle_type_required,
+      cleanSplitDetails,
     } = validated;
+    const requestSplitTrucks = Boolean(cleanSplitDetails);
 
     if (hasPickupLocId && !cleanPickupAddress) {
       const validPickupId = await resolveAlsLocationIdIfValid(req.body.pickup_location_id);
@@ -86,15 +90,11 @@ const createConsultationOrder = async (req, res) => {
     const finalDeliveryAddress =
       cleanDeliveryAddress || "Cảng Hàng không Quốc tế Nội Bài, Sóc Sơn, Hà Nội";
 
+    // Phí hải quan do hệ thống quyết định; bỏ qua customs_fee client gửi lên để tránh sửa giá
     const isCustomsRequired =
       req.body.customs_service_required === true ||
-      req.body.customs_service_required === "true" ||
-      Number(req.body.customs_fee) > 0;
-    const customsFeeAmount = isCustomsRequired
-      ? Number(req.body.customs_fee) > 0
-        ? Math.round(Number(req.body.customs_fee))
-        : 500000
-      : 0;
+      req.body.customs_service_required === "true";
+    const customsFeeAmount = isCustomsRequired ? CONSULTATION_CUSTOMS_FEE_VND : 0;
 
     const randomCode = ensureNexOrderCode(generateNexOrderCode());
     const token = generateTrackingToken();
@@ -126,13 +126,13 @@ const createConsultationOrder = async (req, res) => {
       weight: totalActualWeight,
       chargeable: totalChargeableWeight,
       items: validatedItems,
-      user_note: notes ? String(notes).trim() : null,
-      request_split_trucks: Boolean(req.body.request_split_trucks),
-      split_details: req.body.split_details || null,
+      user_note: notes || null,
+      request_split_trucks: requestSplitTrucks,
+      split_details: cleanSplitDetails,
       web_workflow: {
         stage: "CREATED",
-        request_split_trucks: Boolean(req.body.request_split_trucks),
-        split_details: req.body.split_details || null,
+        request_split_trucks: requestSplitTrucks,
+        split_details: cleanSplitDetails,
       },
     };
 
@@ -235,7 +235,7 @@ const createConsultationOrder = async (req, res) => {
 
       // 3d. Insert từng dòng hàng hóa riêng biệt vào bảng order_cargos (BUG-OF-05, BUG-OF-06, BUG-OF-08)
       const cargoRows = buildConsultationCargoRows(orderRecord.id, validatedItems, {
-        declared_value: req.body.declared_value,
+        declared_value: cleanDeclaredValue,
         declared_value_usd,
         notes,
       });
@@ -271,13 +271,13 @@ const createConsultationOrder = async (req, res) => {
           `[DỊCH VỤ HẢI QUAN]: Khách hàng yêu cầu làm thủ tục hải quan (Phí dự kiến: ${customsFeeAmount.toLocaleString("vi-VN")} VNĐ).`,
         );
       }
-      if (req.body.request_split_trucks && req.body.split_details) {
+      if (cleanSplitDetails) {
         noteSegments.push(
-          `[KHÁCH YÊU CẦU TÁCH ${req.body.split_details.split_count || 2} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${req.body.split_details.vehicle_target_label || req.body.split_details.vehicle_target}. Lý do: ${req.body.split_details.reason || "Đường kho hẹp"}.`,
+          `[KHÁCH YÊU CẦU TÁCH ${cleanSplitDetails.split_count} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${cleanSplitDetails.vehicle_target_label}. Lý do: ${cleanSplitDetails.reason}.`,
         );
       }
-      if (notes && String(notes).trim()) {
-        noteSegments.push(`Ghi chú khách: ${String(notes).trim()}`);
+      if (notes) {
+        noteSegments.push(`Ghi chú khách: ${notes}`);
       }
 
       if (noteSegments.length > 0) {

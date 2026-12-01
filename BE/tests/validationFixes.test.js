@@ -89,6 +89,63 @@ describe('BUG-01 public form 4.000 kg limit (BR-01, MSG52)', () => {
   });
 });
 
+describe('Consultation form input validation (01/12)', () => {
+  const { validateConsultationOrderInput } = require('../controllers/order/orderCreationHelper');
+  const base = {
+    customer_name: 'Cong ty A', customer_phone: '0987654321', customer_email: 'a@example.com',
+    receiver_name: 'Anh B', receiver_phone: '0912345678', shipping_direction: 'EXPORT',
+    flight_datetime: '2099-12-20 18:00', pickup_location_id: 1, delivery_location_id: 2,
+    items: [{ cargo_name: 'Linh kien', weight: 100, package_count: 1 }]
+  };
+  const run = (patch) => validateConsultationOrderInput({ ...base, ...patch });
+
+  it('rejects an import flight arrival date in the past but accepts today (GMT+7)', () => {
+    const importBase = { shipping_direction: 'IMPORT', flight_arrival_time: '10:30' };
+    assert.match(run({ ...importBase, flight_arrival_date: '2020-01-01' }).error, /quá khứ/);
+    const todayVn = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    assert.equal(run({ ...importBase, flight_arrival_date: todayVn }).error, undefined);
+  });
+
+  it('limits notes to 1000 characters and returns them trimmed', () => {
+    assert.match(run({ notes: 'x'.repeat(1001) }).error, /Ghi chú quá dài/);
+    assert.equal(run({ notes: '  giao gio hanh chinh  ' }).cleanNotes, 'giao gio hanh chinh');
+    assert.match(run({ notes: { evil: true } }).error, /Ghi chú không hợp lệ/);
+  });
+
+  it('only accepts known vehicle keys', () => {
+    assert.match(run({ vehicle_type_required: 'TRUCK_99T' }).error, /Loại xe/);
+    assert.equal(run({ vehicle_type_required: 'container_20' }).cleanVehicleType, 'CONTAINER_20');
+    assert.equal(run({}).cleanVehicleType, 'TRUCK_2.5T');
+  });
+
+  it('validates and rebuilds split truck details on the server', () => {
+    assert.equal(run({ request_split_trucks: false, split_details: { split_count: 99 } }).cleanSplitDetails, null);
+    assert.match(run({ request_split_trucks: true, split_details: { split_count: 11 } }).error, /từ 2 đến 10/);
+    assert.match(run({ request_split_trucks: true, split_details: { split_count: 2, split_vehicles: ['TRUCK_8T'] } }).error, /#1/);
+    assert.match(run({ request_split_trucks: true, split_details: { reason: 'r'.repeat(256) } }).error, /Lý do/);
+    const ok = run({
+      request_split_trucks: true,
+      split_details: { split_count: 3, vehicle_target: 'TRUCK_1.25T', split_vehicles: ['TRUCK_3.5T'], vehicle_target_label: '<script>' }
+    }).cleanSplitDetails;
+    assert.deepEqual(ok.split_vehicles, ['TRUCK_3.5T', 'TRUCK_1.25T', 'TRUCK_1.25T']);
+    assert.equal(ok.vehicle_target_label, 'Xe 1: Xe tải 3.5 tấn, Xe 2: Xe tải 1.25 tấn, Xe 3: Xe tải 1.25 tấn');
+  });
+
+  it('validates declared value per item and at top level', () => {
+    for (const v of [-1, 'abc', 1e13]) {
+      assert.match(run({ items: [{ ...base.items[0], declared_value: v }] }).error, /Giá trị khai báo/, String(v));
+    }
+    assert.match(run({ declared_value: -5 }).error, /Giá trị khai báo/);
+    assert.equal(run({ items: [{ ...base.items[0], declared_value: '100,000,000' }] }).items[0].declared_value, 100000000);
+  });
+
+  it('requires all three dimensions or none', () => {
+    assert.match(run({ items: [{ ...base.items[0], length_cm: 50, width_cm: 40 }] }).error, /Dài, Rộng, Cao/);
+    assert.equal(run({ items: [{ ...base.items[0], length_cm: 50, width_cm: 40, height_cm: 30 }] }).error, undefined);
+    assert.equal(run({ items: [{ ...base.items[0], cargo_type: 'BULK', length_cm: 50 }] }).error, undefined);
+  });
+});
+
 describe('BUG-09 MSG31 stop order', () => {
   it('rejects a drop-off placed before the pickup of the same order', () => {
     assert.throws(
