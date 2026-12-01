@@ -16,11 +16,19 @@ const withWriteEvents = (client) => client.$extends({
 
 let prisma;
 
+const prismaClientOptions = {
+  transactionOptions: {
+    maxWait: 15000,
+    timeout: 30000,
+  },
+};
+
 if (process.env.NODE_ENV === 'production') {
-  prisma = withWriteEvents(new PrismaClient());
+  prisma = withWriteEvents(new PrismaClient(prismaClientOptions));
 } else {
   if (!global.prisma) {
     global.prisma = withWriteEvents(new PrismaClient({
+      ...prismaClientOptions,
       log: ['warn', 'error'],
     }));
   }
