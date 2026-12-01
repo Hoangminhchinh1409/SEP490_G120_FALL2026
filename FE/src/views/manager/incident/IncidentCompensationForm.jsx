@@ -1,6 +1,8 @@
 "use client";
-import React from 'react';
-import { Input, Select, InputNumber, Space, Alert } from 'antd';
+import React, { useRef } from 'react';
+import { Input, Select, InputNumber, Space, Alert, Spin } from 'antd';
+
+const SURVEY_ORG_PRESETS = ['Nội bộ ALS', 'Vinacontrol', 'SGS Việt Nam', 'Bảo Việt'];
 
 export default function IncidentCompensationForm({
   currentData,
@@ -16,8 +18,15 @@ export default function IncidentCompensationForm({
   submitting,
   damagePercentage,
   fault,
+  surveyOrgName,
+  setSurveyOrgName,
+  surveyReportNumber,
+  setSurveyReportNumber,
   surveyOrgReport,
-  setSurveyOrgReport,
+  surveyReportFileUrl,
+  setSurveyReportFileUrl,
+  uploadingSurveyReport = false,
+  onUploadSurveyReportFile,
   goodsHandlingMethod,
   contractClauseRef,
   setContractClauseRef,
@@ -37,6 +46,9 @@ export default function IncidentCompensationForm({
   onOpenRequestInfoModal
 }) {
   const isFormLocked = isFormLockedProp !== undefined ? isFormLockedProp : (!isPending || isReadOnly);
+  const surveyFileInputRef = useRef(null);
+  const resolvedSurveyDisplay = currentData?.survey_org_report || surveyOrgReport || '';
+  const resolvedSurveyFileUrl = currentData?.survey_report_file_url || surveyReportFileUrl || '';
   return (
     <>
       {/* THÔNG BÁO KHI HỒ SƠ ĐANG CHỜ BỔ SUNG THÔNG TIN / CHỨNG TỪ (NEED_INFO) */}
@@ -62,7 +74,7 @@ export default function IncidentCompensationForm({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Cột 1: Tỷ lệ hàng hỏng (%) */}
           <div className="space-y-1.5">
             <label className="block font-bold text-primary text-xs">
@@ -134,24 +146,139 @@ export default function IncidentCompensationForm({
               </p>
             )}
           </div>
+        </div>
 
-          {/* Cột 3: Đơn vị giám định / Số biên bản */}
+        {/* Hàng 2: Đơn vị giám định + Số biên bản + Tệp/Ảnh Biên bản giám định */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-surface-container/60">
+          {/* Đơn vị giám định */}
           <div className="space-y-1.5">
             <label className="block font-bold text-primary text-xs">
-              Đơn vị giám định / số biên bản:
+              Đơn vị giám định * :
             </label>
             <Input
-              value={surveyOrgReport}
-              onChange={(e) => setSurveyOrgReport(e.target.value)}
+              value={surveyOrgName}
+              onChange={(e) => setSurveyOrgName(e.target.value)}
               disabled={isFormLocked}
-              placeholder="VD: Giám định ABC - BB-2026-118"
+              maxLength={120}
+              placeholder="VD: Vinacontrol, SGS Việt Nam, Nội bộ ALS..."
               className="h-9 rounded-xl text-xs font-medium"
             />
+            {!isFormLocked && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {SURVEY_ORG_PRESETS.map((org) => (
+                  <button
+                    key={org}
+                    type="button"
+                    onClick={() => setSurveyOrgName(org)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      surveyOrgName === org
+                        ? 'bg-secondary text-white border-secondary'
+                        : 'bg-surface-container-lowest text-on-surface-variant border-surface-container hover:border-secondary hover:text-primary'
+                    }`}
+                  >
+                    {org}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Số biên bản giám định */}
+          <div className="space-y-1.5">
+            <label className="block font-bold text-primary text-xs">
+              Số biên bản giám định * :
+            </label>
+            <Input
+              value={surveyReportNumber}
+              onChange={(e) => setSurveyReportNumber(e.target.value)}
+              disabled={isFormLocked}
+              maxLength={80}
+              placeholder="VD: BB-2026-118"
+              className="h-9 rounded-xl text-xs font-mono font-semibold"
+            />
+          </div>
+
+          {/* Tệp / Ảnh biên bản giám định */}
+          <div className="space-y-1.5">
+            <label className="block font-bold text-primary text-xs">
+              Tệp / Ảnh biên bản giám định * :
+            </label>
+            <input
+              ref={surveyFileInputRef}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file && onUploadSurveyReportFile) {
+                  onUploadSurveyReportFile(file);
+                }
+              }}
+            />
+
+            {resolvedSurveyFileUrl ? (
+              <div className="h-9 px-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                <a
+                  href={resolvedSurveyFileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-emerald-800 font-bold hover:underline truncate"
+                >
+                  <span className="material-symbols-outlined text-[16px] shrink-0">description</span>
+                  <span className="truncate">Xem biên bản giám định</span>
+                </a>
+                {!isFormLocked && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={uploadingSurveyReport}
+                      onClick={() => surveyFileInputRef.current?.click()}
+                      className="text-[11px] text-secondary font-bold hover:underline cursor-pointer px-1"
+                    >
+                      Đổi tệp
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingSurveyReport}
+                      onClick={() => setSurveyReportFileUrl('')}
+                      className="text-error hover:text-red-700 cursor-pointer inline-flex items-center"
+                      title="Gỡ tệp biên bản"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">close</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : !isFormLocked ? (
+              <button
+                type="button"
+                disabled={uploadingSurveyReport}
+                onClick={() => surveyFileInputRef.current?.click()}
+                className="w-full h-9 px-3 rounded-xl border border-dashed border-secondary/60 bg-surface-container-lowest hover:bg-secondary/5 text-secondary font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                {uploadingSurveyReport ? (
+                  <>
+                    <Spin size="small" />
+                    <span>Đang tải tệp lên...</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="material-symbols-outlined text-[16px]">upload_file</span>
+                    <span>Tải lên biên bản (PDF / Ảnh)</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <div className="h-9 px-3 rounded-xl bg-surface-container-lowest border border-surface-container flex items-center text-xs text-outline italic">
+                Chưa đính kèm tệp biên bản
+              </div>
+            )}
           </div>
         </div>
 
         <p className="text-[11px] text-on-surface-variant italic pt-0.5">
-          * Nhập từ biên bản giám định của ALS hoặc bên thứ ba. Bắt buộc có trước khi duyệt.
+          * Nhập từ biên bản giám định của ALS hoặc đơn vị giám định độc lập (hỗ trợ PDF, JPG, PNG, Word tối đa 10 MB). Bắt buộc có đủ Đơn vị, Số biên bản và tệp đính kèm trước khi chốt bồi thường.
         </p>
       </div>
 
@@ -374,6 +501,19 @@ export default function IncidentCompensationForm({
                 <div className="text-xs mt-1 space-y-1 leading-relaxed">
                   <p>• Điều khoản viện dẫn: <b>{currentData.contract_clause_ref || contractClauseRef}</b></p>
                   <p>• Lý do từ chối: {currentData.rejection_reason || resolutionNote}</p>
+                  {(resolvedSurveyDisplay || resolvedSurveyFileUrl) && (
+                    <p>
+                      • Biên bản giám định: <b>{resolvedSurveyDisplay || 'Đã đính kèm'}</b>
+                      {resolvedSurveyFileUrl && (
+                        <>
+                          {' · '}
+                          <a href={resolvedSurveyFileUrl} target="_blank" rel="noopener noreferrer" className="text-error font-bold underline">
+                            Xem tệp biên bản
+                          </a>
+                        </>
+                      )}
+                    </p>
+                  )}
                   <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 1234'}</b></p>
                 </div>
               }
@@ -418,6 +558,30 @@ export default function IncidentCompensationForm({
                   {currentData.payment_proof_url && (
                     <a href={currentData.payment_proof_url} target="_blank" rel="noopener noreferrer" className="text-cyan-800 font-bold underline">
                       Xem biên lai chuyển khoản
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {(resolvedSurveyDisplay || resolvedSurveyFileUrl) && (
+                <div className="p-3 bg-white rounded-xl border border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block">
+                      Đơn vị &amp; Số biên bản giám định:
+                    </span>
+                    <span className="text-xs font-bold text-primary">
+                      {resolvedSurveyDisplay || 'Đã đính kèm biên bản giám định'}
+                    </span>
+                  </div>
+                  {resolvedSurveyFileUrl && (
+                    <a
+                      href={resolvedSurveyFileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs hover:bg-emerald-100 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">description</span>
+                      <span>Xem tệp biên bản</span>
                     </a>
                   )}
                 </div>

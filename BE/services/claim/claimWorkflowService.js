@@ -8,6 +8,12 @@ const {
 } = require('../emailService');
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require('../../utils/prismaHelper');
 const {
+  parseSurveyReportField,
+  extractSurveyInput,
+  serializeSurveyReportField,
+  validateSurveyReportForApproval
+} = require('../../utils/surveyReportHelper');
+const {
   DEFAULT_CLAIM_WINDOW_DAYS,
   DEFAULT_LIABILITY_CAP,
   VALID_CLAIM_TYPES,
@@ -61,7 +67,22 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   const liabilityLimit = detailedBefore.liability_limit || DEFAULT_LIABILITY_CAP;
   const now = new Date();
   const reviewerBigId = managerId ? BigInt(managerId) : null;
-  const assessmentResult = payload.assessment_result ? String(payload.assessment_result).trim() : null;
+  const existingSurvey = parseSurveyReportField(rawClaim.assessment_result);
+  const incomingSurvey = extractSurveyInput(payload);
+  let resolvedSurveyFileUrl = incomingSurvey.fileUrl || existingSurvey.survey_report_file_url || null;
+  if (resolvedSurveyFileUrl && /^data:/i.test(resolvedSurveyFileUrl)) {
+    resolvedSurveyFileUrl = await cloudinaryService.uploadDataUriIfNeeded(
+      resolvedSurveyFileUrl,
+      'nexlog/incidents/survey-reports'
+    );
+  }
+  const mergedSurveyText = incomingSurvey.displayText || existingSurvey.survey_org_report || null;
+  const assessmentResult = incomingSurvey.hasAnySurveyKey
+    ? serializeSurveyReportField({
+        displayText: mergedSurveyText,
+        fileUrl: resolvedSurveyFileUrl
+      })
+    : rawClaim.assessment_result || null;
   const contactHotline = payload.contact_hotline ? String(payload.contact_hotline).trim().slice(0, 20) : '1900 1234';
 
   let updateData;
@@ -92,6 +113,18 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
       throw createHttpError('Số tiền phê duyệt bồi thường phải lớn hơn 0 VNĐ.', 400);
     }
 
+    const surveyValidation = validateSurveyReportForApproval(
+      { ...payload, survey_report_file_url: resolvedSurveyFileUrl },
+      rawClaim.assessment_result
+    );
+    if (!surveyValidation.valid) {
+      throw createHttpError(surveyValidation.message, 400);
+    }
+    const finalAssessmentResult = serializeSurveyReportField({
+      displayText: surveyValidation.displayText,
+      fileUrl: surveyValidation.fileUrl
+    });
+
     const commentStr = String(payload.comment || payload.resolution_note || payload.note || '').trim();
     if (approvedAmount > liabilityLimit && !commentStr) {
       throw createHttpError(
@@ -114,7 +147,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
       approved_amount: BigInt(Math.round(approvedAmount)),
       outcome,
       damage_percentage: damagePct,
-      assessment_result: assessmentResult,
+      assessment_result: finalAssessmentResult,
       contract_clause_ref: clauseRef,
       contact_hotline: contactHotline,
       reviewed_by: reviewerBigId,
@@ -202,7 +235,8 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
           goodsHandlingMethod: detailedAfter.outcome || 'CUSTOMER_RETAIN',
           contractClauseRef: detailedAfter.contract_clause_ref,
           resolutionNote: detailedAfter.review_comment,
-          surveyOrgReport: detailedAfter.assessment_result || '',
+          surveyOrgReport: detailedAfter.survey_org_report || '',
+          surveyReportFileUrl: detailedAfter.survey_report_file_url || '',
           contactHotline: detailedAfter.contact_hotline || '1900 1234',
           trackingUrl
         });
@@ -220,6 +254,8 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
           rejectionReason: detailedAfter.rejection_reason,
           rejectionClause: detailedAfter.contract_clause_ref,
           resolutionNote: detailedAfter.review_comment,
+          surveyOrgReport: detailedAfter.survey_org_report || '',
+          surveyReportFileUrl: detailedAfter.survey_report_file_url || '',
           contactHotline: detailedAfter.contact_hotline || '1900 1234',
           trackingUrl
         });
@@ -251,6 +287,10 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
           approved_amount: Number(updateData.approved_amount || 0),
           outcome: updateData.outcome || null,
           contract_clause_ref: updateData.contract_clause_ref || null,
+          survey_org_name: detailedAfter.survey_org_name || null,
+          survey_report_number: detailedAfter.survey_report_number || null,
+          survey_org_report: detailedAfter.survey_org_report || null,
+          survey_report_file_url: detailedAfter.survey_report_file_url || null,
           email_sent: emailResult.sent
         },
         reason: String(updateData.review_comment || '').slice(0, 255),

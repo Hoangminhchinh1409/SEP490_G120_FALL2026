@@ -17,6 +17,7 @@ const sendIncidentCompensationApprovalEmail = async ({
   contractClauseRef,
   resolutionNote,
   surveyOrgReport,
+  surveyReportFileUrl,
   contactHotline = '1900 1234',
   trackingUrl
 }) => {
@@ -123,7 +124,10 @@ const sendIncidentCompensationApprovalEmail = async ({
               ${surveyOrgReport ? `
               <tr>
                 <td class="td-label">Đơn vị / Số biên bản giám định:</td>
-                <td class="td-val">${escapeHtml(surveyOrgReport)}</td>
+                <td class="td-val">
+                  ${escapeHtml(surveyOrgReport)}
+                  ${surveyReportFileUrl ? `<br/><a href="${escapeHtml(surveyReportFileUrl)}" target="_blank" style="color: #047857; font-size: 12px; text-decoration: underline;">Xem biên bản giám định đính kèm</a>` : ''}
+                </td>
               </tr>
               ` : ''}
               ${resolutionNote ? `
@@ -204,6 +208,8 @@ const sendIncidentCompensationRejectionEmail = async ({
   rejectionReason,
   rejectionClause,
   resolutionNote,
+  surveyOrgReport,
+  surveyReportFileUrl,
   contactHotline = '1900 1234',
   trackingUrl
 }) => {
@@ -283,6 +289,15 @@ const sendIncidentCompensationRejectionEmail = async ({
                 <td class="td-label">Thông tin lô hàng:</td>
                 <td class="td-val">${escapeHtml(cargoDescription || 'Theo chứng từ vận đơn')}</td>
               </tr>
+              ${surveyOrgReport ? `
+              <tr>
+                <td class="td-label">Đơn vị / Số biên bản giám định:</td>
+                <td class="td-val">
+                  ${escapeHtml(surveyOrgReport)}
+                  ${surveyReportFileUrl ? `<br/><a href="${escapeHtml(surveyReportFileUrl)}" target="_blank" style="color: #b91c1c; font-size: 12px; text-decoration: underline;">Xem biên bản giám định đính kèm</a>` : ''}
+                </td>
+              </tr>
+              ` : ''}
               <tr>
                 <td class="td-label">Kết quả thẩm định:</td>
                 <td class="td-val" style="color: #dc2626;">Từ chối bồi thường · Đã đóng hồ sơ</td>

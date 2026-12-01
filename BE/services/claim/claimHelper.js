@@ -2,6 +2,7 @@ const prisma = require('../../config/prisma');
 const cloudinaryService = require('../cloudinaryService');
 const { parseOrderMeta } = require('../orderHelperService');
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require('../../utils/prismaHelper');
+const { parseSurveyReportField } = require('../../utils/surveyReportHelper');
 
 const DEFAULT_CLAIM_WINDOW_DAYS = 14;
 const DEFAULT_LIABILITY_CAP = 500000000;
@@ -228,6 +229,7 @@ const formatPublicClaim = (row) => {
   if (!row) return null;
   const s = serializePrisma(row);
   const idNum = toNum(row.id);
+  const parsedSurvey = parseSurveyReportField(s.assessment_result);
   return {
     id: idNum,
     claim_code: `CLM-${String(idNum).padStart(4, '0')}`,
@@ -242,7 +244,11 @@ const formatPublicClaim = (row) => {
     evidence_photos: parseEvidencePhotos(s),
     status: String(s.status || 'PENDING').toUpperCase(),
     outcome: s.outcome || null,
-    assessment_result: s.assessment_result || null,
+    assessment_result: parsedSurvey.survey_org_report,
+    survey_org_name: parsedSurvey.survey_org_name,
+    survey_report_number: parsedSurvey.survey_report_number,
+    survey_org_report: parsedSurvey.survey_org_report,
+    survey_report_file_url: parsedSurvey.survey_report_file_url,
     damage_percentage: s.damage_percentage !== null && s.damage_percentage !== undefined ? Number(s.damage_percentage) : null,
     contract_clause_ref: s.contract_clause_ref || null,
     rejection_reason: s.rejection_reason || null,

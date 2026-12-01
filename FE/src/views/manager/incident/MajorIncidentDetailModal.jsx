@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Tag, message, Spin } from 'antd';
 import { managerApi } from '../../../api/managerApi';
+import { uploadApi, validateUploadFile } from '../../../api/uploadApi';
 import TripReplayModal from '../../../components/common/maps/TripReplayModal';
 import {
   calculateAutoCompensation as calcCompensation,
@@ -11,6 +12,8 @@ import {
   validateRejectionDecision,
   validateRequestMoreInfo,
   determineIncidentStatus,
+  parseSurveyReportField,
+  buildSurveyReportDisplay,
   buildApprovalPayload,
   buildRejectionPayload
 } from '../../../utils/incidentCompensationHelper';
@@ -35,7 +38,10 @@ export default function MajorIncidentDetailModal({
   const [resolutionNote, setResolutionNote] = useState('');
   const [damagePercentage, setDamagePercentage] = useState(null);
   const [goodsHandlingMethod, setGoodsHandlingMethod] = useState(null);
-  const [surveyOrgReport, setSurveyOrgReport] = useState('');
+  const [surveyOrgName, setSurveyOrgName] = useState('');
+  const [surveyReportNumber, setSurveyReportNumber] = useState('');
+  const [surveyReportFileUrl, setSurveyReportFileUrl] = useState('');
+  const [uploadingSurveyReport, setUploadingSurveyReport] = useState(false);
   const [contractClauseRef, setContractClauseRef] = useState('');
   const [compensationAmount, setCompensationAmount] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -68,6 +74,13 @@ export default function MajorIncidentDetailModal({
         return;
       }
 
+      const hydrateSurveyFromRecord = (rec) => {
+        const parsed = parseSurveyReportField(rec?.survey_org_report || rec?.assessment_result || '');
+        setSurveyOrgName(rec?.survey_org_name || parsed.surveyOrgName || '');
+        setSurveyReportNumber(rec?.survey_report_number || parsed.surveyReportNumber || '');
+        setSurveyReportFileUrl(rec?.survey_report_file_url || parsed.surveyReportFileUrl || '');
+      };
+
       const initStatus = determineIncidentStatus(incident);
       if (!initStatus.isPending) {
         setFault(incident.fault || null);
@@ -79,7 +92,7 @@ export default function MajorIncidentDetailModal({
         );
         setGoodsHandlingMethod(incident.goods_handling_method || null);
         setContractClauseRef(incident.contract_clause_ref || '');
-        setSurveyOrgReport(incident.survey_org_report || incident.assessment_result || '');
+        hydrateSurveyFromRecord(incident);
         setRejectionReason(incident.rejection_reason || '');
         setRejectionClause(initStatus.isRejected ? (incident.contract_clause_ref || '') : '');
         const initAmt = incident.approved_compensation_amount ?? incident.proposed_compensation_amount;
@@ -89,13 +102,19 @@ export default function MajorIncidentDetailModal({
             : null
         );
       } else {
-        // Trạng thái chờ xét duyệt: Mở ra hoàn toàn trắng, không tự chọn sẵn bất kỳ giá trị nào
+        // Trạng thái chờ xét duyệt: Mở ra trắng; riêng NEED_INFO giữ lại thông tin giám định đã lưu nếu có
         setFault(null);
         setResolutionNote('');
         setDamagePercentage(null);
         setGoodsHandlingMethod(null);
         setContractClauseRef('');
-        setSurveyOrgReport('');
+        if (initStatus.isNeedInfo) {
+          hydrateSurveyFromRecord(incident);
+        } else {
+          setSurveyOrgName('');
+          setSurveyReportNumber('');
+          setSurveyReportFileUrl('');
+        }
         setRejectionReason('');
         setRejectionClause('');
         setCompensationAmount(null);
@@ -121,7 +140,7 @@ export default function MajorIncidentDetailModal({
             );
             setGoodsHandlingMethod(data.goods_handling_method || null);
             setContractClauseRef(data.contract_clause_ref || '');
-            setSurveyOrgReport(data.survey_org_report || data.assessment_result || '');
+            hydrateSurveyFromRecord(data);
             setRejectionReason(data.rejection_reason || '');
             if (data.rejection_reason && data.contract_clause_ref) {
               setRejectionClause(data.contract_clause_ref);
@@ -138,13 +157,19 @@ export default function MajorIncidentDetailModal({
               setCompensationAmount(null);
             }
           } else {
-            // Khi đơn đang chờ duyệt: Đảm bảo xóa sạch 100% các ô nhập liệu
+            // Khi đơn đang chờ duyệt: Xóa các ô nhập liệu; riêng NEED_INFO khôi phục biên bản giám định đã lưu
             setFault(null);
             setResolutionNote('');
             setDamagePercentage(null);
             setGoodsHandlingMethod(null);
             setContractClauseRef('');
-            setSurveyOrgReport('');
+            if (dataStatus.isNeedInfo) {
+              hydrateSurveyFromRecord(data);
+            } else {
+              setSurveyOrgName('');
+              setSurveyReportNumber('');
+              setSurveyReportFileUrl('');
+            }
             setRejectionReason('');
             setRejectionClause('');
             setCompensationAmount(null);
@@ -328,11 +353,38 @@ export default function MajorIncidentDetailModal({
     }
   };
 
+  const surveyOrgReport = buildSurveyReportDisplay(surveyOrgName, surveyReportNumber);
+
+  const handleUploadSurveyReportFile = async (file) => {
+    const invalidReason = validateUploadFile(file);
+    if (invalidReason) {
+      message.error(invalidReason);
+      return;
+    }
+    try {
+      setUploadingSurveyReport(true);
+      const uploaded = await uploadApi.uploadFileDirect(file, 'nexlog/incidents/survey-reports');
+      if (!uploaded?.url) {
+        throw new Error('Không nhận được đường dẫn tệp sau khi tải lên.');
+      }
+      setSurveyReportFileUrl(uploaded.url);
+      message.success('Đã tải lên tệp Biên bản giám định thành công!');
+    } catch (error) {
+      console.error('Lỗi tải tệp biên bản giám định:', error);
+      message.error(error?.message || 'Không thể tải tệp Biên bản giám định lên máy chủ.');
+    } finally {
+      setUploadingSurveyReport(false);
+    }
+  };
+
   // Nút 17: Chốt bồi thường, gửi email khách xác nhận và kết thúc luồng
   const handleApproveCompensation = async () => {
     const validation = validateApprovalDecision({
       fault,
       damagePercentage,
+      surveyOrgName,
+      surveyReportNumber,
+      surveyReportFileUrl,
       goodsHandlingMethod,
       resolutionNote,
       compensationAmount
@@ -355,7 +407,10 @@ export default function MajorIncidentDetailModal({
         damagePercentage,
         goodsHandlingMethod,
         contractClauseRef,
+        surveyOrgName,
+        surveyReportNumber,
         surveyOrgReport,
+        surveyReportFileUrl,
         resolutionNote
       });
 
@@ -387,6 +442,10 @@ export default function MajorIncidentDetailModal({
       const incId = currentData.id || currentData.raw_id;
       const payload = {
         action: 'REQUEST_MORE_INFO',
+        ...(surveyOrgName.trim() ? { survey_org_name: surveyOrgName.trim() } : {}),
+        ...(surveyReportNumber.trim() ? { survey_report_number: surveyReportNumber.trim() } : {}),
+        ...(surveyOrgReport ? { survey_org_report: surveyOrgReport } : {}),
+        ...(surveyReportFileUrl.trim() ? { survey_report_file_url: surveyReportFileUrl.trim() } : {}),
         resolution_note: `Yêu cầu bổ sung hồ sơ: ${requestInfoNote.trim()}`
       };
 
@@ -417,7 +476,11 @@ export default function MajorIncidentDetailModal({
       const payload = buildRejectionPayload({
         rejectionReason,
         rejectionClause,
-        contactHotline
+        contactHotline,
+        surveyOrgName,
+        surveyReportNumber,
+        surveyOrgReport,
+        surveyReportFileUrl
       });
 
       const res = await managerApi.decideIncidentCompensation(incId, payload);
@@ -449,6 +512,7 @@ export default function MajorIncidentDetailModal({
         goods_handling_method: goodsHandlingMethod,
         contract_clause_ref: emailPreviewType === 'REJECTION' ? rejectionClause : contractClauseRef,
         survey_org_report: surveyOrgReport,
+        survey_report_file_url: surveyReportFileUrl,
         resolution_note: resolutionNote,
         rejection_reason: rejectionReason || currentData.rejection_reason || resolutionNote,
         contact_hotline: contactHotline
@@ -569,8 +633,15 @@ export default function MajorIncidentDetailModal({
               submitting={submitting}
               damagePercentage={damagePercentage}
               fault={fault}
+              surveyOrgName={surveyOrgName}
+              setSurveyOrgName={setSurveyOrgName}
+              surveyReportNumber={surveyReportNumber}
+              setSurveyReportNumber={setSurveyReportNumber}
               surveyOrgReport={surveyOrgReport}
-              setSurveyOrgReport={setSurveyOrgReport}
+              surveyReportFileUrl={surveyReportFileUrl}
+              setSurveyReportFileUrl={setSurveyReportFileUrl}
+              uploadingSurveyReport={uploadingSurveyReport}
+              onUploadSurveyReportFile={handleUploadSurveyReportFile}
               goodsHandlingMethod={goodsHandlingMethod}
               contractClauseRef={contractClauseRef}
               setContractClauseRef={setContractClauseRef}

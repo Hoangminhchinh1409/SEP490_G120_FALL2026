@@ -74,6 +74,51 @@ export function getEffectiveLiabilityCap({ order, contract } = {}) {
 // 2. MODULE: DecisionValidationModule
 // ==========================================
 
+const FILE_MARKER_REGEX = /\s*\[FILE:(https?:\/\/[^\]]+)\]\s*$/i;
+
+export function parseSurveyReportField(rawValue) {
+  const raw = typeof rawValue === 'string' ? rawValue.trim() : '';
+  if (!raw) {
+    return {
+      surveyOrgName: '',
+      surveyReportNumber: '',
+      surveyOrgReport: '',
+      surveyReportFileUrl: ''
+    };
+  }
+  let fileUrl = '';
+  let text = raw;
+  const match = FILE_MARKER_REGEX.exec(raw);
+  if (match) {
+    fileUrl = match[1].trim();
+    text = raw.slice(0, match.index).trim();
+  }
+  let orgName = '';
+  let reportNumber = '';
+  if (text) {
+    const sepIdx = text.indexOf(' - ');
+    if (sepIdx > 0) {
+      orgName = text.slice(0, sepIdx).trim();
+      reportNumber = text.slice(sepIdx + 3).trim();
+    } else {
+      orgName = text;
+    }
+  }
+  return {
+    surveyOrgName: orgName,
+    surveyReportNumber: reportNumber,
+    surveyOrgReport: text,
+    surveyReportFileUrl: fileUrl
+  };
+}
+
+export function buildSurveyReportDisplay(orgName, reportNumber) {
+  const org = String(orgName || '').trim();
+  const num = String(reportNumber || '').trim();
+  if (org && num) return `${org} - ${num}`;
+  return org || num || '';
+}
+
 /**
  * Method 2.1: Validate khi Manager phê duyệt bồi thường (APPROVE)
  * @param {Object} params
@@ -82,6 +127,9 @@ export function getEffectiveLiabilityCap({ order, contract } = {}) {
 export function validateApprovalDecision({
   fault,
   damagePercentage,
+  surveyOrgName,
+  surveyReportNumber,
+  surveyReportFileUrl,
   goodsHandlingMethod,
   resolutionNote,
   compensationAmount
@@ -91,6 +139,15 @@ export function validateApprovalDecision({
   }
   if (damagePercentage === null || damagePercentage === undefined || damagePercentage === '' || Number(damagePercentage) < 0 || Number(damagePercentage) > 100) {
     return { isValid: false, error: 'Vui lòng nhập hoặc chọn tỷ lệ hàng hỏng (0 - 100%)!' };
+  }
+  if (!surveyOrgName || !String(surveyOrgName).trim()) {
+    return { isValid: false, error: 'Vui lòng nhập Đơn vị giám định trước khi chốt bồi thường!' };
+  }
+  if (!surveyReportNumber || !String(surveyReportNumber).trim()) {
+    return { isValid: false, error: 'Vui lòng nhập Số biên bản giám định trước khi chốt bồi thường!' };
+  }
+  if (!surveyReportFileUrl || !String(surveyReportFileUrl).trim()) {
+    return { isValid: false, error: 'Vui lòng tải lên tệp hoặc ảnh Biên bản giám định trước khi chốt bồi thường!' };
   }
   if (!goodsHandlingMethod || !String(goodsHandlingMethod).trim()) {
     return { isValid: false, error: 'Vui lòng chọn hướng xử lý bồi thường!' };
@@ -259,9 +316,16 @@ export function buildApprovalPayload({
   damagePercentage,
   goodsHandlingMethod,
   contractClauseRef,
+  surveyOrgName,
+  surveyReportNumber,
   surveyOrgReport,
+  surveyReportFileUrl,
   resolutionNote
 } = {}) {
+  const cleanOrg = String(surveyOrgName || '').trim();
+  const cleanNum = String(surveyReportNumber || '').trim();
+  const cleanDisplay = buildSurveyReportDisplay(cleanOrg, cleanNum) || String(surveyOrgReport || '').trim();
+  const cleanFileUrl = String(surveyReportFileUrl || '').trim();
   return {
     action: 'APPROVE',
     fault,
@@ -269,7 +333,10 @@ export function buildApprovalPayload({
     damage_percentage: Number(damagePercentage) || 0,
     goods_handling_method: goodsHandlingMethod,
     contract_clause_ref: contractClauseRef,
-    survey_org_report: surveyOrgReport,
+    survey_org_name: cleanOrg || undefined,
+    survey_report_number: cleanNum || undefined,
+    survey_org_report: cleanDisplay || undefined,
+    survey_report_file_url: cleanFileUrl || undefined,
     resolution_note: String(resolutionNote || '').trim()
   };
 }
@@ -282,11 +349,19 @@ export function buildApprovalPayload({
 export function buildRejectionPayload({
   rejectionReason,
   rejectionClause,
-  contactHotline
+  contactHotline,
+  surveyOrgName,
+  surveyReportNumber,
+  surveyOrgReport,
+  surveyReportFileUrl
 } = {}) {
   const reason = String(rejectionReason || '').trim();
   const clause = String(rejectionClause || '').trim();
   const hotline = String(contactHotline || '').trim();
+  const cleanOrg = String(surveyOrgName || '').trim();
+  const cleanNum = String(surveyReportNumber || '').trim();
+  const cleanDisplay = buildSurveyReportDisplay(cleanOrg, cleanNum) || String(surveyOrgReport || '').trim();
+  const cleanFileUrl = String(surveyReportFileUrl || '').trim();
 
   return {
     action: 'REJECT',
@@ -294,6 +369,10 @@ export function buildRejectionPayload({
     rejection_reason: reason,
     contract_clause_ref: clause,
     contact_hotline: hotline,
+    ...(cleanOrg ? { survey_org_name: cleanOrg } : {}),
+    ...(cleanNum ? { survey_report_number: cleanNum } : {}),
+    ...(cleanDisplay ? { survey_org_report: cleanDisplay } : {}),
+    ...(cleanFileUrl ? { survey_report_file_url: cleanFileUrl } : {}),
     resolution_note: `Từ chối bồi thường theo ${clause}. Lý do: ${reason}`
   };
 }

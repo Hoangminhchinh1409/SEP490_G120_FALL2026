@@ -1325,7 +1325,10 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
       body: {
         action: 'APPROVE',
         fault: 'COMPANY',
-        approved_amount: 900000000
+        approved_amount: 900000000,
+        survey_org_name: 'Vinacontrol',
+        survey_report_number: 'BB-2026-CAP',
+        survey_report_file_url: TEST_PROOF_URL
       }
     });
     assert.equal(incNoComment.status, 400, `Expected 400 MSG56 on incident decide, got ${incNoComment.status}`);
@@ -1341,6 +1344,9 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
         action: 'APPROVE',
         fault: 'COMPANY',
         approved_amount: 900000000,
+        survey_org_name: 'Vinacontrol',
+        survey_report_number: 'BB-2026-CAP',
+        survey_report_file_url: TEST_PROOF_URL,
         resolution_note: 'Phe duyet ngoai le vuot tran 100M theo quyet dinh BGD'
       }
     });
@@ -1389,6 +1395,9 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
         damage_percentage: 20,
         goods_handling_method: 'CUSTOMER_RETAIN',
         contract_clause_ref: 'Dieu 8.2',
+        survey_org_name: 'SGS Việt Nam',
+        survey_report_number: 'BB-2026-0701',
+        survey_report_file_url: TEST_PROOF_URL,
         resolution_note: 'Duyet boi thuong 4.000.000 d theo ty le 20%'
       }
     });

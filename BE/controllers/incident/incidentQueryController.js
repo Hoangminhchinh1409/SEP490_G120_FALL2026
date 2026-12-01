@@ -17,6 +17,7 @@ const {
   MANAGER_HANDLED_PRISMA_WHERE
 } = require('../../utils/incidentTypeHelper');
 const { parsePeriodRange } = require('../../services/oversight/managerKpiService');
+const { parseSurveyReportField } = require('../../utils/surveyReportHelper');
 
 const PICKUP_EVIDENCE_TYPES = new Set([
   'PICKUP', 'CHECKIN', 'CARGOPHOTO', 'CARGO_PHOTO', 'LOADEDCARGO', 'LOADED_CARGO'
@@ -186,6 +187,7 @@ const getIncidents = async (req, res) => {
             status: true,
             reason: true,
             evidence: true,
+            assessment_result: true,
             review_comment: true,
             payment_proof_url: true,
             transaction_code: true,
@@ -385,6 +387,7 @@ const getIncidents = async (req, res) => {
         damage_percentage: i.damage_percentage ?? approveLog?.changes?.damage_percentage ?? null,
         goods_handling_method: i.goods_handling_method || approveLog?.changes?.goods_handling_method || null,
         contract_clause_ref: i.contract_clause_ref || approveLog?.changes?.contract_clause_ref || rejectLog?.changes?.contract_clause_ref || null,
+        ...parseSurveyReportField(claim?.assessment_result),
         proposed_compensation_amount: Number(i.proposed_compensation_amount || 0),
         approved_compensation_amount: resolvedApprovedAmount,
         rejection_reason: i.rejection_reason || (isCaseRejected ? (rejectLog?.reason || claim?.review_comment || i.resolution_note) : null),
@@ -895,7 +898,7 @@ const getIncidentById = async (req, res) => {
       damage_percentage: incident.damage_percentage ?? approveLog?.changes?.damage_percentage ?? claim?.damage_percentage ?? null,
       goods_handling_method: incident.goods_handling_method || approveLog?.changes?.goods_handling_method || claim?.outcome || null,
       contract_clause_ref: incident.contract_clause_ref || approveLog?.changes?.contract_clause_ref || rejectLog?.changes?.contract_clause_ref || claim?.contract_clause_ref || null,
-      survey_org_report: claim?.assessment_result || null,
+      ...parseSurveyReportField(claim?.assessment_result),
       proposed_compensation_amount: proposedAmount,
       approved_compensation_amount: approvedAmount,
       rejection_reason: rejectionReason,

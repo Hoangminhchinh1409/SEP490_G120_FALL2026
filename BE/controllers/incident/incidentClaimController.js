@@ -12,6 +12,7 @@ const {
   mapOrderSummaryAliases,
   mapIncidentRelations
 } = require('./incidentHelper');
+const { parseSurveyReportField } = require('../../utils/surveyReportHelper');
 
 const getClaims = async (req, res) => {
   try {
@@ -70,6 +71,7 @@ const sendIncidentDecisionEmail = async (req, res) => {
       goods_handling_method,
       contract_clause_ref,
       survey_org_report,
+      survey_report_file_url,
       resolution_note,
       rejection_reason,
       contact_hotline
@@ -168,6 +170,10 @@ const sendIncidentDecisionEmail = async (req, res) => {
     );
     const finalDamagePct = damage_percentage ?? incident.damage_percentage ?? 0;
 
+    const parsedClaimSurvey = parseSurveyReportField(claim?.assessment_result);
+    const resolvedSurveyText = survey_org_report || parsedClaimSurvey.survey_org_report || '';
+    const resolvedSurveyFileUrl = survey_report_file_url || parsedClaimSurvey.survey_report_file_url || '';
+
     let sendRes;
     if (isRejectType) {
       sendRes = await sendIncidentCompensationRejectionEmail({
@@ -183,6 +189,8 @@ const sendIncidentDecisionEmail = async (req, res) => {
         rejectionReason: rejection_reason || incident.rejection_reason || incident.resolution_note,
         rejectionClause: contract_clause_ref || incident.contract_clause_ref || 'Điều 4.2 - Miễn trừ trách nhiệm theo Hợp đồng',
         resolutionNote: resolution_note || incident.resolution_note,
+        surveyOrgReport: resolvedSurveyText,
+        surveyReportFileUrl: resolvedSurveyFileUrl,
         contactHotline: contact_hotline || incident.contact_hotline || '1900 1234',
         trackingUrl
       });
@@ -203,7 +211,8 @@ const sendIncidentDecisionEmail = async (req, res) => {
         goodsHandlingMethod: goods_handling_method || incident.goods_handling_method || 'CUSTOMER_RETAIN',
         contractClauseRef: contract_clause_ref || incident.contract_clause_ref || 'Điều 8.2 - Bồi thường thiệt hại hàng hóa',
         resolutionNote: resolution_note || incident.resolution_note,
-        surveyOrgReport: survey_org_report || '',
+        surveyOrgReport: resolvedSurveyText,
+        surveyReportFileUrl: resolvedSurveyFileUrl,
         contactHotline: contact_hotline || incident.contact_hotline || '1900 1234',
         trackingUrl
       });
