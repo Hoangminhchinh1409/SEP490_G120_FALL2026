@@ -10,7 +10,8 @@ import {
   Truck,
   RefreshCw,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  DollarSign
 } from "lucide-react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -150,6 +151,10 @@ export default function DriverNotificationsPage() {
         return <RefreshCw size={18} className="text-cyan-400" />;
       case "ORDER":
         return <ArrowRight size={18} className="text-indigo-400" />;
+      case "INCIDENT":
+        return <AlertCircle size={18} className="text-amber-400" />;
+      case "EXTRA_FEE":
+        return <DollarSign size={18} className="text-emerald-400" />;
       default:
         return <Bell size={18} className="text-amber-400" />;
     }
@@ -252,7 +257,9 @@ export default function DriverNotificationsPage() {
                               ? "CHUYẾN XE"
                               : notif.target_type === "INCIDENT"
                                 ? "SỰ CỐ"
-                                : notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT"
+                                : notif.target_type === "EXTRA_FEE"
+                                  ? "PHỤ PHÍ"
+                                  : notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT"
                                   ? "CA LÀM VIỆC"
                                   : notif.target_type === "ORDER"
                                     ? "ĐƠN HÀNG"

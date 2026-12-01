@@ -397,37 +397,7 @@ const runJob02_CheckDriverShiftOvertime = async () => {
         }
       }
 
-      // 2. Cảnh báo hết ca / sắp hết ca <= 30p (MSG53)
-      const shiftsNearOrOver = await prisma.driver_shifts.findMany({
-        where: {
-          date: todayDate,
-          status: 'Approved',
-          end_time: { lte: soonThreshold }
-        },
-        include: { driver_profiles: { select: { user_account_id: true } } }
-      }).catch(() => []);
-
-      for (const sh of shiftsNearOrOver || []) {
-        const uid = sh.driver_profiles?.user_account_id;
-        if (!uid) continue;
-        const msgTag = `[MSG53][SHIFT:${sh.id}]`;
-        const exists = prisma.notifications?.findFirst
-          ? await prisma.notifications.findFirst({
-              where: { user_account_id: uid, message: { contains: msgTag } },
-              select: { id: true }
-            }).catch(() => null)
-          : null;
-        if (!exists && prisma.notifications?.create) {
-          await prisma.notifications.create({
-            data: {
-              user_account_id: uid,
-              target_type: 'SHIFT',
-              target_id: sh.id,
-              message: `${msgTag} Ca làm việc sắp kết thúc hoặc đã quá giờ quy định trong khi có chuyến đang chạy.`
-            }
-          }).catch(() => {});
-        }
-      }
+      // Đã bỏ cơ chế tài xế đăng ký ca Sáng/Đêm (MSG53) — không còn quét driver_shifts để bắn thông báo hết ca.
     }
 
     // 3. Bổ sung quãng đường cho chuyến Completed chưa có actual_distance.

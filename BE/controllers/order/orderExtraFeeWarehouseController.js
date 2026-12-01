@@ -423,6 +423,28 @@ const reviewExtraFee = async (req, res) => {
       }
     }
 
+    // Thông báo cho tài xế đề xuất phụ phí khi Điều phối viên duyệt / từ chối
+    if (existing.recorded_by && existing.recorded_by !== actorId) {
+      try {
+        const amountText = Number(updated.amount || 0).toLocaleString('vi-VN');
+        const reasonNote = note && String(note).trim() ? ` Lý do: ${String(note).trim()}` : '';
+        await prisma.notifications.create({
+          data: {
+            user_account_id: existing.recorded_by,
+            target_type: 'EXTRA_FEE',
+            target_id: updated.trip_id || updated.id,
+            message:
+              targetStatus === 'CONFIRMED'
+                ? `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã được Điều phối viên duyệt.`
+                : `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã bị từ chối.${reasonNote}`,
+            created_time: new Date()
+          }
+        });
+      } catch (notifyErr) {
+        console.warn('reviewExtraFee driver notification warning:', notifyErr.message);
+      }
+    }
+
     return res.json({
       message: targetStatus === 'CONFIRMED'
         ? (emailSent

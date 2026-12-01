@@ -18,6 +18,7 @@ const formatIncident = (inc) => {
     TRAFFIC_CONGESTION: 'ÙN TẮC / CẤM ĐƯỜNG',
     WEATHER_DELAY: 'CHẬM TRỄ DO THỜI TIẾT',
     HELD_BY_AUTHORITIES: 'KIỂM TRA HẢI QUAN / CSGT',
+    CUSTOMS_CLEARANCE_FAILED: 'HÀNG KHÔNG ĐƯỢC THÔNG QUAN',
     ROAD_BAN: 'CẤM ĐƯỜNG / KẸT XE',
     FAILED_DELIVERY: 'GIAO HÀNG KHÔNG THÀNH CÔNG',
     DELIVERY_DELAY: 'GIAO TRỄ GÂY THIỆT HẠI',
@@ -114,6 +115,7 @@ const VALID_INCIDENT_TYPES = [
   // Bổ sung: sự cố phát sinh bồi thường không gắn với hư hỏng hàng
   'DELIVERY_DELAY',
   'WRONG_DELIVERY',
+  'CUSTOMS_CLEARANCE_FAILED',
   // Legacy aliases giữ tương thích ngược
   'BREAKDOWN',
   'ACCIDENT',

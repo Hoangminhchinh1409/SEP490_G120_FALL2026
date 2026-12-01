@@ -31,7 +31,7 @@ const resolveIncident = async (req, res) => {
 
     const existingInc = await prisma.incidents.findUnique({
       where: { id: BigInt(numId) },
-      select: { id: true, status: true, trip_id: true, trip_stop_id: true }
+      select: { id: true, status: true, trip_id: true, trip_stop_id: true, reported_by: true }
     });
     if (!existingInc) {
       return res.status(404).json({ message: 'Không tìm thấy thông tin sự cố.' });
@@ -111,6 +111,29 @@ const resolveIncident = async (req, res) => {
       });
     } catch (logErr) {
       console.warn('activity_logs warning:', logErr.message);
+    }
+
+    if (existingInc.reported_by) {
+      try {
+        const driverProfile = await prisma.driver_profiles.findUnique({
+          where: { id: BigInt(existingInc.reported_by) },
+          select: { user_account_id: true }
+        });
+        if (driverProfile?.user_account_id) {
+          const incidentCode = `INC-${String(numId).padStart(3, '0')}`;
+          await prisma.notifications.create({
+            data: {
+              user_account_id: driverProfile.user_account_id,
+              target_type: 'INCIDENT',
+              target_id: BigInt(numId),
+              message: `[${incidentCode}] Sự cố bạn báo cáo đã được Quản lý xử lý${resolution_note ? `: ${String(resolution_note).trim()}` : '.'}`,
+              created_time: nowDate
+            }
+          });
+        }
+      } catch (notifyErr) {
+        console.warn('notify driver resolveIncident warning:', notifyErr.message);
+      }
     }
 
     return res.json({

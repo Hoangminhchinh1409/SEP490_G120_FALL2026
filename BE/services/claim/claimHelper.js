@@ -45,6 +45,8 @@ const INCIDENT_TYPE_DISPLAY_MAP = {
   'CARGO_HELD': 'Hàng bị giữ',
   'SEIZED_BY_AUTHORITY': 'Cơ quan chức năng giữ xe',
   'HELD_BY_AUTHORITIES': 'Kiểm tra hải quan / CSGT',
+  'Customs Clearance Failed': 'Hàng không được thông quan',
+  'CUSTOMS_CLEARANCE_FAILED': 'Hàng không được thông quan',
   'FAILED_DELIVERY': 'Giao hàng không thành công',
   'Delivery Delay': 'Giao trễ gây thiệt hại',
   'DELIVERY_DELAY': 'Giao trễ gây thiệt hại',
