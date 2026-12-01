@@ -6,6 +6,7 @@ import { managerApi } from '../../api/managerApi';
 import ManagerKpiAndGaugesSection from './dashboard/ManagerKpiAndGaugesSection';
 import ManagerAnalyticsChartsSection from './dashboard/ManagerAnalyticsChartsSection';
 import ManagerDriversTab, { ManagerDriverTripsModal } from './dashboard/ManagerDriversTab';
+import { downloadManagerReport } from './dashboard/managerReportExcel';
 
 const MANAGER_SWF_TTL_MS = 15000;
 const managerDashboardCache = new Map();
@@ -60,6 +61,7 @@ export default function ManagerDashboard() {
   const [driverSearch, setDriverSearch] = useState('');
   const [selectedDriverModal, setSelectedDriverModal] = useState(null);
   const [loadError, setLoadError] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   // Hàm load dữ liệu API (stale-while-revalidate theo kỳ)
   const loadData = React.useCallback(async (queryPeriod = period, { refresh = false } = {}) => {
@@ -170,59 +172,27 @@ export default function ManagerDashboard() {
     return () => { ignore = true; };
   }, [period, loadData]);
 
-  const handleExportReport = () => {
-    const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [];
-    let filename = `bao-cao-nexlog-${period}.csv`;
-
-    if (activeTab === 'DRIVERS') {
-      filename = `hieu-suat-tai-xe-${period}.csv`;
-      // Cùng thứ tự cột với bảng trên màn hình (ManagerDriversTab); tách thêm SĐT/GPLX/Hạng cho dễ lọc trong Excel
-      rows.push(['Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến', 'Km kế hoạch', 'Ước tính công (VNĐ)', 'Đúng giờ (%)', 'Giờ chạy chuyến', 'Số chuyến đo được giờ', 'Ngoài bán kính', 'Sự cố · khiếu nại']);
-      filteredDrivers.forEach((d) => {
-        rows.push([
-          d.name,
-          d.phone,
-          d.license_number,
-          d.license_class,
-          d.completed_trips,
-          d.total_distance_km || 0,
-          d.estimated_trip_pay || 0,
-          d.on_time_rate != null ? d.on_time_rate : 'Chưa có dữ liệu',
-          d.trip_run_hours ?? 0,
-          `${d.trip_run_measured ?? 0}/${d.completed_trips ?? 0}`,
-          d.outside_radius_count ?? 0,
-          d.incident_claim_text
-        ]);
-      });
-    } else {
-      const k = dashboardData.kpiCards;
-      const g = dashboardData.fleetGauges;
-      rows.push(['Chỉ số', 'Giá trị']);
-      rows.push(['Kỳ báo cáo', displayPeriod]);
-      rows.push(['Doanh thu (VNĐ)', k.revenueVnd]);
-      rows.push(['Doanh thu / km kế hoạch (VNĐ)', k.revenuePerKmVnd]);
-      rows.push(['SLA điều phối TB (phút)', k.avgDispatcherSlaMinutes]);
-      rows.push(['Đơn giao thành công', k.successfulDeliveries]);
-      rows.push(['Nhận đơn → giao (TB)', k.orderCycleTime]);
-      rows.push(['Tỷ lệ đơn hoàn hảo (%)', k.perfectOrderRatePercent]);
-      rows.push(['Đơn hoàn hảo / tổng đơn',`${k.perfectOrderCount || 0}/${k.perfectOrderBase || 0}`]);
-      rows.push(['Sử dụng xe theo ngày-xe (%)', g.truckUsePercent]);
-      rows.push(['Ngày-xe có chuyến / ngày-xe sẵn sàng', `${g.truckDaysUsed || 0}/${g.truckDaysAvailable || 0}`]);
-      rows.push(['Độ đầy xe (%)', g.vehicleFillPercent]);
+  // Xuất 1 file Excel đầy đủ (Tổng quan · Doanh thu theo ngày · Sự cố · Tài xế), không phụ thuộc tab đang mở
+  const handleExportReport = async () => {
+    if (exporting) return;
+    if (loading) {
+      message.info('Số liệu đang tải, vui lòng thử lại sau giây lát.');
+      return;
     }
-
-    const csvContent = '\uFEFF' + rows.map((r) => r.map(csvEscape).join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    message.success(`Đã xuất báo cáo (${filename}) thành công.`);
+    setExporting(true);
+    try {
+      const filename = await downloadManagerReport({
+        dashboardData,
+        drivers: driversPerformance,
+        period
+      });
+      message.success(`Đã xuất báo cáo ${filename}`);
+    } catch (error) {
+      console.error('Lỗi xuất báo cáo Excel:', error);
+      message.error('Không thể tạo file báo cáo. Vui lòng thử lại.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Bộ lọc tài xế tab 2
@@ -302,11 +272,15 @@ export default function ManagerDashboard() {
 
           <button
             onClick={handleExportReport}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer shadow-sm"
+            disabled={exporting}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer shadow-sm disabled:opacity-60 disabled:cursor-wait"
             type="button"
+            title={`Tải file Excel báo cáo ${displayPeriod} (tổng quan, doanh thu theo ngày, sự cố, tài xế)`}
           >
-            <span className="material-symbols-outlined text-[16px]">file_download</span>
-            <span>Xuất báo cáo</span>
+            <span className={`material-symbols-outlined text-[16px] ${exporting ? 'animate-spin' : ''}`}>
+              {exporting ? 'progress_activity' : 'file_download'}
+            </span>
+            <span>{exporting ? 'Đang tạo file...' : 'Xuất báo cáo Excel'}</span>
           </button>
         </div>
       </div>
