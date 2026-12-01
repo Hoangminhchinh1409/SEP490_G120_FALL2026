@@ -139,10 +139,65 @@ describe('Consultation form input validation (01/12)', () => {
     assert.equal(run({ items: [{ ...base.items[0], declared_value: '100,000,000' }] }).items[0].declared_value, 100000000);
   });
 
+  it('caps package count, unit weight and only accepts listed units / cargo types', () => {
+    const item = base.items[0];
+    assert.match(run({ items: [{ ...item, package_count: 10001 }] }).error, /tối đa 10\.000/);
+    assert.match(run({ items: [{ ...item, package_count: 1e15 }] }).error, /tối đa/);
+    assert.equal(run({ items: [{ ...item, weight: 0.1, package_count: 10000 }] }).error, undefined);
+    assert.equal(run({ items: [{ ...item, weight: 4001 }] }).code, 'MSG52');
+    assert.match(run({ items: [{ ...item, package_unit: 'Tấn' }] }).error, /Đơn vị tính/);
+    assert.equal(run({ items: [{ ...item, package_unit: 'Thùng' }] }).items[0].package_unit, 'Thùng');
+    assert.match(run({ items: [{ ...item, cargo_type: 'ABC' }] }).error, /Loại hàng/);
+  });
+
   it('requires all three dimensions or none', () => {
     assert.match(run({ items: [{ ...base.items[0], length_cm: 50, width_cm: 40 }] }).error, /Dài, Rộng, Cao/);
     assert.equal(run({ items: [{ ...base.items[0], length_cm: 50, width_cm: 40, height_cm: 30 }] }).error, undefined);
     assert.equal(run({ items: [{ ...base.items[0], cargo_type: 'BULK', length_cm: 50 }] }).error, undefined);
+  });
+});
+
+describe('Consultation form address & coordinates (01/12)', () => {
+  const { validateConsultationOrderInput, estimateRoadRoute } = require('../controllers/order/orderCreationHelper');
+  const { isKnownProvince2026 } = require('../utils/addressValidator');
+  const base = {
+    customer_name: 'Cong ty A', customer_phone: '0987654321', customer_email: 'a@example.com',
+    receiver_name: 'Anh B', receiver_phone: '0912345678', shipping_direction: 'EXPORT',
+    flight_datetime: '2099-12-20 18:00', delivery_location_id: 2,
+    pickup_address: 'Số 12 Đường Trần Phú, Phường Hà Đông, Thành phố Hà Nội',
+    items: [{ cargo_name: 'Linh kien', weight: 100, package_count: 1 }]
+  };
+  const run = (patch) => validateConsultationOrderInput({ ...base, ...patch });
+
+  it('requires the last address part to be one of the 34 provinces', () => {
+    assert.equal(isKnownProvince2026('Thành phố Hồ Chí Minh'), true);
+    assert.equal(isKnownProvince2026('tinh thanh hoa'), true);
+    assert.equal(isKnownProvince2026('Tỉnh Hà Giang'), false);
+    assert.match(run({ pickup_address: 'Số 12 Đường Trần Phú, Phường Hà Đông, Tỉnh Atlantis' }).error, /34 Tỉnh/);
+  });
+
+  it('accepts coordinates inside Vietnam and rejects anything else', () => {
+    const ok = run({ pickup_coords: { lat: '21.0285', lng: 105.8542 } });
+    assert.equal(ok.error, undefined, ok.error);
+    assert.deepEqual(ok.cleanPickupCoords, { lat: 21.0285, lng: 105.8542 });
+    for (const bad of [{ lat: 48.85, lng: 2.35 }, { lat: 'abc', lng: 105 }, 'x', [21, 105]]) {
+      assert.match(run({ pickup_coords: bad }).error, /Tọa độ/, JSON.stringify(bad));
+    }
+  });
+
+  it('flags a typed address without coordinates for the dispatcher instead of rejecting it', () => {
+    const res = run({});
+    assert.equal(res.error, undefined, res.error);
+    assert.equal(res.pickupNeedsGeocode, true);
+    assert.equal(res.deliveryNeedsGeocode, false);
+    assert.equal(run({ pickup_coords: { lat: 21.03, lng: 105.85 } }).pickupNeedsGeocode, false);
+  });
+
+  it('estimates road distance on the server like the FE formula', () => {
+    assert.deepEqual(estimateRoadRoute(null, { lat: 21, lng: 105 }), { distanceKm: 0, durationMins: 0 });
+    const noiBaiToHoanKiem = estimateRoadRoute({ lat: 21.2187, lng: 105.8042 }, { lat: 21.0285, lng: 105.8542 });
+    assert.ok(noiBaiToHoanKiem.distanceKm > 25 && noiBaiToHoanKiem.distanceKm < 32, String(noiBaiToHoanKiem.distanceKm));
+    assert.equal(estimateRoadRoute({ lat: 21, lng: 105 }, { lat: 21, lng: 105 }).distanceKm, 5);
   });
 });
 

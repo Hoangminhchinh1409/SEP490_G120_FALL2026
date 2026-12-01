@@ -72,6 +72,19 @@ export function markAddressUnverified(fullAddr, reason = '') {
   });
 }
 
+// VietMap không phản hồi (lỗi mạng/API): không kết luận địa chỉ sai, cho gửi nhưng BE gắn cờ "chưa định vị"
+export function markAddressLookupFailed(fullAddr) {
+  const key = normalizeVi(fullAddr);
+  if (!key) return;
+  addressVerificationCache.set(key, {
+    status: 'lookup_failed',
+    lat: null,
+    lng: null,
+    reason: '',
+    updatedAt: Date.now()
+  });
+}
+
 export function clearAddressVerification(fullAddr) {
   const key = normalizeVi(fullAddr);
   if (!key) return;
@@ -82,6 +95,32 @@ export function getAddressVerifyState(fullAddr) {
   const key = normalizeVi(fullAddr);
   if (!key) return null;
   return addressVerificationCache.get(key) || null;
+}
+
+/**
+ * Địa chỉ khách tự nhập đã có vị trí trên bản đồ chưa (dùng khi bấm gửi form).
+ * - Có tọa độ → hợp lệ.
+ * - VietMap lỗi mạng (lookup_failed) → vẫn cho gửi, located=false để BE gắn cờ "chưa định vị".
+ * - Còn lại (đang định vị / không tìm thấy) → chặn.
+ */
+export function checkAddressLocated(fullAddr, coords) {
+  const lat = Number(coords?.lat);
+  const lng = Number(coords?.lng);
+  if (coords && Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+    return { ok: true, located: true, reason: '' };
+  }
+  const state = getAddressVerifyState(fullAddr);
+  if (state?.status === 'lookup_failed') {
+    return { ok: true, located: false, reason: '' };
+  }
+  if (state?.status === 'unverified') {
+    return { ok: false, located: false, reason: state.reason };
+  }
+  return {
+    ok: false,
+    located: false,
+    reason: 'Địa chỉ chưa được định vị trên bản đồ. Vui lòng chờ vài giây để hệ thống định vị, hoặc chọn một gợi ý từ VietMap.'
+  };
 }
 
 export function isValidVietnameseWord(rawToken) {

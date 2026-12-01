@@ -586,6 +586,8 @@ export const getVehicleSpecByKey = (vehicleKey) => {
  * Phân tích thông số lô hàng (tải trọng thực, tải trọng tính cước, kích thước DxRxC, số kiện)
  * để gợi ý loại xe tối ưu nhất và đối chiếu với loại xe khách hàng chọn ban đầu.
  */
+export const LOAD_PLAN_SIMULATION_MAX_PACKAGES = 300;
+
 export const analyzeVehicleRecommendation = ({
   actualWeightKg = 0,
   length_cm = 0,
@@ -642,6 +644,15 @@ export const analyzeVehicleRecommendation = ({
     }]
   }];
 
+  // Mô phỏng 3D tạo từng kiện một: số kiện quá lớn (VD gõ nhầm 1 tỷ) sẽ treo trình duyệt.
+  // Vượt ngưỡng thì chỉ chọn xe theo tải trọng, kích thước bao và thể tích.
+  const totalSimPackages = simulatedOrders[0].items.reduce(
+    (sum, it) => sum + Math.max(1, parseInt(it.package_count, 10) || 1),
+    0
+  );
+  const canSimulate3D =
+    typeof calculate3DLoadPlan === 'function' && totalSimPackages <= LOAD_PLAN_SIMULATION_MAX_PACKAGES;
+
   let recommendedSpec = VEHICLE_SPECS.find(spec => {
     const fitsWeight = spec.maxPayloadKg >= effectiveWeight;
     const fitsDim =
@@ -651,7 +662,7 @@ export const analyzeVehicleRecommendation = ({
     if (!fitsWeight || !fitsDim || !fitsVol) return false;
 
     // Chạy mô phỏng xếp 3D (chế độ PER_PACKAGE thực tế) để đảm bảo các kiện hàng khi đặt trong thùng xe không bị tràn thể tích
-    if (typeof calculate3DLoadPlan === 'function') {
+    if (canSimulate3D) {
       const simTruck = {
         length_cm: spec.length_cm,
         width_cm: spec.width_cm,

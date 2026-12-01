@@ -143,9 +143,44 @@ const validateVietnamAddressText = (text = '') => {
   return validateVietnamAddressDetail(detailPart);
 };
 
+// 34 Tỉnh/Thành phố theo mô hình chính quyền 2 cấp 2026 (khớp FE LocationSearchInput VIETNAM_PROVINCES_2026)
+const VIETNAM_PROVINCES_2026 = [
+  'Thành phố Hà Nội', 'Thành phố Bắc Ninh', 'Thành phố Hải Phòng', 'Tỉnh Hưng Yên', 'Tỉnh Phú Thọ',
+  'Tỉnh Thái Nguyên', 'Thành phố Quảng Ninh', 'Tỉnh Ninh Bình', 'Tỉnh Thanh Hóa', 'Tỉnh Nghệ An',
+  'Tỉnh Hà Tĩnh', 'Tỉnh Lạng Sơn', 'Tỉnh Cao Bằng', 'Tỉnh Tuyên Quang', 'Tỉnh Điện Biên',
+  'Tỉnh Lai Châu', 'Tỉnh Sơn La', 'Tỉnh Lào Cai', 'Tỉnh Quảng Trị', 'Thành phố Huế',
+  'Thành phố Đà Nẵng', 'Tỉnh Quảng Ngãi', 'Tỉnh Gia Lai', 'Tỉnh Khánh Hòa', 'Tỉnh Đắk Lắk',
+  'Tỉnh Lâm Đồng', 'Thành phố Đồng Nai', 'Thành phố Hồ Chí Minh', 'Tỉnh Tây Ninh', 'Tỉnh Đồng Tháp',
+  'Tỉnh Vĩnh Long', 'Tỉnh An Giang', 'Thành phố Cần Thơ', 'Tỉnh Cà Mau'
+];
+
+const provinceCore = (name = '') =>
+  normalizeVi(name)
+    .replace(/^(tinh|thanh pho|tp\.?)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const VIETNAM_PROVINCE_CORES_2026 = new Set(VIETNAM_PROVINCES_2026.map(provinceCore));
+
+const isKnownProvince2026 = (text = '') => VIETNAM_PROVINCE_CORES_2026.has(provinceCore(text));
+
+// Dùng cho địa chỉ khách tự nhập trên form công khai: ngoài kiểm tra chữ, phần cuối phải là 1 trong 34 Tỉnh/TP
+const validateStructuredVietnamAddress = (text = '') => {
+  const base = validateVietnamAddressText(text);
+  if (!base.valid) return base;
+  const parts = String(text).split(',').map((s) => s.trim()).filter(Boolean);
+  if (!isKnownProvince2026(parts[parts.length - 1])) {
+    return { valid: false, reason: 'Tỉnh/Thành phố không nằm trong danh mục 34 Tỉnh/Thành phố hiện hành.' };
+  }
+  return { valid: true, reason: '' };
+};
+
 module.exports = {
   normalizeVi,
   isValidVietnameseWord,
   validateVietnamAddressDetail,
-  validateVietnamAddressText
+  validateVietnamAddressText,
+  VIETNAM_PROVINCES_2026,
+  isKnownProvince2026,
+  validateStructuredVietnamAddress
 };

@@ -1,12 +1,19 @@
 import React from 'react';
-import { Form, Input, Select, Button, Tooltip, InputNumber, Checkbox } from 'antd';
+import { Form, Input, Select, Button, Tooltip, Checkbox } from 'antd';
 import { Package, Plus, Trash2, Split, Info } from 'lucide-react';
 import {
   CARGO_NAME_MAX_LENGTH,
-  CARGO_UNIT_MAX_LENGTH,
   CARGO_DIMENSION_MAX_CM,
-  DECLARED_VALUE_MAX_VND
+  DECLARED_VALUE_MAX_VND,
+  CARGO_PACKAGE_COUNT_MAX,
+  CARGO_UNIT_WEIGHT_MAX_KG,
+  CARGO_UNIT_OPTIONS,
+  clampPackageCount,
+  getItemUnitLabel,
+  summarizeQuantitiesByUnit
 } from './cargoValidation';
+import { normalizePhoneInput } from './inputNormalizers';
+import NumericInput from './NumericInput';
 
 const { Option } = Select;
 
@@ -59,6 +66,7 @@ export function ConsultationReceiverSection({
           <Form.Item
             label={<span className="text-xs font-semibold">SĐT người nhận <span className="text-red-500">*</span></span>}
             name="receiver_phone"
+            normalize={normalizePhoneInput}
             rules={[
               { required: true, message: 'Nhập SĐT người nhận' },
               {
@@ -73,7 +81,12 @@ export function ConsultationReceiverSection({
             ]}
             className="mb-0"
           >
-            <Input placeholder="SĐT liên hệ khi giao" className="text-xs" />
+            <Input
+              placeholder="SĐT liên hệ khi giao"
+              type="tel"
+              inputMode="numeric"
+              className="text-xs"
+            />
           </Form.Item>
 
           <Form.Item
@@ -158,9 +171,18 @@ export function ConsultationReceiverSection({
                       label={<span className="text-xs font-semibold">Số lượng xe cần tách:</span>}
                       name="split_truck_count"
                       initialValue={2}
+                      rules={[
+                        { required: true, message: 'Nhập số xe cần tách' },
+                        {
+                          validator: (_, v) =>
+                            v === null || v === undefined || (v >= 2 && v <= 10)
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Số xe từ 2 đến 10'))
+                        }
+                      ]}
                       className="mb-0"
                     >
-                      <InputNumber min={2} max={10} precision={0} className="w-full text-xs" />
+                      <NumericInput max={10} className="w-full text-xs" />
                     </Form.Item>
 
                     <Form.Item
@@ -279,6 +301,8 @@ export function ConsultationCargoSection({
           const errs = cargoErrors[item.id] || {};
           const st = (key) => (errs[key] ? 'error' : undefined);
           const hasErrors = Object.keys(errs).length > 0;
+          const unitLabel = getItemUnitLabel(item);
+          const qty = clampPackageCount(item.package_count);
           return (
             <div
               key={item.id}
@@ -345,9 +369,8 @@ export function ConsultationCargoSection({
                 <div className="grid grid-cols-2 gap-1.5">
                   <div>
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Số lượng</div>
-                    <InputNumber 
-                      min={1} 
-                      precision={0}
+                    <NumericInput
+                      max={CARGO_PACKAGE_COUNT_MAX}
                       placeholder="Số lượng"
                       value={item.package_count}
                       status={st('package_count')}
@@ -358,32 +381,36 @@ export function ConsultationCargoSection({
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Đơn vị</div>
-                    <Input 
-                      placeholder="Kiện, Thùng..."
-                      maxLength={CARGO_UNIT_MAX_LENGTH}
-                      value={item.package_unit}
+                    <Select
+                      placeholder="Chọn..."
+                      value={item.package_unit || undefined}
                       status={st('package_unit')}
-                      onChange={(e) => handleUpdateCargoItem(item.id, 'package_unit', e.target.value)}
-                      className="text-xs"
+                      onChange={(val) => handleUpdateCargoItem(item.id, 'package_unit', val || '')}
+                      allowClear
+                      className="text-xs w-full"
+                      popupMatchSelectWidth={false}
+                      options={CARGO_UNIT_OPTIONS.map((u) => ({ value: u, label: u }))}
                     />
                     <FieldError message={errs.package_unit} />
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-medium text-gray-600 mb-1">Trọng lượng (kg/kiện) *</div>
-                  <InputNumber 
-                    min={0.1} 
+                  <div className="text-[11px] font-medium text-gray-600 mb-1">Trọng lượng (kg/{unitLabel}) *</div>
+                  <NumericInput
+                    max={CARGO_UNIT_WEIGHT_MAX_KG}
+                    decimals={2}
                     value={item.weight}
                     status={st('weight')}
                     onChange={(val) => handleUpdateCargoItem(item.id, 'weight', val)}
-                    placeholder="VD: 150 kg/kiện"
+                    placeholder={`VD: 150 kg/${unitLabel}`}
                     className="w-full text-xs font-semibold text-emerald-700"
                   />
                   <FieldError message={errs.weight} />
-                  {Number(item.package_count) > 1 && Number(item.weight) > 0 && (
+                  {qty > 1 && Number(item.weight) > 0 && (
                     <div className="text-[10px] text-gray-500 mt-0.5">
-                      Tổng lô: <b className="text-emerald-700">{((Number(item.package_count) || 1) * Number(item.weight)).toLocaleString('vi-VN')} kg</b>
+                      Tổng lô: {qty.toLocaleString('vi-VN')} {unitLabel} × {Number(item.weight).toLocaleString('vi-VN')} kg ={' '}
+                      <b className="text-emerald-700">{(qty * Number(item.weight)).toLocaleString('vi-VN')} kg</b>
                     </div>
                   )}
                 </div>
@@ -393,9 +420,9 @@ export function ConsultationCargoSection({
                 <div className="pt-2 border-t border-gray-150 grid grid-cols-3 gap-2">
                   <div>
                     <span className="text-[10px] text-gray-500">Dài (cm):</span>
-                    <InputNumber
-                      min={1}
+                    <NumericInput
                       max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Dài..."
                       value={item.length_cm}
                       status={st('dimensions')}
@@ -405,9 +432,9 @@ export function ConsultationCargoSection({
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Rộng (cm):</span>
-                    <InputNumber
-                      min={1}
+                    <NumericInput
                       max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Rộng..."
                       value={item.width_cm}
                       status={st('dimensions')}
@@ -417,9 +444,9 @@ export function ConsultationCargoSection({
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Cao (cm):</span>
-                    <InputNumber
-                      min={1}
+                    <NumericInput
                       max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Cao..."
                       value={item.height_cm}
                       status={st('dimensions')}
@@ -443,13 +470,10 @@ export function ConsultationCargoSection({
                 <span className="text-[10px] text-gray-500 block mb-1">
                   Giá trị hàng khai báo (VNĐ - tùy chọn, căn cứ bảo hiểm/bồi thường):
                 </span>
-                <InputNumber
-                  min={0}
+                <NumericInput
                   max={DECLARED_VALUE_MAX_VND}
-                  step={1000000}
-                  placeholder="VD: 100,000,000"
-                  formatter={(v) => (v ? `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '')}
-                  parser={(v) => (v ? v.replace(/,/g, '') : '')}
+                  thousands
+                  placeholder="VD: 100.000.000"
                   value={item.declared_value}
                   status={st('declared_value')}
                   onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
@@ -468,7 +492,8 @@ export function ConsultationCargoSection({
         {/* Tổng kết quy cách toàn bộ lô hàng */}
         <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-100 flex flex-wrap items-center justify-between text-xs text-indigo-900">
           <div>
-            Tổng số lượng: <b>{totals.totalCount}</b> kiện/mặt hàng
+            Tổng số lượng: <b>{summarizeQuantitiesByUnit(cargoItems)}</b>
+            {cargoItems.length > 1 && <span className="text-indigo-700"> ({cargoItems.length} mặt hàng)</span>}
           </div>
           <div>
             Tổng trọng lượng thực: <b>{totals.actualWeight} kg</b>

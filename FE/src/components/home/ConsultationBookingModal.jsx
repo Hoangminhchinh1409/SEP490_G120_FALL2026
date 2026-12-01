@@ -17,9 +17,17 @@ import {
   PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
   MSG52_TEXT
 } from './consultation/ConsultationSections';
-import { validateCargoItems, clearCargoFieldError } from './consultation/cargoValidation';
+import {
+  validateCargoItems,
+  clearCargoFieldError,
+  clampPackageCount,
+  getItemUnit
+} from './consultation/cargoValidation';
+// Không đặt maxLength trên các ô này: trình duyệt sẽ cắt chuỗi dán vào trước khi kịp lọc
+import { normalizePhoneInput, normalizeTaxCode } from './consultation/inputNormalizers';
 import { getLocalTodayYmd } from './consultation/ConsultationRouteSection';
 import { validateVietnamAddressText } from '../common/LocationSearchInput';
+import { checkAddressLocated } from '../../utils/addressValidation';
 
 const CUSTOMS_SERVICE_FEE = 500000;
 const NOTES_MAX_LENGTH = 1000;
@@ -163,7 +171,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
 
     cargoItems.forEach(item => {
       const unitW = Number(item.weight) || 0;
-      const count = Math.max(1, parseInt(item.package_count, 10) || 1);
+      const count = clampPackageCount(item.package_count);
       const totalItemWeight = unitW * count;
       totalActual += totalItemWeight;
       totalCount += count;
@@ -195,7 +203,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
     return analyzeVehicleRecommendation({
       actualWeightKg: parseFloat(totals.actualWeight) || 0,
       chargeableWeightKg: parseFloat(totals.chargeableWeight) || 0,
-      items: cargoItems,
+      items: cargoItems.map((it) => ({ ...it, package_count: clampPackageCount(it.package_count) })),
       customerRequestedVehicle: watchedValues?.vehicle_type_required || 'TRUCK_2.5T',
       isCustomerContext: true
     });
@@ -273,7 +281,13 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
   };
 
   const handleUpdateCargoItem = (id, field, value) => {
-    setCargoItems(prev => prev.map(it => it.id === id ? { ...it, [field]: value } : it));
+    setCargoItems(prev => prev.map(it => {
+      if (it.id !== id) return it;
+      const next = { ...it, [field]: value };
+      // Hàng rời tính theo chuyến: tự điền đơn vị nếu khách chưa chọn
+      if (field === 'cargo_type' && value === 'BULK' && !it.package_unit) next.package_unit = 'Chuyến';
+      return next;
+    }));
     setCargoErrors(prev => {
       let next = clearCargoFieldError(prev, id, field);
       // Đổi sang hàng rời thì không còn kiểm tra kích thước
@@ -369,12 +383,25 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
           setSubmitting(false);
           return;
         }
+        // Bắt buộc có tọa độ VietMap (trừ khi VietMap lỗi mạng → BE gắn cờ "chưa định vị")
+        const pickupLocated = checkAddressLocated(resolvedPickupAddr, pickupCoords);
+        if (!pickupLocated.ok) {
+          message.error(`Điểm lấy hàng (A): ${pickupLocated.reason}`);
+          setSubmitting(false);
+          return;
+        }
       }
 
       if (deliveryMode === 'CUSTOM' || shippingDirection === 'IMPORT') {
         const deliveryCheck = validateVietnamAddressText(resolvedDeliveryAddr || '', { requireVietmap: true });
         if (!deliveryCheck.valid) {
           message.error(`Điểm nhận hàng (B): ${deliveryCheck.reason}`);
+          setSubmitting(false);
+          return;
+        }
+        const deliveryLocated = checkAddressLocated(resolvedDeliveryAddr, deliveryCoords);
+        if (!deliveryLocated.ok) {
+          message.error(`Điểm nhận hàng (B): ${deliveryLocated.reason}`);
           setSubmitting(false);
           return;
         }
@@ -399,16 +426,16 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         items: cargoItems.map((it) => ({
           ...it,
           package_count: it.package_count ?? 1,
-          package_unit: it.package_unit || (it.cargo_type === 'BULK' ? 'Chuyến' : 'Kiện'),
+          package_unit: getItemUnit(it),
           length_cm: it.length_cm || null,
           width_cm: it.width_cm || null,
           height_cm: it.height_cm || null,
           declared_value: it.declared_value ?? null,
         })),
-        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count || 1} ${it.package_unit || 'Kiện'})`).join(', '),
+        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count || 1} ${getItemUnit(it)})`).join(', '),
         cargo_type: cargoItems[0]?.cargo_type || 'GENERAL',
         package_count: totals.totalCount,
-        package_unit: cargoItems.length > 1 ? 'Loại hàng kết hợp' : (cargoItems[0]?.package_unit || 'Kiện'),
+        package_unit: cargoItems.length > 1 ? 'Loại hàng kết hợp' : getItemUnit(cargoItems[0]),
         weight: parseFloat(totals.actualWeight),
         chargeable_weight: parseFloat(totals.chargeableWeight),
         length_cm: cargoItems[0]?.length_cm || null,
@@ -566,6 +593,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               <Form.Item
                 label="Mã số thuế"
                 name="customer_tax_code"
+                normalize={normalizeTaxCode}
                 rules={[
                   {
                     validator: (_, val) => {
@@ -577,11 +605,17 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 ]}
                 className="mb-0"
               >
-                <Input placeholder="VD: 0101234567" className="text-xs font-mono" />
+                <Input
+                  placeholder="VD: 0101234567"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="text-xs font-mono"
+                />
               </Form.Item>
               <Form.Item
                 label="Số điện thoại"
                 name="customer_phone"
+                normalize={normalizePhoneInput}
                 rules={[
                   { required: true, whitespace: true, message: 'Nhập số điện thoại' },
                   {
@@ -596,7 +630,12 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 ]}
                 className="mb-0"
               >
-                <Input placeholder="VD: 0988 123 456" className="text-xs font-semibold" />
+                <Input
+                  placeholder="VD: 0988123456"
+                  type="tel"
+                  inputMode="numeric"
+                  className="text-xs font-semibold"
+                />
               </Form.Item>
               <Form.Item
                 label="Email"

@@ -3,7 +3,11 @@ const {
   getOrCreateLocation,
   getNextDispatcherForWebOrder,
 } = require("../../services/orderHelperService");
-const { validateVietnamAddressText } = require("../../utils/addressValidator");
+const {
+  validateVietnamAddressText,
+  validateStructuredVietnamAddress,
+} = require("../../utils/addressValidator");
+const { calculateHaversineKm } = require("../../utils/drivingMetricsHelper");
 
 const toDateObj = (val) => {
   if (!val) return null;
@@ -121,6 +125,11 @@ const parseStrictDimension = (val, label) => {
   return { value: Number(num.toFixed(1)) };
 };
 
+// Form công khai: tối đa 10.000 kiện/mặt hàng (khớp FE cargoValidation CARGO_PACKAGE_COUNT_MAX)
+const CONSULTATION_PACKAGE_COUNT_MAX = 10000;
+const CONSULTATION_UNIT_OPTIONS = ["Kiện", "Thùng", "Hộp", "Pallet", "Bao", "Cuộn", "Chiếc", "Bộ", "Chuyến"];
+const CONSULTATION_CARGO_TYPES = ["GENERAL", "PALLET", "BULK", "FRAGILE", "VALUABLE", "PERISHABLE"];
+
 const parseStrictPackageCount = (rawQty, itemLabel) => {
   if (rawQty === undefined || rawQty === null || String(rawQty).trim() === "") {
     return { value: 1 };
@@ -131,7 +140,20 @@ const parseStrictPackageCount = (rawQty, itemLabel) => {
       error: `Số lượng ${itemLabel} không hợp lệ (phải là số nguyên >= 1)`,
     };
   }
+  if (num > CONSULTATION_PACKAGE_COUNT_MAX) {
+    return {
+      error: `Số lượng ${itemLabel} tối đa ${CONSULTATION_PACKAGE_COUNT_MAX.toLocaleString("vi-VN")}`,
+    };
+  }
   return { value: num };
+};
+
+const validateConsultationUnit = (rawUnit, itemLabel) => {
+  const clean = rawUnit !== undefined && rawUnit !== null ? String(rawUnit).trim() : "";
+  if (clean && !CONSULTATION_UNIT_OPTIONS.includes(clean)) {
+    return { error: `Đơn vị tính của ${itemLabel} không hợp lệ (chọn: ${CONSULTATION_UNIT_OPTIONS.join(", ")})` };
+  }
+  return { value: clean };
 };
 
 const isValidCalendarDateYmd = (dateStr) => {
@@ -294,6 +316,38 @@ const validateConsultationSplitDetails = (requestSplit, rawDetails, fallbackVehi
   };
 };
 
+// Khung lãnh thổ Việt Nam (kể cả Hoàng Sa, Trường Sa) để loại tọa độ giả/sai
+const VN_BOUNDS = { minLat: 8, maxLat: 24, minLng: 102, maxLng: 118 };
+
+const parseVietnamCoords = (raw, label) => {
+  if (raw === undefined || raw === null) return { value: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: `Tọa độ ${label} không hợp lệ` };
+  }
+  if (isBlankInput(raw.lat) && isBlankInput(raw.lng)) return { value: null };
+  const lat = Number(raw.lat);
+  const lng = Number(raw.lng);
+  if (
+    !Number.isFinite(lat) || !Number.isFinite(lng) ||
+    lat < VN_BOUNDS.minLat || lat > VN_BOUNDS.maxLat ||
+    lng < VN_BOUNDS.minLng || lng > VN_BOUNDS.maxLng
+  ) {
+    return { error: `Tọa độ ${label} không hợp lệ hoặc nằm ngoài lãnh thổ Việt Nam` };
+  }
+  return { value: { lat, lng } };
+};
+
+// Khoảng cách đường bộ ước tính: khớp FE calculateRouteEstimate (Haversine × 1.32, tối thiểu 5 km, 45 km/h + 10 phút)
+const estimateRoadRoute = (from, to) => {
+  if (!from || !to) return { distanceKm: 0, durationMins: 0 };
+  const straightKm = calculateHaversineKm(from.lat, from.lng, to.lat, to.lng);
+  const roadKm = Math.max(5, straightKm * 1.32);
+  return {
+    distanceKm: Number(roadKm.toFixed(1)),
+    durationMins: Math.round((roadKm / 45) * 60) + 10,
+  };
+};
+
 const validateConsultationOrderInput = (body = {}) => {
   const {
     customer_name,
@@ -397,7 +451,7 @@ const validateConsultationOrderInput = (body = {}) => {
       return { error: "Địa chỉ điểm lấy hàng quá dài (tối đa 255 ký tự)" };
     }
     if (!hasPickupLocId) {
-      const pCheck = validateVietnamAddressText(cleanPickupAddress);
+      const pCheck = validateStructuredVietnamAddress(cleanPickupAddress);
       if (!pCheck.valid) {
         return { error: `Điểm lấy hàng không hợp lệ: ${pCheck.reason}` };
       }
@@ -423,12 +477,22 @@ const validateConsultationOrderInput = (body = {}) => {
       return { error: "Địa chỉ điểm giao hàng quá dài (tối đa 255 ký tự)" };
     }
     if (!hasDeliveryLocId) {
-      const dCheck = validateVietnamAddressText(cleanDeliveryAddress);
+      const dCheck = validateStructuredVietnamAddress(cleanDeliveryAddress);
       if (!dCheck.valid) {
         return { error: `Điểm giao hàng không hợp lệ: ${dCheck.reason}` };
       }
     }
   }
+
+  const pickupCoordsCheck = parseVietnamCoords(body.pickup_coords, "điểm lấy hàng");
+  if (pickupCoordsCheck.error) return { error: pickupCoordsCheck.error };
+  const deliveryCoordsCheck = parseVietnamCoords(body.delivery_coords, "điểm giao hàng");
+  if (deliveryCoordsCheck.error) return { error: deliveryCoordsCheck.error };
+  const cleanPickupCoords = pickupCoordsCheck.value;
+  const cleanDeliveryCoords = deliveryCoordsCheck.value;
+  // Địa chỉ khách tự nhập mà chưa có tọa độ (VietMap lỗi mạng) → vẫn nhận đơn nhưng gắn cờ cho Điều phối
+  const pickupNeedsGeocode = !hasPickupLocId && !cleanPickupCoords;
+  const deliveryNeedsGeocode = !hasDeliveryLocId && !cleanDeliveryCoords;
 
   const cleanReceiverName = String(receiver_name || "").trim();
   if (!cleanReceiverName) {
@@ -567,13 +631,14 @@ const validateConsultationOrderInput = (body = {}) => {
       if (qtyCheck.error) return { error: qtyCheck.error };
       const qty = qtyCheck.value;
 
-      const rawUnit = it.package_unit ?? it.unit;
-      const cleanUnit = rawUnit !== undefined && rawUnit !== null ? String(rawUnit).trim() : "";
-      if (cleanUnit.length > 50) {
-        return { error: `Đơn vị tính của ${itemLabel} quá dài (tối đa 50 ký tự)` };
-      }
+      const unitCheck = validateConsultationUnit(it.package_unit ?? it.unit, itemLabel);
+      if (unitCheck.error) return { error: unitCheck.error };
+      const cleanUnit = unitCheck.value;
 
       const rawType = it.cargo_type || it.category || "GENERAL";
+      if (!CONSULTATION_CARGO_TYPES.includes(String(rawType).trim().toUpperCase())) {
+        return { error: `Loại hàng của ${itemLabel} không hợp lệ` };
+      }
       const isBulk = String(rawType).trim().toUpperCase() === "BULK";
 
       const lCheck = parseStrictDimension(it.length_cm ?? it.length, `Chiều dài ${itemLabel}`);
@@ -642,12 +707,14 @@ const validateConsultationOrderInput = (body = {}) => {
     if (qtyCheck.error) return { error: qtyCheck.error };
     const qty = qtyCheck.value;
 
-    const cleanUnit = String(package_unit ?? unit ?? "").trim();
-    if (cleanUnit.length > 50) {
-      return { error: "Đơn vị tính quá dài (tối đa 50 ký tự)" };
-    }
+    const unitCheck = validateConsultationUnit(package_unit ?? unit, "hàng hóa");
+    if (unitCheck.error) return { error: unitCheck.error };
+    const cleanUnit = unitCheck.value;
 
     const rawType = cargo_type || "GENERAL";
+    if (!CONSULTATION_CARGO_TYPES.includes(String(rawType).trim().toUpperCase())) {
+      return { error: "Loại hàng không hợp lệ" };
+    }
     const isBulk = String(rawType).trim().toUpperCase() === "BULK";
 
     const lCheck = parseStrictDimension(length_cm, "Chiều dài");
@@ -733,6 +800,10 @@ const validateConsultationOrderInput = (body = {}) => {
     cleanNotes,
     cleanVehicleType,
     cleanSplitDetails,
+    cleanPickupCoords,
+    cleanDeliveryCoords,
+    pickupNeedsGeocode,
+    deliveryNeedsGeocode,
   };
 };
 
@@ -1136,6 +1207,7 @@ module.exports = {
   normalizeCargoType,
   validateConsultationOrderInput,
   CONSULTATION_CUSTOMS_FEE_VND,
+  estimateRoadRoute,
   buildConsultationCargoRows,
   calculateConsultationCargoMetrics,
   validateDirectOrderInput,
