@@ -73,6 +73,32 @@ const splitOrder = async (req, res) => {
       ? parentOrder.order_cargos[0] || {}
       : parentOrder.order_cargos || {};
 
+    const parentStatusUpper = String(parentRow.status || "")
+      .trim()
+      .toUpperCase();
+    const isParentDraft =
+      parentStatusUpper === "DRAFT" ||
+      ((parentStatusUpper === "WAITING_FOR_DOCUMENTS" ||
+        parentStatusUpper === "PENDING_DOCUMENTS") &&
+        Number(parentRow.agreed_price || 0) <= 0);
+    const isParentReady = parentStatusUpper === "READY_FOR_PLANNING";
+
+    const childStatus = isParentDraft
+      ? "DRAFT"
+      : isParentReady
+        ? "READY_FOR_PLANNING"
+        : "CONFIRMED";
+    const childDocumentStatus =
+      parentRow.document_status ||
+      (isParentReady ? "Approved" : "Pending Documents");
+    const childReadyForPlanningAt = isParentReady
+      ? parentRow.ready_for_planning_at || nowDate
+      : null;
+    const childWorkflowStage = isParentDraft
+      ? parentMeta.web_workflow?.stage || "CREATED"
+      : parentMeta.web_workflow?.stage ||
+        (isParentReady ? "CONTRACT_SIGNED" : "CUSTOMER_CONFIRMED");
+
     const createdChildOrders = [];
 
     // 2. Tạo từng đơn con tương ứng với mỗi xe nhỏ
@@ -124,7 +150,7 @@ const splitOrder = async (req, res) => {
         agreed_price: childPrice,
         web_workflow: {
           ...(parentMeta.web_workflow || {}),
-          stage: parentMeta.web_workflow?.stage || "CUSTOMER_CONFIRMED",
+          stage: childWorkflowStage,
           agreed_vehicle_type: childVehicle,
           proposed_vehicle_type: childVehicle,
           split_parent: parentOrder.order_code,
@@ -142,10 +168,7 @@ const splitOrder = async (req, res) => {
         receiver_name: parentRow.receiver_name,
         receiver_phone: parentRow.receiver_phone,
         agreed_price: childPrice,
-        status:
-          parentRow.status === "READY_FOR_PLANNING"
-            ? "READY_FOR_PLANNING"
-            : "CONFIRMED",
+        status: childStatus,
         source: parentRow.source || "Direct",
         responsible_dispatcher_id: dispatcherId,
         created_by: dispatcherId,
@@ -154,11 +177,11 @@ const splitOrder = async (req, res) => {
         loading_request: parentRow.loading_request || "NO",
         warehouse_type: parentRow.warehouse_type || "ALS warehouse",
         customer_agrees_to_grouping: false,
-        document_status: parentRow.document_status || "Approved",
+        document_status: childDocumentStatus,
         is_closed: false,
         waiting_too_long: false,
         late_risk: false,
-        ready_for_planning_at: nowDate,
+        ready_for_planning_at: childReadyForPlanningAt,
         updated_at: nowDate,
       };
 
@@ -233,6 +256,10 @@ const splitOrder = async (req, res) => {
         split_into_orders: createdChildOrders.map((c) => ({
           id: c.id,
           order_code: c.order_code,
+          tracking_token: c.tracking_token,
+          vehicle_type: c.vehicle_type_required,
+          weight: c.weight,
+          agreed_price: c.agreed_price,
         })),
         cancelled_at: nowIso,
         cancel_reason: `Đã tách thành ${createdChildOrders.length} đơn xe nhỏ: ${childCodesStr}`,

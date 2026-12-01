@@ -275,6 +275,82 @@ export default function OrderDocumentsView() {
     );
   }
 
+  const isCancelledOrClosed =
+    String(order.status || '').toUpperCase() === 'CANCELLED' ||
+    String(order.status || '').toUpperCase() === 'CLOSED' ||
+    Boolean(order.is_closed);
+  const splitChildren = Array.isArray(order.split_into_orders) ? order.split_into_orders : [];
+
+  if (isCancelledOrClosed) {
+    const isSplitParent = splitChildren.length > 0;
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <Card className="max-w-xl w-full shadow-lg rounded-2xl border-0">
+          <Result
+            status={isSplitParent ? 'info' : 'warning'}
+            title={
+              isSplitParent
+                ? `Đơn hàng ${order.order_code} đã được tách thành ${splitChildren.length} đơn con`
+                : `Đơn hàng ${order.order_code} đã hủy hoặc đã đóng`
+            }
+            subTitle={
+              isSplitParent
+                ? 'Đơn gốc đã đóng do tách thành nhiều xe nhỏ nên không thể tải chứng từ vào đường link cũ này. Vui lòng chọn từng đơn con bên dưới để tiếp tục.'
+                : order.cancellation_reason || 'Đơn hàng này đã đóng hoặc đã hủy nên không thể tải lên chứng từ.'
+            }
+            extra={
+              <div className="space-y-3 text-left">
+                {isSplitParent && (
+                  <div className="space-y-2">
+                    {splitChildren.map((child, idx) => (
+                      <div
+                        key={child.order_code || idx}
+                        className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200"
+                      >
+                        <div>
+                          <div className="font-mono font-bold text-indigo-800 text-sm">
+                            {child.order_code}
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            {child.vehicle_type ? `Xe: ${child.vehicle_type}` : ''}
+                            {child.weight ? ` • ${Number(child.weight).toLocaleString('vi-VN')} kg` : ''}
+                          </div>
+                        </div>
+                        {child.tracking_token ? (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="primary"
+                              size="small"
+                              className="bg-[#4f46e5]"
+                              onClick={() => router.push(`/customer/order-confirmation/${child.tracking_token}`)}
+                            >
+                              Xác nhận báo giá
+                            </Button>
+                            <Button
+                              size="small"
+                              onClick={() => router.push(`/customer/order-documents/${child.tracking_token}`)}
+                            >
+                              Nộp chứng từ
+                            </Button>
+                          </div>
+                        ) : (
+                          <Tag color="default">Chờ điều phối gửi link</Tag>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="text-center pt-2">
+                  <Button onClick={() => router.push('/')}>Về Trang Chủ</Button>
+                </div>
+              </div>
+            }
+          />
+        </Card>
+      </div>
+    );
+  }
+
   const columns = [
     {
       title: 'Tên loại chứng từ',

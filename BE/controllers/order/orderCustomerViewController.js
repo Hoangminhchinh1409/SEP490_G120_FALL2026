@@ -321,6 +321,41 @@ const getOrderByToken = async (req, res) => {
 
     const order = mapOrderWithRelations(rawOrder);
     const extraMeta = parseOrderMeta(order);
+    let splitIntoOrders = Array.isArray(extraMeta.split_into_orders)
+      ? extraMeta.split_into_orders
+      : [];
+    if (splitIntoOrders.length > 0) {
+      const childCodes = splitIntoOrders.map((c) => c?.order_code).filter(Boolean);
+      const childRows = childCodes.length > 0
+        ? await prisma.orders.findMany({
+            where: { order_code: { in: childCodes } },
+            select: {
+              id: true,
+              order_code: true,
+              tracking_token: true,
+              status: true,
+              truck_type_requested: true,
+              agreed_price: true,
+            },
+          })
+        : [];
+      const childByCode = new Map(
+        (serializePrisma(childRows) || []).map((r) => [r.order_code, r]),
+      );
+      splitIntoOrders = splitIntoOrders.map((item) => {
+        const dbChild = childByCode.get(item.order_code);
+        return {
+          ...item,
+          tracking_token: (dbChild?.tracking_token || item.tracking_token || "").trim() || null,
+          status: dbChild?.status || item.status || null,
+          vehicle_type: item.vehicle_type || dbChild?.truck_type_requested || null,
+          agreed_price:
+            dbChild?.agreed_price !== undefined && dbChild?.agreed_price !== null
+              ? Number(dbChild.agreed_price)
+              : item.agreed_price || 0,
+        };
+      });
+    }
     const [{ incident }, claimTracking] = await Promise.all([
       resolveOrderIncidentAndEvidences(order, extraMeta),
       claimService.getOrderClaimsForTracking(order),
@@ -422,6 +457,9 @@ const getOrderByToken = async (req, res) => {
       status: order.status,
       raw_status: order.status,
       is_closed: Boolean(order.is_closed),
+      cancellation_reason: order.cancellation_reason || extraMeta.cancel_reason || null,
+      cancel_reason: extraMeta.cancel_reason || order.cancellation_reason || null,
+      split_into_orders: splitIntoOrders,
       order_type: order.order_type || "Import",
       refusal_reason: order.refusal_reason || extraMeta.refusal_reason || null,
       refusal_photo: order.refusal_photo || extraMeta.refusal_photo || null,
