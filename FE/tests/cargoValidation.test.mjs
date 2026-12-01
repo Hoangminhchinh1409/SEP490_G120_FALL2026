@@ -27,7 +27,7 @@ describe('units shown to the customer', () => {
   });
 
   it('shows the unit in the per-unit weight error', () => {
-    const errs = validateCargoItem({ id: 1, cargo_name: 'A', cargo_type: 'GENERAL', package_unit: 'Bao', weight: 5000 });
+    const errs = validateCargoItem({ id: 1, cargo_name: 'Hàng A', cargo_type: 'GENERAL', package_unit: 'Bao', weight: 5000 });
     assert.match(errs.weight, /kg\/bao/);
   });
 });

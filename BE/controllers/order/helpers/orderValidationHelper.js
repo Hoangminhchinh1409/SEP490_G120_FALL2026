@@ -18,13 +18,26 @@ const normalizeCargoType = (rawType) => {
   return raw.slice(0, 50);
 };
 
-const parseStrictDimension = (val, label) => {
+const MAX_DIM_BY_AXIS_CM = {
+  length: 1200,
+  width: 245,
+  height: 260,
+};
+
+const isMeaningfulText = (str, minLetters = 2) => {
+  const s = String(str || "").trim();
+  if (s.length < minLetters) return false;
+  const letters = s.match(/[a-zA-ZÀ-ỹ]/g) || [];
+  return letters.length >= minLetters;
+};
+
+const parseStrictDimension = (val, label, maxCm = 1200) => {
   if (val === undefined || val === null || String(val).trim() === "") {
     return { value: null };
   }
   const num = Number(val);
-  if (!Number.isFinite(num) || num < 0 || num > 99999) {
-    return { error: `${label} không hợp lệ (phải từ 1 đến 99.999 cm)` };
+  if (!Number.isFinite(num) || num < 0 || num > maxCm) {
+    return { error: `${label} không hợp lệ (phải từ 1 đến ${maxCm.toLocaleString("vi-VN")} cm)` };
   }
   if (num === 0) return { value: null };
   return { value: Number(num.toFixed(1)) };
@@ -507,6 +520,9 @@ const validateConsultationOrderInput = (body = {}) => {
       if (!name) {
         return { error: `Vui lòng nhập tên hàng hóa cho ${itemLabel}` };
       }
+      if (!isMeaningfulText(name, 2)) {
+        return { error: `Tên hàng hóa cho ${itemLabel} không hợp lệ (tối thiểu 2 chữ cái có nghĩa)` };
+      }
       if (name.length > 255) {
         return { error: `Tên hàng hóa cho ${itemLabel} quá dài (tối đa 255 ký tự)` };
       }
@@ -534,11 +550,11 @@ const validateConsultationOrderInput = (body = {}) => {
       }
       const isBulk = String(rawType).trim().toUpperCase() === "BULK";
 
-      const lCheck = parseStrictDimension(it.length_cm ?? it.length, `Chiều dài ${itemLabel}`);
+      const lCheck = parseStrictDimension(it.length_cm ?? it.length, `Chiều dài ${itemLabel}`, MAX_DIM_BY_AXIS_CM.length);
       if (lCheck.error) return { error: lCheck.error };
-      const wCheck = parseStrictDimension(it.width_cm ?? it.width, `Chiều rộng ${itemLabel}`);
+      const wCheck = parseStrictDimension(it.width_cm ?? it.width, `Chiều rộng ${itemLabel}`, MAX_DIM_BY_AXIS_CM.width);
       if (wCheck.error) return { error: wCheck.error };
-      const hCheck = parseStrictDimension(it.height_cm ?? it.height, `Chiều cao ${itemLabel}`);
+      const hCheck = parseStrictDimension(it.height_cm ?? it.height, `Chiều cao ${itemLabel}`, MAX_DIM_BY_AXIS_CM.height);
       if (hCheck.error) return { error: hCheck.error };
 
       const itemLength = isBulk ? null : lCheck.value;

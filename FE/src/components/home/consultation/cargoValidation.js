@@ -2,7 +2,7 @@
 // Giới hạn khớp BE validateConsultationOrderInput (BE/controllers/order/orderCreationHelper.js).
 export const CARGO_NAME_MAX_LENGTH = 255;
 export const CARGO_UNIT_MAX_LENGTH = 50;
-export const CARGO_DIMENSION_MAX_CM = 99999;
+export const CARGO_DIMENSION_MAX_CM = 1200;
 export const DECLARED_VALUE_MAX_VND = 1000000000000;
 
 // Form công khai tối đa 4.000 kg (MSG52) nên 1 kiện cũng không thể nặng hơn; số kiện đủ rộng cho hàng nhỏ
@@ -50,7 +50,9 @@ export const validateCargoItem = (item = {}) => {
   const errors = {};
 
   const name = String(item.cargo_name || '').trim();
+  const lettersCount = (name.match(/[a-zA-ZÀ-ỹ]/g) || []).length;
   if (!name) errors.cargo_name = 'Vui lòng nhập tên hàng hóa';
+  else if (lettersCount < 2) errors.cargo_name = 'Tên hàng hóa cần tối thiểu 2 chữ cái có nghĩa';
   else if (name.length > CARGO_NAME_MAX_LENGTH) errors.cargo_name = `Tối đa ${CARGO_NAME_MAX_LENGTH} ký tự`;
 
   if (!item.cargo_type) errors.cargo_type = 'Vui lòng chọn loại hàng';
