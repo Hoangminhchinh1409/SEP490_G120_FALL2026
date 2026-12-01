@@ -4,16 +4,12 @@ import { Button, App, Spin } from "antd";
 import { Package } from "lucide-react";
 import dayjs from "dayjs";
 import { driverApi } from "../../api/driverApi";
-import { useAuth } from "../../providers/AuthProvider";
 import {
-  getPendingCount,
   cacheTripDocuments,
   getCachedTripDocuments,
 } from "../../utils/offlineQueue";
 import DriverTopBannerSection from "./dashboard/DriverTopBannerSection";
-import DriverUpcomingTripsSection, {
-  DriverLogoutModal,
-} from "./dashboard/DriverUpcomingTripsSection";
+import DriverUpcomingTripsSection from "./dashboard/DriverUpcomingTripsSection";
 import DriverTripDetailsSection from "./dashboard/DriverTripDetailsSection";
 import DriverActiveStopSection from "./dashboard/DriverActiveStopSection";
 import DriverDashboardModals from "./dashboard/DriverDashboardModals";
@@ -22,10 +18,6 @@ import { useDriverDashboardActions } from "./dashboard/useDriverDashboardActions
 
 export default function DriverDashboard() {
   const { message } = App.useApp();
-  const { logout } = useAuth();
-  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [isOffline, setIsOffline] = useState(() => {
     if (typeof window !== "undefined" && typeof navigator !== "undefined") {
       return !navigator.onLine;
@@ -264,14 +256,8 @@ export default function DriverDashboard() {
     feePhotoUrl,
   });
 
-  const handleOpenLogoutModal = async () => {
-    try {
-      const count = await getPendingCount();
-      setPendingOfflineCount(count);
-    } catch {
-      setPendingOfflineCount(0);
-    }
-    setLogoutModalOpen(true);
+  const handleLogout = () => {
+    window.dispatchEvent(new CustomEvent("nexlog:driver-logout"));
   };
 
   if (loading) {
@@ -316,12 +302,11 @@ export default function DriverDashboard() {
       </div>
 
       <DriverTopBannerSection
-        isOffline={isOffline}
         profile={profile}
         drivingHours={drivingHours}
         restDeadlineText={restDeadlineText}
         onRefresh={fetchDashboardData}
-        onOpenLogoutModal={handleOpenLogoutModal}
+        onLogout={handleLogout}
       />
 
       <div className="w-full px-3.5 relative z-10">
@@ -456,16 +441,6 @@ export default function DriverDashboard() {
         setFeePhotoUrl={setFeePhotoUrl}
         docsModalOpen={docsModalOpen}
         setDocsModalOpen={setDocsModalOpen}
-      />
-
-      <DriverLogoutModal
-        open={logoutModalOpen}
-        onCancel={() => setLogoutModalOpen(false)}
-        loggingOut={loggingOut}
-        setLoggingOut={setLoggingOut}
-        profile={profile}
-        pendingOfflineCount={pendingOfflineCount}
-        logout={logout}
       />
     </div>
   );

@@ -241,6 +241,7 @@ const syncOfflineActions = async (userId, actions = []) => {
     if (failedCount > 0 && prisma.users?.findMany) {
       const dispatchers = await prisma.users
         .findMany({
+          // users không có cột deleted_at; trạng thái lưu "ACTIVE" (dữ liệu cũ có thể là "Active")
           where: { role_id: 3n, status: { in: ["ACTIVE", "Active"] } },
           select: { id: true },
         })

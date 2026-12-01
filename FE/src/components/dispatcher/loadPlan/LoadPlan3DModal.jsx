@@ -165,7 +165,6 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
     }
     message.info('Đã đặt lại về sơ đồ xếp tự động.');
   };
-
   const autoPlan = useMemo(() => {
     if (!open) return null;
     const rawOrderList =

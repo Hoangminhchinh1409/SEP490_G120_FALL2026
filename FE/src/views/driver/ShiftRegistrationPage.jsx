@@ -5,15 +5,12 @@ import { useRouter } from "next/navigation";
 import { App, Button } from "antd";
 import { Calendar, RefreshCw, AlertTriangle } from "lucide-react";
 import dayjs from "dayjs";
-import { driverApi, queueOfflineAction } from "../../api/driverApi";
+import { driverApi } from "../../api/driverApi";
 import {
   WEEKDAY_LABELS,
   getMondayOfWeek,
-  detectShiftType,
-  isSystemAutoAssigned,
   mergeDriverTrips,
 } from "./shifts/shiftRegistrationHelpers";
-import ShiftRegistrationFormSection from "./shifts/ShiftRegistrationFormSection";
 import ShiftRegistrationCalendar from "./shifts/ShiftRegistrationCalendar";
 import ShiftRegistrationModals from "./shifts/ShiftRegistrationModals";
 
@@ -22,17 +19,10 @@ export default function ShiftRegistrationPage() {
   const { message } = App.useApp();
 
   const currentMonday = useMemo(() => getMondayOfWeek(dayjs()), []);
-  const nextMonday = useMemo(
-    () => currentMonday.add(7, "day"),
-    [currentMonday],
-  );
-
-  // Mặc định mở tab Tuần này khi vào trang Ca làm việc
+  // Mặc định mở tab Tuần này khi vào trang Báo nghỉ & Lịch chạy
   const [selectedMonday, setSelectedMonday] = useState(() =>
     getMondayOfWeek(dayjs()),
   );
-  const [selectedShiftType, setSelectedShiftType] = useState("MORNING");
-  const [note, setNote] = useState("");
 
   const [shifts, setShifts] = useState([]);
   const [driverTrips, setDriverTrips] = useState([]);
@@ -43,8 +33,6 @@ export default function ShiftRegistrationPage() {
   const [leaveReason, setLeaveReason] = useState("");
   const [submittingLeave, setSubmittingLeave] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
 
   const weekStartStr = useMemo(
     () => selectedMonday.format("YYYY-MM-DD"),
@@ -122,35 +110,6 @@ export default function ShiftRegistrationPage() {
     [shifts],
   );
 
-  const rejectedWeekShifts = useMemo(
-    () => shifts.filter((s) => s.status === "Rejected"),
-    [shifts],
-  );
-
-  const hasAutoAssigned = useMemo(
-    () => activeWeekShifts.some((s) => isSystemAutoAssigned(s)),
-    [activeWeekShifts],
-  );
-
-  const hasApproved = useMemo(
-    () => activeWeekShifts.some((s) => s.status === "Approved"),
-    [activeWeekShifts],
-  );
-
-  const hasPendingRequested = useMemo(
-    () =>
-      !hasApproved &&
-      !hasAutoAssigned &&
-      activeWeekShifts.some((s) => s.status === "Requested"),
-    [activeWeekShifts, hasApproved, hasAutoAssigned],
-  );
-
-  const lockedShiftType = useMemo(() => {
-    if (activeWeekShifts.length === 0) return null;
-    return detectShiftType(activeWeekShifts[0]);
-  }, [activeWeekShifts]);
-
-  const now = dayjs();
   const [nowMs] = useState(() => Date.now());
   const todayStr = useMemo(() => dayjs().format("YYYY-MM-DD"), []);
 
@@ -286,82 +245,6 @@ export default function ShiftRegistrationPage() {
       message.error(err.message || "Không thể gửi đơn báo nghỉ đột xuất.");
     } finally {
       setSubmittingLeave(false);
-    }
-  };
-
-  const isPastWeek = weekEndStr < todayStr;
-  const isNextWeek = weekStartStr === nextMonday.format("YYYY-MM-DD");
-  const isCurrentWeek = weekStartStr === currentMonday.format("YYYY-MM-DD");
-  const isPastSundayDeadline =
-    isNextWeek && now.day() === 0 && now.hour() >= 22;
-
-  const canRegister =
-    !loading &&
-    activeWeekShifts.length === 0 &&
-    !isPastWeek &&
-    !isPastSundayDeadline;
-
-  const handleSubmitWeekShift = async () => {
-    if (!canRegister) return;
-
-    const payload = {
-      week_start: weekStartStr,
-      shift_type: selectedShiftType,
-      note: note.trim() || null,
-    };
-
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await queueOfflineAction({
-        type: "REGISTER_SHIFT",
-        tripId: null,
-        stopId: null,
-        payload,
-      });
-      message.info(
-        "Đang mất mạng: Yêu cầu đăng ký ca cả tuần đã lưu vào hàng đợi ngoại tuyến!",
-      );
-      setNote("");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await driverApi.registerShift(payload);
-      const count = res?.count || res?.data?.count || 7;
-      const shiftLabel =
-        selectedShiftType === "MORNING"
-          ? "Ca Sáng (08:00 - 17:00)"
-          : "Ca Đêm (20:00 - 06:00 hôm sau)";
-      message.success(
-        `Đã gửi đăng ký ${shiftLabel} cho ${count} ngày trong tuần!`,
-      );
-      setNote("");
-      await fetchShifts();
-    } catch (err) {
-      message.error(
-        err.message || "Không thể đăng ký lịch tuần. Vui lòng thử lại.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleCancelWeek = async () => {
-    const firstPending = activeWeekShifts.find((s) => s.status === "Requested");
-    if (!firstPending) return;
-
-    setCancelling(true);
-    try {
-      const res = await driverApi.cancelShift(firstPending.id);
-      message.success(
-        res?.message ||
-          "Đã hủy đăng ký cả tuần. Bạn có thể chọn lại Ca Sáng hoặc Ca Đêm.",
-      );
-      await fetchShifts();
-    } catch (err) {
-      message.error(err.message || "Không thể hủy lịch đăng ký tuần.");
-    } finally {
-      setCancelling(false);
     }
   };
 

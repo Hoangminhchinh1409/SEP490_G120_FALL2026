@@ -25,6 +25,8 @@ const {
   DANGEROUS_CARGO_REGEX,
   containsDangerousCargo,
   validateConsultationOrderInput,
+  CONSULTATION_CUSTOMS_FEE_VND,
+  estimateRoadRoute,
   validateDirectOrderInput,
 } = require("./helpers/orderValidationHelper");
 
@@ -51,6 +53,8 @@ module.exports = {
   DANGEROUS_CARGO_REGEX,
   containsDangerousCargo,
   validateConsultationOrderInput,
+  CONSULTATION_CUSTOMS_FEE_VND,
+  estimateRoadRoute,
   buildConsultationCargoRows,
   calculateConsultationCargoMetrics,
   validateDirectOrderInput,

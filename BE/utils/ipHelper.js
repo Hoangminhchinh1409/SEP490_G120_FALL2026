@@ -4,11 +4,10 @@
  */
 const getClientIp = (req) => {
     if (!req) return null;
+    // Dùng req.ip (Express đã xử lý X-Forwarded-For theo cấu hình "trust proxy"),
+    // không đọc trực tiếp header X-Forwarded-For vì client có thể tự giả mạo.
     let ip = null;
-    const forwarded = req.headers?.["x-forwarded-for"];
-    if (forwarded && typeof forwarded === "string") {
-        ip = forwarded.split(",")[0].trim();
-    } else if (req.ip) {
+    if (req.ip) {
         ip = req.ip;
     } else if (req.socket?.remoteAddress) {
         ip = req.socket.remoteAddress;

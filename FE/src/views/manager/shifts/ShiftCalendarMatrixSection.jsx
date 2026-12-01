@@ -11,10 +11,8 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
-  Search,
-  AlertTriangle
+  Search
 } from "lucide-react";
-import dayjs from "dayjs";
 
 export default function ShiftCalendarMatrixSection({
   stats,
@@ -31,13 +29,9 @@ export default function ShiftCalendarMatrixSection({
   setStatusFilter,
   loading,
   filteredDrivers,
-  shifts,
   weeklyTrips = [],
   driverHourStats = {},
-  leaveRequests = [],
-  isReadOnly,
-  onSelectShift,
-  onCreateShift
+  leaveRequests = []
 }) {
   return (
     <>

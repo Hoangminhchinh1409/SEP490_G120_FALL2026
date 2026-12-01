@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { Zalo, ThreadType } = require("zca-js");
+const { buildPublicTripUrl } = require("../utils/publicTripLink");
 
 const SESSION_PATH = path.join(__dirname, "../config/zalo_session.json");
 
@@ -64,7 +65,7 @@ function formatTripMessage(trip) {
 
   const appFrontendUrl =
     process.env.APP_FRONTEND_URL || "http://localhost:3000";
-  const trackingUrl = `${appFrontendUrl}/trips/${tripCode}`;
+  const trackingUrl = buildPublicTripUrl(appFrontendUrl, tripCode);
 
   return `
 🚨 [THÔNG BÁO ĐIỀU XE ĐẾN NỘI BÀI] 🚨

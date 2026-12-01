@@ -42,8 +42,9 @@ export default function ManagerDashboard() {
     },
     fleetGauges: {
       truckUsePercent: 0,
-      vehicleFillPercent: 0,
-      emptyRunningPercent: 0
+      truckDaysUsed: 0,
+      truckDaysAvailable: 0,
+      vehicleFillPercent: 0
     },
     incidentsByTypeChart: [],
     revenueTrendChart: []
@@ -102,8 +103,9 @@ export default function ManagerDashboard() {
 
         const fleetGauges = statsRes.fleetGauges || {
           truckUsePercent: Number(statsRes.stats?.truckUtilization || statsRes.truckUtilization || 0),
-          vehicleFillPercent: Number(statsRes.stats?.vehicleFillRate || statsRes.vehicleFillRate || 0),
-          emptyRunningPercent: Number(statsRes.stats?.emptyRunningRate || statsRes.emptyRunningRate || 0)
+          truckDaysUsed: 0,
+          truckDaysAvailable: 0,
+          vehicleFillPercent: Number(statsRes.stats?.vehicleFillRate || statsRes.vehicleFillRate || 0)
         };
 
         nextDashboardData = {
@@ -176,7 +178,7 @@ export default function ManagerDashboard() {
     if (activeTab === 'DRIVERS') {
       filename = `hieu-suat-tai-xe-${period}.csv`;
       // Cùng thứ tự cột với bảng trên màn hình (ManagerDriversTab); tách thêm SĐT/GPLX/Hạng cho dễ lọc trong Excel
-      rows.push(['Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến', 'Tổng km', 'Ước tính công (VNĐ)', 'Đúng giờ (%)', 'Giờ lái (GPS)', 'Chạm giới hạn lái', 'Ngoài bán kính', 'Sự cố · khiếu nại']);
+      rows.push(['Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến', 'Km kế hoạch', 'Ước tính công (VNĐ)', 'Đúng giờ (%)', 'Giờ chạy chuyến', 'Số chuyến đo được giờ', 'Ngoài bán kính', 'Sự cố · khiếu nại']);
       filteredDrivers.forEach((d) => {
         rows.push([
           d.name,
@@ -187,8 +189,8 @@ export default function ManagerDashboard() {
           d.total_distance_km || 0,
           d.estimated_trip_pay || 0,
           d.on_time_rate != null ? d.on_time_rate : 'Chưa có dữ liệu',
-          d.gps_driving_hours,
-          d.limit_driving_count,
+          d.trip_run_hours ?? 0,
+          `${d.trip_run_measured ?? 0}/${d.completed_trips ?? 0}`,
           d.outside_radius_count ?? 0,
           d.incident_claim_text
         ]);
@@ -199,15 +201,15 @@ export default function ManagerDashboard() {
       rows.push(['Chỉ số', 'Giá trị']);
       rows.push(['Kỳ báo cáo', displayPeriod]);
       rows.push(['Doanh thu (VNĐ)', k.revenueVnd]);
-      rows.push(['Doanh thu / km (VNĐ)', k.revenuePerKmVnd]);
+      rows.push(['Doanh thu / km kế hoạch (VNĐ)', k.revenuePerKmVnd]);
       rows.push(['SLA điều phối TB (phút)', k.avgDispatcherSlaMinutes]);
       rows.push(['Đơn giao thành công', k.successfulDeliveries]);
       rows.push(['Nhận đơn → giao (TB)', k.orderCycleTime]);
       rows.push(['Tỷ lệ đơn hoàn hảo (%)', k.perfectOrderRatePercent]);
       rows.push(['Đơn hoàn hảo / tổng đơn',`${k.perfectOrderCount || 0}/${k.perfectOrderBase || 0}`]);
-      rows.push(['Sử dụng xe (%)', g.truckUsePercent]);
+      rows.push(['Sử dụng xe theo ngày-xe (%)', g.truckUsePercent]);
+      rows.push(['Ngày-xe có chuyến / ngày-xe sẵn sàng', `${g.truckDaysUsed || 0}/${g.truckDaysAvailable || 0}`]);
       rows.push(['Độ đầy xe (%)', g.vehicleFillPercent]);
-      rows.push(['Km chạy rỗng (%)', g.emptyRunningPercent]);
     }
 
     const csvContent = '\uFEFF' + rows.map((r) => r.map(csvEscape).join(',')).join('\n');

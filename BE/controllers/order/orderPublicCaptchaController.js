@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { renderCaptchaDataUri } = require("../../utils/captchaImage");
 
 // Captcha cho tra cứu nhanh đơn hàng trên Trang chủ (bổ sung cho 2FA + rate limit, BR-24).
 // Token captcha ký HMAC, không lưu DB, hết hạn sau 5 phút.
@@ -48,24 +49,48 @@ const verifyToken = (token, expectedPurpose) => {
   }
 };
 
+// Token chỉ chứa nonce + HMAC(nonce:code), không chứa mã dạng đọc được
+const hashCaptchaCode = (nonce, code) =>
+  crypto
+    .createHmac("sha256", CAPTCHA_SECRET)
+    .update(`${CAPTCHA_PURPOSE}:${nonce}:${code}`)
+    .digest("base64url");
+
+// Tạo challenge mới: mã 6 ký tự + token đã ký (dùng cho API và test)
+const createCaptchaChallenge = () => {
+  let code = "";
+  for (let i = 0; i < 6; i += 1) {
+    code += CAPTCHA_CHARS[crypto.randomInt(0, CAPTCHA_CHARS.length)];
+  }
+  const nonce = crypto.randomBytes(12).toString("base64url");
+  const token = signToken(
+    { purpose: CAPTCHA_PURPOSE, n: nonce, h: hashCaptchaCode(nonce, code) },
+    CAPTCHA_TTL_MS
+  );
+  return { code, token };
+};
+
 // Kiểm tra mã captcha người dùng nhập với token đã cấp
 const verifyPublicCaptcha = (captchaCode, captchaToken) => {
   const verified = verifyToken(captchaToken, CAPTCHA_PURPOSE);
-  return Boolean(
-    verified && String(captchaCode || "").trim().toUpperCase() === verified.code
-  );
+  if (!verified || typeof verified.n !== "string" || typeof verified.h !== "string") {
+    return false;
+  }
+  const typed = String(captchaCode || "").trim().toUpperCase();
+  const expected = Buffer.from(verified.h, "utf8");
+  const actual = Buffer.from(hashCaptchaCode(verified.n, typed), "utf8");
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
-// GET /orders/public-captcha — cấp mã captcha 6 ký tự (public)
+// GET /orders/public-captcha — cấp captcha 6 ký tự dạng ảnh SVG (public).
+// Không trả mã dạng văn bản để bot không đọc trực tiếp từ JSON.
 const getPublicCaptcha = async (req, res) => {
   try {
-    let code = "";
-    for (let i = 0; i < 6; i += 1) {
-      code += CAPTCHA_CHARS[crypto.randomInt(0, CAPTCHA_CHARS.length)];
-    }
+    const { code, token } = createCaptchaChallenge();
+    res.setHeader?.("Cache-Control", "no-store");
     return res.json({
-      captcha_code: code,
-      captcha_token: signToken({ purpose: CAPTCHA_PURPOSE, code }, CAPTCHA_TTL_MS),
+      captcha_image: renderCaptchaDataUri(code),
+      captcha_token: token,
       expires_in_seconds: CAPTCHA_TTL_MS / 1000,
     });
   } catch (err) {
@@ -77,4 +102,5 @@ const getPublicCaptcha = async (req, res) => {
 module.exports = {
   getPublicCaptcha,
   verifyPublicCaptcha,
+  createCaptchaChallenge,
 };

@@ -4,6 +4,7 @@ const vrptwService = require('../../services/vrptwService');
 const routingController = require('../routing/routingController');
 const gpsSimulatorService = require('../../services/trip/gpsSimulatorService');
 const { serializePrisma } = require('../../utils/prismaHelper');
+const { verifyTripSignature } = require('../../utils/publicTripLink');
 
 /**
  * Trip Controller — Nhóm chức năng Hoạch định Chuyến đi, Tính Lộ trình & Tua lại Hành trình
@@ -36,7 +37,10 @@ const createTrip = async (req, res) => {
     if (status >= 500) {
       return res.status(500).json({ message: 'Internal Server Error' });
     }
-    return res.status(status).json({ message: err.message || 'Lỗi lập chuyến và phân bổ xe' });
+    return res.status(status).json({
+      message: err.message || 'Lỗi lập chuyến và phân bổ xe',
+      ...(err.code ? { code: err.code } : {})
+    });
   }
 };
 
@@ -232,15 +236,20 @@ const optimizeMultiStopRoute = async (req, res) => {
 
 const getPublicTrip = async (req, res) => {
   try {
-    const { code } = req.params;
+    const code = String(req.params.code || '').trim();
+    const notFound = () => res.status(404).json({ message: 'Không tìm thấy thông tin chuyến xe hoặc đường link không hợp lệ' });
+    // Chỉ mở bằng link có chữ ký (gửi Group Zalo Ops); không tra theo ID số để tránh dò dữ liệu
+    if (!code || /^\d+$/.test(code) || !verifyTripSignature(code, req.query?.sig)) {
+      return notFound();
+    }
     const trip = await tripService.getPublicTripByCode(code);
     if (!trip) {
-      return res.status(404).json({ message: 'Không tìm thấy thông tin chuyến xe' });
+      return notFound();
     }
     return res.json({ trip });
   } catch (err) {
     console.error('getPublicTrip error:', err);
-    return res.status(500).json({ message: 'Lỗi tải thông tin chuyến xe công khai', error: err.message });
+    return res.status(500).json({ message: 'Lỗi tải thông tin chuyến xe công khai' });
   }
 };
 

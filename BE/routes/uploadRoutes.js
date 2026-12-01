@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const { rateLimit } = require('express-rate-limit');
 const prisma = require('../config/prisma');
 const { requireAuth } = require('../middlewares/authMiddleware');
+const userModel = require('../models/userModel');
 const router = express.Router();
 const uploadController = require('../controllers/upload/uploadController');
 
@@ -27,8 +28,17 @@ const requireAuthOrTrackingToken = async (req, res, next) => {
     if (token && process.env.JWT_SECRET) {
       try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        if (decoded?.id) {
-          req.user = decoded;
+        // Kiểm tra phiên giống requireAuth: tài khoản còn ACTIVE và token cấp sau lần đổi mật khẩu gần nhất
+        const session = decoded?.id ? await userModel.getAuthSessionState(decoded.id) : null;
+        const passwordChangedAt = session?.password_changed_at
+          ? new Date(session.password_changed_at).getTime()
+          : 0;
+        if (
+          session &&
+          String(session.status).toUpperCase() === 'ACTIVE' &&
+          Number(decoded.pwdv || 0) === passwordChangedAt
+        ) {
+          req.user = { ...decoded, role_id: Number(session.role_id) || decoded.role_id };
           return next();
         }
       } catch {

@@ -15,6 +15,8 @@ const {
   getNextDispatcherForWebOrder,
   resolveOrderPickupAndDeliveryLocations,
   validateConsultationOrderInput,
+  CONSULTATION_CUSTOMS_FEE_VND,
+  estimateRoadRoute,
   buildConsultationCargoRows,
   validateDirectOrderInput,
   buildDirectOrderCargoRows,
@@ -25,11 +27,7 @@ const { sendConsultationReceivedEmail } = require("../../services/emailService")
 const createConsultationOrder = async (req, res) => {
   try {
     const {
-      pickup_coords,
-      delivery_coords,
-      notes,
       required_pickup_date,
-      vehicle_type_required,
       loading_unloading_required,
       declared_value_usd,
       authorized_bank,
@@ -65,7 +63,16 @@ const createConsultationOrder = async (req, res) => {
       totalActualWeight,
       totalChargeableWeight,
       totalPackages,
+      cleanDeclaredValue,
+      cleanNotes: notes,
+      cleanVehicleType: vehicle_type_required,
+      cleanSplitDetails,
+      cleanPickupCoords,
+      cleanDeliveryCoords,
+      pickupNeedsGeocode,
+      deliveryNeedsGeocode,
     } = validated;
+    const requestSplitTrucks = Boolean(cleanSplitDetails);
 
     if (hasPickupLocId && !cleanPickupAddress) {
       const validPickupId = await resolveAlsLocationIdIfValid(req.body.pickup_location_id);
@@ -86,15 +93,11 @@ const createConsultationOrder = async (req, res) => {
     const finalDeliveryAddress =
       cleanDeliveryAddress || "Cảng Hàng không Quốc tế Nội Bài, Sóc Sơn, Hà Nội";
 
+    // Phí hải quan do hệ thống quyết định; bỏ qua customs_fee client gửi lên để tránh sửa giá
     const isCustomsRequired =
       req.body.customs_service_required === true ||
-      req.body.customs_service_required === "true" ||
-      Number(req.body.customs_fee) > 0;
-    const customsFeeAmount = isCustomsRequired
-      ? Number(req.body.customs_fee) > 0
-        ? Math.round(Number(req.body.customs_fee))
-        : 500000
-      : 0;
+      req.body.customs_service_required === "true";
+    const customsFeeAmount = isCustomsRequired ? CONSULTATION_CUSTOMS_FEE_VND : 0;
 
     const randomCode = ensureNexOrderCode(generateNexOrderCode());
     const token = generateTrackingToken();
@@ -103,11 +106,15 @@ const createConsultationOrder = async (req, res) => {
       shipping_direction: normalizedDirection,
       pickup_address: cleanPickupAddress || finalPickupAddress,
       delivery_address: cleanDeliveryAddress || finalDeliveryAddress,
-      pickup_coords: pickup_coords || { lat: 21.2187, lng: 105.8042 },
-      delivery_coords: delivery_coords || null,
-      estimated_distance_km: parseFloat(req.body.estimated_distance_km) || 0,
-      estimated_duration_mins:
-        parseInt(req.body.estimated_duration_mins, 10) || 0,
+      // Tọa độ & khoảng cách được tính lại trong transaction (không dùng số client gửi lên)
+      pickup_coords: cleanPickupCoords,
+      delivery_coords: cleanDeliveryCoords,
+      estimated_distance_km: 0,
+      estimated_duration_mins: 0,
+      address_geocode_pending: {
+        pickup: pickupNeedsGeocode,
+        delivery: deliveryNeedsGeocode,
+      },
       vehicle_type_required: vehicle_type_required || "TRUCK_2.5T",
       customer_requested_vehicle: vehicle_type_required || "TRUCK_2.5T",
       flight_arrival_date: flight_arrival_date || null,
@@ -126,13 +133,13 @@ const createConsultationOrder = async (req, res) => {
       weight: totalActualWeight,
       chargeable: totalChargeableWeight,
       items: validatedItems,
-      user_note: notes ? String(notes).trim() : null,
-      request_split_trucks: Boolean(req.body.request_split_trucks),
-      split_details: req.body.split_details || null,
+      user_note: notes || null,
+      request_split_trucks: requestSplitTrucks,
+      split_details: cleanSplitDetails,
       web_workflow: {
         stage: "CREATED",
-        request_split_trucks: Boolean(req.body.request_split_trucks),
-        split_details: req.body.split_details || null,
+        request_split_trucks: requestSplitTrucks,
+        split_details: cleanSplitDetails,
       },
     };
 
@@ -190,14 +197,36 @@ const createConsultationOrder = async (req, res) => {
           finalDeliveryAddress,
           pickupCustomerId: cleanPickupAddress ? customerId : null,
           deliveryCustomerId: cleanDeliveryAddress ? customerId : null,
-          pickupCoords: pickup_coords,
-          deliveryCoords: delivery_coords,
+          pickupCoords: cleanPickupCoords,
+          deliveryCoords: cleanDeliveryCoords,
           contactName: cleanCustomerName,
           contactPhone: cleanCustomerPhone,
           isNewCustomer,
           db: tx,
           throwOnError: true,
         });
+
+      // Đầu kho ALS lấy tọa độ từ DB; đầu khách dùng tọa độ VietMap đã kiểm tra → tự tính khoảng cách
+      const readLocationCoords = async (locId) => {
+        const loc = await tx.locations.findUnique({
+          where: { id: BigInt(Number(locId)) },
+          select: { latitude: true, longitude: true },
+        });
+        const lat = loc?.latitude !== null && loc?.latitude !== undefined ? Number(loc.latitude) : NaN;
+        const lng = loc?.longitude !== null && loc?.longitude !== undefined ? Number(loc.longitude) : NaN;
+        return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+      };
+      const effectivePickupCoords = hasPickupLocId
+        ? (await readLocationCoords(pickupLocationId)) || cleanPickupCoords
+        : cleanPickupCoords;
+      const effectiveDeliveryCoords = hasDeliveryLocId
+        ? (await readLocationCoords(deliveryLocationId)) || cleanDeliveryCoords
+        : cleanDeliveryCoords;
+      const route = estimateRoadRoute(effectivePickupCoords, effectiveDeliveryCoords);
+      metadata.pickup_coords = effectivePickupCoords;
+      metadata.delivery_coords = effectiveDeliveryCoords;
+      metadata.estimated_distance_km = route.distanceKm;
+      metadata.estimated_duration_mins = route.durationMins;
 
       // 3c. Insert vào bảng orders
       const orderRecord = await tx.orders.create({
@@ -235,7 +264,7 @@ const createConsultationOrder = async (req, res) => {
 
       // 3d. Insert từng dòng hàng hóa riêng biệt vào bảng order_cargos (BUG-OF-05, BUG-OF-06, BUG-OF-08)
       const cargoRows = buildConsultationCargoRows(orderRecord.id, validatedItems, {
-        declared_value: req.body.declared_value,
+        declared_value: cleanDeclaredValue,
         declared_value_usd,
         notes,
       });
@@ -266,18 +295,26 @@ const createConsultationOrder = async (req, res) => {
 
       // 3g. Thêm ghi chú hiển thị cho điều phối viên
       const noteSegments = [];
+      if (pickupNeedsGeocode || deliveryNeedsGeocode) {
+        const sides = [pickupNeedsGeocode && "điểm lấy hàng", deliveryNeedsGeocode && "điểm giao hàng"]
+          .filter(Boolean)
+          .join(" và ");
+        noteSegments.push(
+          `[CHƯA ĐỊNH VỊ]: Địa chỉ ${sides} chưa xác minh được trên bản đồ, cần gọi khách xác nhận vị trí trước khi báo giá.`,
+        );
+      }
       if (isCustomsRequired) {
         noteSegments.push(
           `[DỊCH VỤ HẢI QUAN]: Khách hàng yêu cầu làm thủ tục hải quan (Phí dự kiến: ${customsFeeAmount.toLocaleString("vi-VN")} VNĐ).`,
         );
       }
-      if (req.body.request_split_trucks && req.body.split_details) {
+      if (cleanSplitDetails) {
         noteSegments.push(
-          `[KHÁCH YÊU CẦU TÁCH ${req.body.split_details.split_count || 2} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${req.body.split_details.vehicle_target_label || req.body.split_details.vehicle_target}. Lý do: ${req.body.split_details.reason || "Đường kho hẹp"}.`,
+          `[KHÁCH YÊU CẦU TÁCH ${cleanSplitDetails.split_count} XE NHỎ KHI TẠO ĐƠN]: Loại xe mong muốn: ${cleanSplitDetails.vehicle_target_label}. Lý do: ${cleanSplitDetails.reason}.`,
         );
       }
-      if (notes && String(notes).trim()) {
-        noteSegments.push(`Ghi chú khách: ${String(notes).trim()}`);
+      if (notes) {
+        noteSegments.push(`Ghi chú khách: ${notes}`);
       }
 
       if (noteSegments.length > 0) {
@@ -426,7 +463,7 @@ const createDirectOrder = async (req, res) => {
         const lookupConditions = [];
         if (cleanTaxCode) lookupConditions.push({ tax_code: cleanTaxCode });
         if (cleanCustomerEmail)
-          lookupConditions.push({ email: cleanCustomerEmail });
+          lookupConditions.push({ email: { equals: cleanCustomerEmail, mode: "insensitive" } });
 
         if (lookupConditions.length > 0) {
           const existingCust = await tx.customers.findFirst({
@@ -437,14 +474,23 @@ const createDirectOrder = async (req, res) => {
             customerId = Number(existingCust.id);
           }
         }
-      } else if (cleanTaxCode) {
+      } else if (cleanTaxCode || cleanCustomerEmail) {
+        // BR-02: khách được nhận diện theo MST hoặc email → không tạo "khách mới" trùng MST/email đã có
+        const duplicateConditions = [];
+        if (cleanTaxCode) duplicateConditions.push({ tax_code: cleanTaxCode });
+        if (cleanCustomerEmail)
+          duplicateConditions.push({ email: { equals: cleanCustomerEmail, mode: "insensitive" } });
         const duplicateCust = await tx.customers.findFirst({
-          where: { tax_code: cleanTaxCode },
-          select: { id: true, company_name: true },
+          where: { OR: duplicateConditions },
+          select: { id: true, company_name: true, tax_code: true },
         });
         if (duplicateCust) {
+          const matchedBy =
+            cleanTaxCode && duplicateCust.tax_code === cleanTaxCode
+              ? `Mã số thuế ${cleanTaxCode}`
+              : `Email ${cleanCustomerEmail}`;
           const err = new Error(
-            `Mã số thuế ${cleanTaxCode} đã tồn tại trong hệ thống (Công ty: ${duplicateCust.company_name}). Vui lòng bỏ chọn 'Khách hàng mới' để tiếp tục!`,
+            `${matchedBy} đã tồn tại trong hệ thống (Công ty: ${duplicateCust.company_name}). Vui lòng bỏ chọn 'Khách hàng mới' để tiếp tục!`,
           );
           err.statusCode = 400;
           throw err;

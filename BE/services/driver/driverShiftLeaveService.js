@@ -51,6 +51,15 @@ const registerShift = async (userId, shiftData = {}) => {
     throw err;
   }
 
+  // BR-30 / MSG57: đăng ký theo tuần, trước ít nhất 7 ngày → chỉ nhận từ tuần kế tiếp trở đi
+  if (weekStart < nowInfo.nextMondayStr) {
+    const [y, m, d] = nowInfo.nextMondayStr.split("-");
+    const err = new Error(`Ca phải đăng ký trước ít nhất 7 ngày (từ ngày ${d}/${m}/${y}).`);
+    err.statusCode = 400;
+    err.code = "MSG57";
+    throw err;
+  }
+
   // Kiểm tra hạn chót 22:00 Chủ Nhật cho tuần tới
   if (
     weekStart === nowInfo.nextMondayStr &&

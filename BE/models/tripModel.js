@@ -143,8 +143,9 @@ const mapTrip = (t) => {
   };
 };
 
-const findAllTrips = async () => {
+const findAllTrips = async ({ limit = 100 } = {}) => {
   const trips = await prisma.trips.findMany({
+    take: Math.min(200, Math.max(10, Number(limit) || 100)),
     include: {
       trip_trucks: {
         include: { trucks: true }
@@ -163,11 +164,11 @@ const findAllTrips = async () => {
           locations: true,
           orders: {
             include: {
-              customers: true,
-              order_cargos: true
+              customers: { select: { id: true, company_name: true, phone: true } },
+              order_cargos: { select: { id: true, cargo_name: true, quantity: true, actual_weight_kg: true, chargeable_weight_kg: true } }
             }
           },
-          delivery_evidences: true
+          delivery_evidences: { select: { id: true, type: true, file_link: true, seal_number: true, receiver_name: true, captured_time: true } }
         }
       },
       incidents: {
@@ -180,8 +181,8 @@ const findAllTrips = async () => {
           resolution_note: true
         }
       },
-      waybills: true,
-      trip_events: true
+      waybills: { select: { id: true, waybill_number: true, status: true, issue_time: true } },
+      trip_events: { select: { id: true, trip_stop_id: true, event_type: true, phone_time: true, created_at: true } }
     },
     orderBy: { id: 'desc' }
   });
@@ -519,6 +520,30 @@ const assignOrderToVendor = async ({
   return serializePrisma(updatedOrders[0]) || { id: Number(orderId || uniqueOrderIds[0] || 0) };
 };
 
+// Số phút chạy chuyến đo từ thao tác của tài xế: lần "Left" đầu tiên → lần "Arrived" cuối cùng.
+// Trả về null nếu thiếu thao tác (không đoán số).
+const getTripRunMinutesFromEvents = async (tripId) => {
+  try {
+    const events = await prisma.trip_events.findMany({
+      where: { trip_id: BigInt(tripId) },
+      select: { event_type: true, phone_time: true }
+    });
+    let firstLeft = null;
+    let lastArrived = null;
+    for (const e of events || []) {
+      const type = String(e.event_type || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+      const ts = new Date(e.phone_time).getTime();
+      if (!Number.isFinite(ts)) continue;
+      if ((type === 'LEFT' || type === 'DEPARTED') && (firstLeft === null || ts < firstLeft)) firstLeft = ts;
+      if (type === 'ARRIVED' && (lastArrived === null || ts > lastArrived)) lastArrived = ts;
+    }
+    if (firstLeft === null || lastArrived === null || lastArrived <= firstLeft) return null;
+    return Math.round((lastArrived - firstLeft) / 60000);
+  } catch {
+    return null;
+  }
+};
+
 const updateTripStatus = async (id, status, userId = 1) => {
   const strId = String(id).trim();
   const existingTrip = await prisma.trips.findFirst({
@@ -542,8 +567,18 @@ const updateTripStatus = async (id, status, userId = 1) => {
     updated_at: now
   };
   if (status === 'Completed' || status === 'COMPLETED') {
-    updateData.actual_distance = existingTrip.planned_distance || 50;
-    updateData.actual_duration = existingTrip.planned_duration || 60;
+    // Không bịa số (trước đây gán cứng 50 km / 60 phút khi thiếu kế hoạch).
+    // Km: GPS điện thoại không liên tục nên không đo được km thực → dùng km kế hoạch (VietMap) nếu có.
+    if (existingTrip.planned_distance !== null && existingTrip.planned_distance !== undefined) {
+      updateData.actual_distance = existingTrip.planned_distance;
+    }
+    // Thời gian: đo từ thao tác tài xế (Rời đầu tiên → Đến cuối cùng); thiếu thao tác thì lấy thời gian kế hoạch.
+    const measuredMinutes = await getTripRunMinutesFromEvents(existingTrip.id);
+    if (measuredMinutes !== null) {
+      updateData.actual_duration = measuredMinutes;
+    } else if (existingTrip.planned_duration !== null && existingTrip.planned_duration !== undefined) {
+      updateData.actual_duration = existingTrip.planned_duration;
+    }
   }
 
   const updated = await prisma.$transaction(async (tx) => {

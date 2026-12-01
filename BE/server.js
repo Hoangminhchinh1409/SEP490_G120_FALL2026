@@ -30,9 +30,19 @@ process.on("unhandledRejection", (reason, promise) => {
 
 const prisma = require("./config/prisma");
 const apiRoutes = require("./routes");
+const { hideInternalErrors } = require("./middlewares/hideInternalErrors");
 
 const app = express();
-app.set("trust proxy", true);
+// Chỉ tin số proxy thực tế phía trước app (mặc định 1: reverse proxy/hosting). Không dùng `true`
+// vì client có thể giả X-Forwarded-For để vượt rate limit theo IP. TRUST_PROXY nhận số hop,
+// "false", hoặc danh sách subnet theo cú pháp Express (VD: "loopback, 10.0.0.0/8").
+const parseTrustProxy = (raw) => {
+    const value = String(raw ?? "1").trim();
+    if (value === "false" || value === "0") return false;
+    if (/^\d+$/.test(value)) return Number(value);
+    return value;
+};
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 const PORT = process.env.PORT || 9999;
 const frontendOrigin = new URL(
     process.env.FRONTEND_URL || "http://localhost:3000"
@@ -58,6 +68,18 @@ app.use(cors({
 
 app.use("/api/auth", express.json({ limit: "100kb" }));
 app.use("/api/auth", express.urlencoded({ limit: "100kb", extended: true }));
+// Endpoint công khai không nhận tệp: giới hạn body nhỏ để tránh bị gửi payload lớn làm cạn RAM.
+// (Parser đầu tiên đã đọc body thì parser 200mb phía dưới sẽ bỏ qua.)
+const SMALL_BODY_PUBLIC_PATHS = [
+    "/api/orders/consultation",
+    "/api/orders/public-quick-lookup",
+    "/api/orders/vendor-webhook",
+    "/api/orders/customer-agree",
+    "/api/orders/customer-claim",
+    "/api/orders/customer-confirm-claim",
+];
+app.use(SMALL_BODY_PUBLIC_PATHS, express.json({ limit: "1mb" }));
+app.use(SMALL_BODY_PUBLIC_PATHS, express.urlencoded({ limit: "1mb", extended: true }));
 app.use(express.json({ limit: "200mb" }));
 app.use(express.urlencoded({ limit: "200mb", extended: true }));
 app.use(cookieParser());
@@ -67,6 +89,7 @@ app.get("/", (req, res) => {
 });
 
 // API routes (aggregated via routes/index.js)
+app.use("/api", hideInternalErrors());
 app.use("/api", apiRoutes);
 
 app.use((req, res) => {
@@ -83,8 +106,9 @@ app.use((err, req, res, next) => {
         });
     }
     const status = err.statusCode || err.status || 500;
+    const exposeMessage = status < 500 || process.env.NODE_ENV !== "production";
     res.status(status).json({
-        message: err.message || "Internal Server Error",
+        message: exposeMessage ? (err.message || "Internal Server Error") : "Internal Server Error",
         ...(err.code ? { code: err.code } : {})
     });
 });

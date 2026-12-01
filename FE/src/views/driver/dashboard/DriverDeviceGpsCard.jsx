@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Navigation, Radio, LocateFixed, CheckCircle2, AlertCircle, Code2 } from "lucide-react";
+import { Navigation, Radio, LocateFixed, CheckCircle2, AlertCircle } from "lucide-react";
 import { driverApi } from "../../../api/driverApi";
 
 const LIVE_SEND_INTERVAL_MS = 4000;
@@ -13,7 +13,6 @@ export default function DriverDeviceGpsCard({ trip, message }) {
   const [errorText, setErrorText] = useState("");
   const [fetching, setFetching] = useState(false);
   const [isLiveTracking, setIsLiveTracking] = useState(false);
-  const [showRawJson, setShowRawJson] = useState(false);
 
   const watchIdRef = useRef(null);
   const lastSentAtRef = useRef(0);
@@ -308,21 +307,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
               {new Date(gpsData.timestamp).toLocaleTimeString("vi-VN")}
               {syncInfo?.trip_code ? ` · Chuyến ${syncInfo.trip_code}` : ""}
             </span>
-            <button
-              type="button"
-              onClick={() => setShowRawJson((v) => !v)}
-              className="inline-flex items-center gap-1 text-blue-400 font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
-            >
-              <Code2 size={12} />
-              <span>{showRawJson ? "Ẩn JSON" : "Xem JSON"}</span>
-            </button>
           </div>
-
-          {showRawJson && (
-            <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto m-0">
-              {JSON.stringify(gpsData, null, 2)}
-            </pre>
-          )}
         </div>
       )}
     </div>

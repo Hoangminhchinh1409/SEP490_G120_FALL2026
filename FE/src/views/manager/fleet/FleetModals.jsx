@@ -11,6 +11,27 @@ const positiveNumberRule = (label) => ({
   }
 });
 
+// Khớp với BE (fleetValidationHelper): kích thước thùng tính bằng cm, chặn nhập nhầm m / mm
+const cmRangeRule = (label, min, max) => ({
+  validator: (_, val) => {
+    const num = Number(val);
+    if (val === undefined || val === null || val === '' || !Number.isFinite(num)) return Promise.resolve();
+    if (num < min || num > max) {
+      return Promise.reject(new Error(`${label} phải từ ${min} đến ${max} cm`));
+    }
+    return Promise.resolve();
+  }
+});
+
+const TRUCK_PLATE_REGEX = /^\d{2}[A-Z]{1,2}\d?-(\d{4}|\d{3}\.?\d{2})$/;
+const plateRule = {
+  validator: (_, val) => {
+    const clean = String(val || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!clean || TRUCK_PLATE_REGEX.test(clean)) return Promise.resolve();
+    return Promise.reject(new Error('Biển số không hợp lệ (ví dụ đúng: 29C-458.99)'));
+  }
+};
+
 export function FleetTruckModal({
   open,
   onCancel,
@@ -41,7 +62,7 @@ export function FleetTruckModal({
           <Form.Item
             name="plate_number"
             label={<span className="font-semibold text-slate-700">Biển số xe (Plate number - Bắt buộc)</span>}
-            rules={[{ required: true, message: 'Vui lòng nhập biển số xe' }]}
+            rules={[{ required: true, message: 'Vui lòng nhập biển số xe' }, plateRule]}
           >
             <Input placeholder="VD: 29H-889.99" className="h-10 rounded-lg uppercase font-mono font-bold" />
           </Form.Item>
@@ -96,7 +117,8 @@ export function FleetTruckModal({
               className="mb-0"
               rules={[
                 { required: true, message: 'Nhập chiều dài' },
-                positiveNumberRule('Chiều dài')
+                positiveNumberRule('Chiều dài'),
+                cmRangeRule('Chiều dài', 100, 1400)
               ]}
             >
               <Input type="number" min={1} placeholder="620" className="rounded-lg font-mono" />
@@ -107,7 +129,8 @@ export function FleetTruckModal({
               className="mb-0"
               rules={[
                 { required: true, message: 'Nhập chiều rộng' },
-                positiveNumberRule('Chiều rộng')
+                positiveNumberRule('Chiều rộng'),
+                cmRangeRule('Chiều rộng', 100, 260)
               ]}
             >
               <Input type="number" min={1} placeholder="210" className="rounded-lg font-mono" />
@@ -118,7 +141,8 @@ export function FleetTruckModal({
               className="mb-0"
               rules={[
                 { required: true, message: 'Nhập chiều cao' },
-                positiveNumberRule('Chiều cao')
+                positiveNumberRule('Chiều cao'),
+                cmRangeRule('Chiều cao', 100, 300)
               ]}
             >
               <Input type="number" min={1} placeholder="220" className="rounded-lg font-mono" />

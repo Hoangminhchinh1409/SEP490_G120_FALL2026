@@ -3,10 +3,42 @@ const leaveModel = require("../models/leaveModel");
 const prisma = require("../config/prisma");
 const { getOrCreateLocation } = require("./orderHelperService");
 const { formatTrip } = require("./trip/tripFormatter");
+const { onModelWrite } = require("../utils/dbWriteEvents");
+
+const TRIPS_CACHE_TTL_MS = 30000;
+// Sau một thao tác ghi, tạm không lưu cache: ghi trong transaction phát sự kiện trước khi commit,
+// nên một lần đọc ngay sau đó có thể còn thấy dữ liệu cũ.
+const TRIPS_CACHE_COOLDOWN_MS = 10000;
+let tripsListCache = { data: null, expiresAt: 0 };
+let tripsCacheDisabledUntil = 0;
+
+const invalidateTripsCache = () => {
+  tripsListCache = { data: null, expiresAt: 0 };
+  tripsCacheDisabledUntil = Date.now() + TRIPS_CACHE_COOLDOWN_MS;
+};
+
+// Mọi bảng mà danh sách chuyến (tripModel.findAllTrips + formatTrip) đọc tới:
+// tài xế nhận/lấy/giao hàng, sự cố, huỷ đơn, đổi xe… đều làm mới cache, không chỉ thao tác của Dispatcher.
+const TRIP_LIST_SOURCE_MODELS = new Set([
+  "trips", "trip_stops", "trip_events", "trip_trucks", "trip_drivers", "trip_status_history",
+  "incidents", "orders", "order_cargos", "customers", "locations", "trucks", "driver_profiles",
+  "users", "waybills", "delivery_evidences", "extra_fees",
+]);
+onModelWrite(({ model }) => {
+  if (TRIP_LIST_SOURCE_MODELS.has(model)) invalidateTripsCache();
+});
 
 const getAllTrips = async () => {
+  const now = Date.now();
+  if (tripsListCache.data && tripsListCache.expiresAt > now) {
+    return tripsListCache.data;
+  }
   const trips = await tripModel.findAllTrips();
-  return (trips || []).map((t) => formatTrip(t));
+  const formatted = (trips || []).map((t) => formatTrip(t));
+  if (Date.now() >= tripsCacheDisabledUntil) {
+    tripsListCache = { data: formatted, expiresAt: Date.now() + TRIPS_CACHE_TTL_MS };
+  }
+  return formatted;
 };
 
 const validateSingleDriverEligibility = async ({
@@ -243,6 +275,30 @@ const validateSingleDriverEligibility = async ({
       code: "MSG67",
       message: `${label} ${driverDisplay} sắp chạm ngưỡng giới hạn giờ lái trong tuần (${Math.round(((weeklyMinutes + durationMins) / 60) * 10) / 10}/48 giờ).`,
     });
+  }
+};
+
+// MSG31: trong danh sách điểm dừng, điểm giao của một đơn không được nằm trước điểm lấy của chính đơn đó
+const assertDeliveryAfterPickup = (stops = [], defaultOrderId = null) => {
+  const firstPickupIdx = new Map();
+  const firstDropoffIdx = new Map();
+  stops.forEach((s, idx) => {
+    const sType = String(s.type || s.stop_type || "").toUpperCase();
+    const orderKey = String(s.order_id ?? defaultOrderId ?? "");
+    if (!orderKey) return;
+    if (sType === "PICKUP" && !firstPickupIdx.has(orderKey)) firstPickupIdx.set(orderKey, idx);
+    if ((sType === "DROPOFF" || sType === "DROP-OFF") && !firstDropoffIdx.has(orderKey)) {
+      firstDropoffIdx.set(orderKey, idx);
+    }
+  });
+  for (const [orderKey, dropIdx] of firstDropoffIdx) {
+    const pickIdx = firstPickupIdx.get(orderKey);
+    if (pickIdx !== undefined && dropIdx < pickIdx) {
+      const err = new Error("Điểm giao phải nằm sau điểm lấy hàng của đơn.");
+      err.statusCode = 400;
+      err.code = "MSG31";
+      throw err;
+    }
   }
 };
 
@@ -689,6 +745,9 @@ const createTrip = async (payload, userId = 1) => {
 
   const resolvedStopsData = [];
 
+  // MSG31: với mỗi đơn, điểm giao phải nằm sau điểm lấy hàng (kiểm tra trước mọi thao tác ghi)
+  assertDeliveryAfterPickup(rawStops, resolvedOrderId);
+
   if (rawStops.length > 0) {
     for (let i = 0; i < rawStops.length; i++) {
       const s = rawStops[i];
@@ -883,6 +942,8 @@ const createTrip = async (payload, userId = 1) => {
     );
   }
 
+  invalidateTripsCache();
+
   return {
     id: tripCode,
     trip_id: tripCode,
@@ -925,6 +986,7 @@ const updateTripStatus = async (id, status, userId = 1) => {
     err.statusCode = 404;
     throw err;
   }
+  invalidateTripsCache();
   return formatTrip(updatedTrip);
 };
 
@@ -936,12 +998,14 @@ const reassignTripDriver = async (
   tripId,
   { newDriverId, dispatcherUserId, reason } = {},
 ) => {
-  return await leaveModel.reassignDriverOnTrip({
+  const res = await leaveModel.reassignDriverOnTrip({
     tripId,
     newDriverId,
     dispatcherUserId,
     reason,
   });
+  invalidateTripsCache();
+  return res;
 };
 
 const getPublicTripByCode = async (tripCode) => {
@@ -954,9 +1018,11 @@ const getPublicTripByCode = async (tripCode) => {
 module.exports = {
   formatTrip,
   getAllTrips,
+  invalidateTripsCache,
   createTrip,
   updateTripStatus,
   getLeaveReassignments,
   reassignTripDriver,
   getPublicTripByCode,
+  assertDeliveryAfterPickup,
 };

@@ -34,9 +34,10 @@ export async function autocompleteVietmap(
 /**
  * Gọi VietMap Search v4 thông qua Back-end Proxy
  */
+// throwOnServerError: ném lỗi khi proxy/VietMap trả 5xx, để phân biệt "lỗi dịch vụ" với "không tìm thấy"
 export async function searchVietmap(
   text,
-  { cityId = null, displayType = 5, signal = undefined } = {},
+  { cityId = null, displayType = 5, signal = undefined, throwOnServerError = false } = {},
 ) {
   const cleanText = String(text || "").trim();
   if (cleanText.length < 2) return [];
@@ -50,7 +51,10 @@ export async function searchVietmap(
     `${API_BASE_URL}/routing/search?${params.toString()}`,
     { signal },
   );
-  if (!res.ok) return [];
+  if (!res.ok) {
+    if (throwOnServerError && res.status >= 500) throw new Error(`VietMap search ${res.status}`);
+    return [];
+  }
   const data = await res.json();
   return Array.isArray(data) ? data : [];
 }
@@ -58,14 +62,17 @@ export async function searchVietmap(
 /**
  * Gọi VietMap Place v4 để lấy tọa độ (lat, lng) và địa giới chuẩn từ ref_id
  */
-export async function fetchVietmapPlace(refid, { signal = undefined } = {}) {
+export async function fetchVietmapPlace(refid, { signal = undefined, throwOnServerError = false } = {}) {
   if (!refid) return null;
   const params = new URLSearchParams({ refid: String(refid) });
   const res = await fetch(
     `${API_BASE_URL}/routing/place?${params.toString()}`,
     { signal },
   );
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (throwOnServerError && res.status >= 500) throw new Error(`VietMap place ${res.status}`);
+    return null;
+  }
   return res.json();
 }
 

@@ -11,7 +11,7 @@ const { getDriverPerformance } = require('./oversight/dispatcherStatsService');
  * Bám sát tiêu chuẩn SRS v2 (Mục 7.1 - Screen 16 & 7.2 - Screen 41) và SDS v2 (Mục A18 & Module Dashboard)
  */
 
-const OVERSIGHT_CACHE_TTL_MS = 10000;
+const OVERSIGHT_CACHE_TTL_MS = 60000;
 const overviewCache = new Map();
 const overviewInflight = new Map();
 const driverPerfCache = new Map();

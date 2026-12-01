@@ -132,8 +132,14 @@ const getMyProfile = async (userId) => {
 };
 
 const getActiveTrip = async (userId) => {
-  const profile = await getMyProfile(userId);
+  const profile = await driverModel.getDriverProfileByUserId(userId);
+  if (!profile) {
+    const error = new Error("Tài khoản chưa được liên kết với hồ sơ tài xế");
+    error.statusCode = 404;
+    throw error;
+  }
   const tripResult = await driverModel.getActiveTrip(profile.id);
+  const drivingHours = await driverModel.getDriverDrivingTimeStats(profile.id, tripResult);
 
   const trip = tripResult?.activeTrip || (tripResult?.id ? tripResult : null);
   const upcomingTrips = tripResult?.upcomingTrips || (trip ? [trip] : []);
@@ -144,7 +150,7 @@ const getActiveTrip = async (userId) => {
       message: "Hiện tại bạn chưa có chuyến xe nào được phân công.",
       trip: null,
       upcomingTrips: [],
-      drivingHours: profile.drivingHours,
+      drivingHours,
     };
   }
 
@@ -163,7 +169,7 @@ const getActiveTrip = async (userId) => {
     trip,
     upcomingTrips,
     currentStop,
-    drivingHours: profile.drivingHours,
+    drivingHours,
   };
 };
 

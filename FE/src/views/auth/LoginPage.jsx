@@ -33,7 +33,7 @@ const LoginPage = () => {
     event.preventDefault();
     setError('');
 
-    if (!form.identifier || !form.password) {
+    if (!String(form.identifier || '').trim() || !form.password) {
       setError('Vui lòng nhập đầy đủ thông tin.');
       return;
     }
@@ -67,7 +67,7 @@ const LoginPage = () => {
         </div>
       )}
 
-      <form className="space-y-6" onSubmit={handleSubmit}>
+      <form className="space-y-6" onSubmit={handleSubmit} noValidate>
         <div className="space-y-2">
           <label className="block text-sm font-semibold text-slate-700" htmlFor="login-identifier">
             Email / Tên đăng nhập

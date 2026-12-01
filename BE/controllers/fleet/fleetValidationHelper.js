@@ -72,6 +72,35 @@ const parsePositiveNumber = (val, fieldLabel) => {
   return num;
 };
 
+// Biển số xe tải VN: 29C-458.99 · 29C-45899 · 29LD-123.45 · 29C-1234 (lưu chữ hoa, bỏ khoảng trắng thừa)
+const TRUCK_PLATE_REGEX = /^\d{2}[A-Z]{1,2}\d?-(\d{4}|\d{3}\.?\d{2})$/;
+const normalizeTruckPlate = (val) => {
+  if (typeof val !== 'string' || !val.trim()) {
+    throw createControllerError('Biển số xe là bắt buộc.', 400);
+  }
+  const clean = val.trim().toUpperCase().replace(/\s+/g, '');
+  if (!TRUCK_PLATE_REGEX.test(clean)) {
+    throw createControllerError('Biển số xe không hợp lệ (ví dụ đúng: 29C-458.99).', 400);
+  }
+  return clean;
+};
+
+// Kích thước thùng xe lưu theo cm (form, bảng xe và 3D load plan dùng cm).
+// Khoảng hợp lý chặn nhập nhầm đơn vị m (4.2) hoặc mm (6200).
+const TRUCK_BOX_LIMITS_CM = {
+  box_length: { min: 100, max: 1400, label: 'Chiều dài thùng xe' },
+  box_width: { min: 100, max: 260, label: 'Chiều rộng thùng xe' },
+  box_height: { min: 100, max: 300, label: 'Chiều cao thùng xe' },
+};
+const parseTruckBoxDimensionCm = (val, key) => {
+  const { min, max, label } = TRUCK_BOX_LIMITS_CM[key];
+  const num = parsePositiveNumber(val, `${label} (cm)`);
+  if (num < min || num > max) {
+    throw createControllerError(`${label} phải từ ${min} đến ${max} cm (nhập theo đơn vị cm).`, 400);
+  }
+  return num;
+};
+
 const parseValidDateStr = (val, fieldLabel, { mustBeFutureOrToday = false } = {}) => {
   if (typeof val !== 'string' || !val.trim()) {
     throw createControllerError(`${fieldLabel} là bắt buộc và phải đúng định dạng ngày.`, 400);
@@ -148,6 +177,8 @@ module.exports = {
   isTruckOnActiveTrip,
   getTodayGMT7Str,
   parsePositiveNumber,
+  normalizeTruckPlate,
+  parseTruckBoxDimensionCm,
   parseValidDateStr,
   validateTruckStatusValue,
   validateLicenseClassValue,

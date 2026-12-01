@@ -18,15 +18,20 @@ const {
   issueInvoiceToAccounting
 } = require('./orderContractInvoiceController');
 
+// Từ lúc lấy hàng trở đi không được sửa giá (MSG18, SRS §4)
+const PRICE_LOCKED_STATUSES = ['PICKED_UP', 'IN_TRANSIT', 'IN_PROGRESS', 'DELIVERED', 'DELIVERED_EXCEPTION'];
+
 // 4. CẬP NHẬT GIÁ CƯỚC THỎA THUẬN (VÀ TỰ ĐỘNG GỬI EMAIL XÁC NHẬN CHO KHÁCH HÀNG NẾU LÀ ĐƠN WEB)
 const updateAgreedPrice = async (req, res) => {
   try {
     const { id } = req.params;
     const { agreed_price, adjustment_reason, proposed_vehicle_type, vehicle_analysis_note } = req.body;
 
-    const numPrice = parseInt(agreed_price, 10);
-    if (isNaN(numPrice) || numPrice <= 0) {
-      return res.status(400).json({ message: 'Giá cước không hợp lệ (phải > 0 VNĐ)' });
+    // Giá phải là số nguyên dương thuần (không nhận "100abc", "1e6", số lẻ)
+    const rawPrice = typeof agreed_price === 'string' ? agreed_price.trim() : agreed_price;
+    const numPrice = rawPrice === '' || rawPrice === null || rawPrice === undefined ? NaN : Number(rawPrice);
+    if (!Number.isSafeInteger(numPrice) || numPrice <= 0 || (typeof rawPrice === 'string' && !/^\d+$/.test(rawPrice))) {
+      return res.status(400).json({ message: 'Giá cước không hợp lệ (phải là số nguyên > 0 VNĐ)', code: 'MSG03' });
     }
 
     const currentOrder = await findOrderByIdentifier(id, true);
@@ -44,6 +49,15 @@ const updateAgreedPrice = async (req, res) => {
       return res.status(400).json({ message: 'Đơn hàng đã bị hủy hoặc đã đóng, không thể sửa giá cước!' });
     }
 
+    // MSG18: chỉ sửa giá trước khi lấy hàng
+    const statusKey = String(currentOrder.status || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (PRICE_LOCKED_STATUSES.includes(statusKey)) {
+      return res.status(409).json({
+        message: 'Hàng đã được bốc lên xe, không thể sửa hoặc hủy đơn theo quy định!',
+        code: 'MSG18'
+      });
+    }
+
     // Cập nhật meta workflow
     const meta = parseOrderMeta(currentOrder);
     if (!meta.web_workflow) {
@@ -51,6 +65,14 @@ const updateAgreedPrice = async (req, res) => {
     }
 
     const cleanReason = (adjustment_reason || '').toString().trim();
+    // UC-03 bước 7a: đổi giá đã gửi cho khách phải ghi lý do
+    const previousPrice = Number(meta.web_workflow.agreed_price || currentOrder.agreed_price || 0);
+    if (previousPrice > 0 && previousPrice !== numPrice && !cleanReason) {
+      return res.status(400).json({
+        message: 'Vui lòng nhập lý do điều chỉnh giá cước so với báo giá đã gửi khách hàng.',
+        code: 'MSG01'
+      });
+    }
     const finalVehicleType = proposed_vehicle_type || meta.web_workflow.proposed_vehicle_type || currentOrder.truck_type_requested || 'TRUCK_2.5T';
     const cleanVehicleNote = (vehicle_analysis_note || '').toString().trim();
 

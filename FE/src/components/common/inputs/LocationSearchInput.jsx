@@ -11,8 +11,12 @@ import {
   doesVietmapItemMatchDetail,
   markAddressVerified,
   markAddressUnverified,
+  markAddressLookupFailed,
   clearAddressVerification
 } from '../../../utils/addressValidation';
+
+const NOT_FOUND_ON_MAP_MSG =
+  'Không tìm thấy địa chỉ cụ thể này trên bản đồ VietMap. Vui lòng chọn gợi ý từ VietMap hoặc kiểm tra lại số nhà, tên đường / KCN.';
 
 export { validateVietnamAddressText, validateVietnamAddressDetail };
 
@@ -150,16 +154,20 @@ const LocationSearchInput = ({
 
   const [wardsList, setWardsList] = useState([]);
   const [loadingWards, setLoadingWards] = useState(false);
+  const [wardsLoadError, setWardsLoadError] = useState(false);
+  const [wardsReloadKey, setWardsReloadKey] = useState(0);
 
   const [isOpen, setIsOpen] = useState(false);
   const [apiSuggestions, setApiSuggestions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [resolvingCoords, setResolvingCoords] = useState(false);
   const [isVerifiedCoords, setIsVerifiedCoords] = useState(Boolean(value && value.trim().length >= 10));
-  const [verifyStatus, setVerifyStatus] = useState('idle'); // 'idle' | 'verified' | 'unverified' | 'invalid'
+  const [verifyStatus, setVerifyStatus] = useState('idle'); // 'idle' | 'verified' | 'unverified' | 'lookup_failed'
   const [verifyWarning, setVerifyWarning] = useState('');
   const selectedFromDropdownRef = useRef(false);
-  const lastGeocodedAddrRef = useRef('');
+  // Kết quả định vị gần nhất { addr, coords } (coords = null: VietMap không tìm thấy).
+  // Dùng lại khi người dùng sửa rồi hoàn tác về đúng địa chỉ cũ, để không mất tọa độ.
+  const lastGeocodeRef = useRef(null);
   const onSelectLocationRef = useRef(onSelectLocation);
   const containerRef = useRef(null);
 
@@ -212,21 +220,25 @@ const LocationSearchInput = ({
 
     let isCancelled = false;
     const fetchWards = async () => {
+      let loaded = false;
       try {
         setLoadingWards(true);
+        setWardsLoadError(false);
         const res = await fetch(`https://provinces.open-api.vn/api/v2/p/${selectedProvinceCode}?depth=2`);
         if (res.ok) {
           const data = await res.json();
-          if (!isCancelled && Array.isArray(data?.wards)) {
+          if (!isCancelled && Array.isArray(data?.wards) && data.wards.length > 0) {
             provinceWardsCache.set(selectedProvinceCode, data.wards);
             setWardsList(data.wards);
+            loaded = true;
           }
         }
       } catch {
-        // Ignore network error
+        // Lỗi mạng: báo cho người dùng thử lại bên dưới
       } finally {
         if (!isCancelled) {
           setLoadingWards(false);
+          if (!loaded) setWardsLoadError(true);
         }
       }
     };
@@ -235,7 +247,7 @@ const LocationSearchInput = ({
     return () => {
       isCancelled = true;
     };
-  }, [selectedProvinceCode]);
+  }, [selectedProvinceCode, wardsReloadKey]);
 
   const effectiveWardsList = selectedProvinceCode
     ? provinceWardsCache.get(selectedProvinceCode) || wardsList
@@ -261,24 +273,56 @@ const LocationSearchInput = ({
       return;
     }
 
-    // Nếu vừa chọn trực tiếp từ dropdown gợi ý VietMap hoặc đã geocode đúng địa chỉ này rồi thì bỏ qua
+    // Vừa chọn trực tiếp từ dropdown gợi ý VietMap: handleSelectSuggestion tự lấy tọa độ
     if (selectedFromDropdownRef.current) {
       selectedFromDropdownRef.current = false;
-      lastGeocodedAddrRef.current = fullAddr;
-      return;
-    }
-    if (lastGeocodedAddrRef.current === fullAddr) {
       return;
     }
 
     let isCancelled = false;
     const controller = new AbortController();
 
+    const emitVerified = (coords) => {
+      setIsVerifiedCoords(true);
+      setVerifyStatus('verified');
+      setVerifyWarning('');
+      markAddressVerified(fullAddr, coords.lat, coords.lng);
+      if (onSelectLocationRef.current) {
+        onSelectLocationRef.current({
+          address: fullAddr,
+          mainName: cleanDetail,
+          ward: selectedWardName,
+          province: selectedProvinceName,
+          lat: coords.lat,
+          lng: coords.lng,
+          verified: true
+        });
+      }
+    };
+    const emitNotFound = () => {
+      setIsVerifiedCoords(false);
+      setVerifyStatus('unverified');
+      setVerifyWarning(NOT_FOUND_ON_MAP_MSG);
+      markAddressUnverified(fullAddr, NOT_FOUND_ON_MAP_MSG);
+      if (onSelectLocationRef.current) {
+        onSelectLocationRef.current(null);
+      }
+    };
+
     const geocodeTimer = setTimeout(async () => {
+      // Đã định vị đúng địa chỉ này trước đó (VD: sửa rồi hoàn tác) → dùng lại kết quả, không gọi lại API
+      const cached = lastGeocodeRef.current;
+      if (cached && cached.addr === fullAddr) {
+        if (cached.coords) emitVerified(cached.coords);
+        else emitNotFound();
+        return;
+      }
+
       try {
         setResolvingCoords(true);
         const strippedDetail = stripAddressUnitPrefix(cleanDetail);
-        let candidates = await searchVietmap(fullAddr, { signal: controller.signal });
+        const lookupOpts = { signal: controller.signal, throwOnServerError: true };
+        let candidates = await searchVietmap(fullAddr, lookupOpts);
         candidates = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
 
         let matchedItem = candidates.find((item) =>
@@ -288,7 +332,7 @@ const LocationSearchInput = ({
         if (!matchedItem && strippedDetail && strippedDetail !== cleanDetail && strippedDetail.length >= 3) {
           const fallbackRes = await searchVietmap(
             buildFullAddress(strippedDetail, selectedWardName, selectedProvinceName),
-            { signal: controller.signal }
+            lookupOpts
           );
           const fallbackCandidates = Array.isArray(fallbackRes) ? fallbackRes.filter(Boolean) : [];
           matchedItem = fallbackCandidates.find((item) =>
@@ -297,44 +341,27 @@ const LocationSearchInput = ({
         }
 
         if (!isCancelled && matchedItem?.ref_id) {
-          const placeData = await fetchVietmapPlace(matchedItem.ref_id, { signal: controller.signal });
+          const placeData = await fetchVietmapPlace(matchedItem.ref_id, lookupOpts);
           if (!isCancelled && typeof placeData?.lat === 'number' && typeof placeData?.lng === 'number') {
-            lastGeocodedAddrRef.current = fullAddr;
-            setIsVerifiedCoords(true);
-            setVerifyStatus('verified');
-            setVerifyWarning('');
-            markAddressVerified(fullAddr, placeData.lat, placeData.lng);
-            if (onSelectLocationRef.current) {
-              onSelectLocationRef.current({
-                address: fullAddr,
-                mainName: cleanDetail,
-                ward: selectedWardName,
-                province: selectedProvinceName,
-                lat: placeData.lat,
-                lng: placeData.lng,
-                verified: true
-              });
-            }
+            const coords = { lat: placeData.lat, lng: placeData.lng };
+            lastGeocodeRef.current = { addr: fullAddr, coords };
+            emitVerified(coords);
             return;
           }
         }
 
         if (!isCancelled) {
-          lastGeocodedAddrRef.current = fullAddr;
-          const notFoundMsg =
-            'Không tìm thấy địa chỉ cụ thể này trên bản đồ VietMap. Vui lòng chọn gợi ý từ VietMap hoặc kiểm tra lại số nhà, tên đường / KCN.';
-          setIsVerifiedCoords(false);
-          setVerifyStatus('unverified');
-          setVerifyWarning(notFoundMsg);
-          markAddressUnverified(fullAddr, notFoundMsg);
-          if (onSelectLocationRef.current) {
-            onSelectLocationRef.current(null);
-          }
+          lastGeocodeRef.current = { addr: fullAddr, coords: null };
+          emitNotFound();
         }
       } catch {
-        // Khi mạng/API VietMap tạm gián đoạn: vẫn giữ kiểm tra ngữ nghĩa tiếng Việt, không gắn cờ sai
+        // Mạng/API VietMap gián đoạn: không kết luận địa chỉ sai. Vẫn cho gửi, BE gắn cờ "chưa định vị"
+        // cho Điều phối. Không lưu vào lastGeocodeRef để lần sửa sau được thử định vị lại.
         if (!isCancelled) {
-          clearAddressVerification(fullAddr);
+          setIsVerifiedCoords(false);
+          setVerifyStatus('lookup_failed');
+          setVerifyWarning('');
+          markAddressLookupFailed(fullAddr);
         }
       } finally {
         if (!isCancelled) {
@@ -487,6 +514,7 @@ const LocationSearchInput = ({
     setSelectedProvinceCode(provCode);
     setSelectedProvinceName(nextProvName);
     setSelectedWardName(undefined);
+    setWardsLoadError(false);
     setIsVerifiedCoords(false);
     setVerifyStatus('idle');
     setVerifyWarning('');
@@ -552,7 +580,7 @@ const LocationSearchInput = ({
     if (item.ref_id) {
       try {
         setResolvingCoords(true);
-        const placeData = await fetchVietmapPlace(item.ref_id);
+        const placeData = await fetchVietmapPlace(item.ref_id, { throwOnServerError: true });
         if (placeData) {
           // Nếu autocomplete chưa có phường/xã hoặc tỉnh, bổ sung trực tiếp từ chi tiết placeData của VietMap v4
           if (!nextWard && placeData?.ward) {
@@ -574,6 +602,10 @@ const LocationSearchInput = ({
           if (onChange) onChange(resolvedFullAddr);
 
           if (typeof placeData?.lat === 'number' && typeof placeData?.lng === 'number') {
+            lastGeocodeRef.current = {
+              addr: resolvedFullAddr,
+              coords: { lat: placeData.lat, lng: placeData.lng }
+            };
             setIsVerifiedCoords(true);
             setVerifyStatus('verified');
             setVerifyWarning('');
@@ -593,7 +625,13 @@ const LocationSearchInput = ({
           return;
         }
       } catch {
-        // Ignore
+        // VietMap lỗi khi lấy tọa độ gợi ý đã chọn: không chặn khách, BE gắn cờ "chưa định vị"
+        const failedAddr = buildFullAddress(item.main, nextWard, nextProvName);
+        if (onChange) onChange(failedAddr);
+        setIsVerifiedCoords(false);
+        setVerifyStatus('lookup_failed');
+        markAddressLookupFailed(failedAddr);
+        return;
       } finally {
         setResolvingCoords(false);
       }
@@ -768,6 +806,19 @@ const LocationSearchInput = ({
               label: w.name
             }))}
           />
+          {selectedProvinceCode && wardsLoadError && !loadingWards && effectiveWardsList.length === 0 && (
+            <div className="text-[10px] text-red-600 mt-1 flex items-center gap-1">
+              <AlertCircle size={11} className="shrink-0" />
+              <span>Không tải được danh sách Phường/Xã.</span>
+              <button
+                type="button"
+                onClick={() => setWardsReloadKey((k) => k + 1)}
+                className="font-semibold underline hover:text-red-700"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
         </div>
 
         <div>
@@ -798,6 +849,13 @@ const LocationSearchInput = ({
         <div className="px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-700 flex items-start gap-1.5">
           <AlertCircle size={13} className="text-red-500 shrink-0 mt-0.5" />
           <span>{inlineErrorText}</span>
+        </div>
+      ) : isComplete && verifyStatus === 'lookup_failed' ? (
+        <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-1.5">
+          <AlertCircle size={13} className="text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Chưa định vị được trên bản đồ do lỗi kết nối VietMap. Địa chỉ vẫn được ghi nhận nhưng chưa có tọa độ, cần xác nhận lại vị trí sau.
+          </span>
         </div>
       ) : isComplete ? (
         <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 flex items-center justify-between gap-2">

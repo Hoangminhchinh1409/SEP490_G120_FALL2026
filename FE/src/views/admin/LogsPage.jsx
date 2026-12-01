@@ -299,13 +299,18 @@ export default function LogsPage() {
             <div className="text-sm text-slate-800 font-medium">
               {reason || 'Thao tác hợp lệ từ giao diện'}
             </div>
-            {parsedChanges && typeof parsedChanges === 'object' && (
-              <Tooltip title={JSON.stringify(parsedChanges, null, 2)}>
-                <div className="text-[11px] text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded inline-block max-w-md truncate border border-slate-100">
-                  Thay đổi: {Object.entries(parsedChanges).map(([k, v]) => `${k}: ${formatChangeValue(v)}`).join(', ')}
-                </div>
-              </Tooltip>
-            )}
+            {parsedChanges && typeof parsedChanges === 'object' && (() => {
+              const summaryText = Object.entries(parsedChanges)
+                .map(([k, v]) => `${k}: ${formatChangeValue(v)}`)
+                .join(' · ');
+              return (
+                <Tooltip title={JSON.stringify(parsedChanges, null, 2)}>
+                  <div className="text-[11px] text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded inline-block max-w-md truncate border border-slate-100">
+                    Thay đổi: {summaryText}
+                  </div>
+                </Tooltip>
+              );
+            })()}
           </div>
         );
       }

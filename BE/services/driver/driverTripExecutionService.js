@@ -202,6 +202,17 @@ const arriveAtStop = async (
   };
 };
 
+// Số chì lưu tối đa 30 ký tự: báo lỗi thay vì cắt ngầm làm sai số chì (MSG02)
+const MAX_SEAL_NUMBER_LENGTH = 30;
+const assertSealNumberLength = (sealNumber, label = "Số chì") => {
+  if (sealNumber.length > MAX_SEAL_NUMBER_LENGTH) {
+    const error = new Error(`${label} tối đa ${MAX_SEAL_NUMBER_LENGTH} ký tự.`);
+    error.statusCode = 400;
+    error.code = "MSG02";
+    throw error;
+  }
+};
+
 // ==========================================
 // 4. TRIP WORKFLOW: RECORD PICKUP
 // ==========================================
@@ -211,7 +222,7 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
     cargo_photo_url,
     loaded_cargo_photo_url,
     seal_photo_url,
-    seal_number,
+    seal_number: rawSealNumber,
     loaded_packages,
     loaded_weight,
     phoneLat = null,
@@ -219,6 +230,7 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
     phoneTime = null,
     clientActionId = null,
   } = pickupData;
+  const seal_number = String(rawSealNumber ?? "").trim();
 
   const actionId = clientActionId || crypto.randomUUID();
 
@@ -234,8 +246,7 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
     !String(loaded_cargo_photo_url).trim() ||
     !seal_photo_url ||
     !String(seal_photo_url).trim() ||
-    !seal_number ||
-    !seal_number.trim()
+    !String(seal_number ?? "").trim()
   ) {
     const error = new Error(
       "Vui lòng chụp đủ 3 ảnh (hàng trước bốc, hàng đã xếp lên xe, số chì + biển số) và nhập số chì",
@@ -244,6 +255,7 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
     error.code = "MSG13";
     throw error;
   }
+  assertSealNumberLength(seal_number);
 
   if (!loaded_packages || !loaded_weight) {
     const error = new Error(
@@ -782,6 +794,9 @@ const recordStopEvent = async (
   // Hỗ trợ ghi nhận ảnh & số chì mới tại điểm dừng trung chuyển (Transit stop)
   const rawNewSealNumber = payload?.new_seal_number || payload?.newSealNumber || null;
   const rawNewSealPhoto = payload?.new_seal_photo_url || payload?.newSealPhotoUrl || null;
+  if (rawNewSealNumber) {
+    assertSealNumberLength(String(rawNewSealNumber).trim(), "Số chì mới");
+  }
   if (rawNewSealNumber || rawNewSealPhoto) {
     let resolvedTransitSealUrl = null;
     if (rawNewSealPhoto && String(rawNewSealPhoto).trim()) {

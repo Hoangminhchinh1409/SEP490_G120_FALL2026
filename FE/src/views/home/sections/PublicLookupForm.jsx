@@ -8,7 +8,7 @@ export default function PublicLookupForm() {
   const [orderCode, setOrderCode] = useState("");
   const [contact, setContact] = useState("");
   const [captchaInput, setCaptchaInput] = useState("");
-  const [captchaCode, setCaptchaCode] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaLoading, setCaptchaLoading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -19,10 +19,10 @@ export default function PublicLookupForm() {
     setCaptchaLoading(true);
     try {
       const data = await orderApi.getPublicCaptcha();
-      setCaptchaCode(data?.captcha_code || "");
+      setCaptchaImage(data?.captcha_image || "");
       setCaptchaToken(data?.captcha_token || "");
     } catch {
-      setCaptchaCode("");
+      setCaptchaImage("");
       setCaptchaToken("");
     } finally {
       setCaptchaLoading(false);
@@ -35,7 +35,7 @@ export default function PublicLookupForm() {
       .getPublicCaptcha()
       .then((data) => {
         if (!mounted) return;
-        setCaptchaCode(data?.captcha_code || "");
+        setCaptchaImage(data?.captcha_image || "");
         setCaptchaToken(data?.captcha_token || "");
       })
       .catch(() => {});
@@ -162,8 +162,20 @@ export default function PublicLookupForm() {
               className="min-w-0 flex-1 px-space-md py-2.5 rounded-lg bg-surface-container-low text-on-surface font-data-mono text-data-mono uppercase focus:outline-none focus:bg-surface-container-lowest shadow-inner"
             />
             <div className="flex items-center gap-1 bg-surface-container-low px-space-xs py-2 rounded-lg border border-outline-variant/40">
-              <span className="font-data-mono font-bold tracking-widest text-primary px-space-xs bg-surface-container-lowest rounded select-none min-w-[76px] text-center">
-                {captchaLoading ? "..." : captchaCode || "------"}
+              <span className="flex items-center justify-center bg-surface-container-lowest rounded select-none w-[112px] h-[35px] overflow-hidden text-outline">
+                {captchaLoading || !captchaImage ? (
+                  "..."
+                ) : (
+                  // Ảnh SVG captcha do BE sinh (data URI); next/image không cần thiết cho ảnh nhỏ inline
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={captchaImage}
+                    alt="Mã xác thực captcha"
+                    width={112}
+                    height={35}
+                    draggable={false}
+                  />
+                )}
               </span>
               <button
                 type="button"

@@ -3,7 +3,6 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { Form, Button, message } from "antd";
 import {
   Calendar as CalendarIcon,
-  Plus,
   RotateCcw
 } from "lucide-react";
 import dayjs from "dayjs";
@@ -17,20 +16,6 @@ const getMondayOfWeek = (d = dayjs()) => {
   const dow = d.day();
   const diffToMon = dow === 0 ? -6 : 1 - dow;
   return d.startOf("day").add(diffToMon, "day");
-};
-
-const detectShiftTypeManager = (sh) => {
-  if (!sh) return "MORNING";
-  const noteStr = String(sh.note || "").toUpperCase();
-  if (noteStr.includes("CA ĐÊM") || noteStr.includes("NIGHT")) return "NIGHT";
-  if (noteStr.includes("CA SÁNG") || noteStr.includes("MORNING")) return "MORNING";
-  const h = sh.start_time ? dayjs(sh.start_time).hour() : 8;
-  return h >= 15 ? "NIGHT" : "MORNING";
-};
-
-const isAutoAssignedManager = (sh) => {
-  if (!sh) return false;
-  return (sh.note && sh.note.includes("[Hệ thống tự động xếp lịch]")) || sh.registered_by === null || sh.registered_by === undefined;
 };
 
 export default function DriverShiftsPage({ readOnly = false }) {
@@ -91,67 +76,6 @@ export default function DriverShiftsPage({ readOnly = false }) {
     return days;
   }, [currentWeekStart]);
 
-  // Tải danh sách ca và danh sách tài xế
-  const [autoAssigning, setAutoAssigning] = useState(false);
-
-  const handleAutoAssignNextWeek = async () => {
-    setAutoAssigning(true);
-    try {
-      const res = await managerApi.autoAssignNextWeekShifts(true);
-      const data = res?.data || res;
-      if (data?.assignedDriversCount > 0) {
-        message.success(
-          `Đã tự động xếp lịch tuần tới (${data.nextMonday} - ${data.nextSunday}) cho ${data.assignedDriversCount} tài xế (Sáng: ${data.assignedMorning}, Đêm: ${data.assignedNight}).`,
-          6
-        );
-      } else {
-        message.info(data?.message || "Tất cả tài xế đang hoạt động đều đã có lịch cho tuần tới.");
-      }
-      await loadData();
-    } catch (err) {
-      console.error("handleAutoAssignNextWeek error:", err);
-      message.error(err.message || "Không thể chạy xếp lịch tự động tuần tới.");
-    } finally {
-      setAutoAssigning(false);
-    }
-  };
-
-  const [sendingReminders, setSendingReminders] = useState(false);
-  const [weeklyBusyKey, setWeeklyBusyKey] = useState(null);
-
-  const handleSendReminders21h = async () => {
-    setSendingReminders(true);
-    try {
-      const res = await managerApi.sendShiftReminders(true);
-      const data = res?.data || res;
-      if (data?.sentCount > 0) {
-        message.success(data.message || `Đã gửi nhắc nhở 21h cho ${data.sentCount} tài xế.`);
-      } else {
-        message.info(data?.message || "Tất cả tài xế đều đã có lịch tuần tới hoặc đã được nhắc.");
-      }
-    } catch (err) {
-      message.error(err.message || "Không thể gửi thông báo nhắc đăng ký.");
-    } finally {
-      setSendingReminders(false);
-    }
-  };
-
-  const handleApproveDriverWeek = async (driverId) => {
-    setWeeklyBusyKey(`approve_${driverId}`);
-    try {
-      const res = await managerApi.approveDriverWeekShifts({
-        driver_id: driverId,
-        week_start: currentWeekStart.format("YYYY-MM-DD"),
-      });
-      message.success(res.message || "Đã phê duyệt cả tuần cho tài xế.");
-      await loadData();
-    } catch (err) {
-      message.error(err.message || "Không thể phê duyệt cả tuần.");
-    } finally {
-      setWeeklyBusyKey(null);
-    }
-  };
-
   const pendingLeaveCount = useMemo(
     () => (leaveRequests || []).filter((lr) => lr.status === "PENDING").length,
     [leaveRequests]
@@ -185,24 +109,6 @@ export default function DriverShiftsPage({ readOnly = false }) {
       message.error(err.message || "Không thể xử lý đơn báo nghỉ đột xuất.");
     } finally {
       setSubmittingLeaveDecision(false);
-    }
-  };
-
-  const handleSwitchDriverWeek = async (driverId, targetShiftType, autoApprove = false) => {
-    setWeeklyBusyKey(`switch_${driverId}`);
-    try {
-      const res = await managerApi.switchDriverWeekShiftType({
-        driver_id: driverId,
-        week_start: currentWeekStart.format("YYYY-MM-DD"),
-        shift_type: targetShiftType,
-        auto_approve: autoApprove,
-      });
-      message.success(res.message || "Đã điều chỉnh ca làm việc cả tuần.");
-      await loadData();
-    } catch (err) {
-      message.error(err.message || "Không thể điều chỉnh ca làm việc cả tuần.");
-    } finally {
-      setWeeklyBusyKey(null);
     }
   };
 
@@ -247,11 +153,6 @@ export default function DriverShiftsPage({ readOnly = false }) {
     );
   }, [drivers, searchDriver]);
 
-  // Danh sách các ca đang chờ duyệt
-  const pendingShifts = useMemo(() => {
-    return shifts.filter((s) => s.status === "Requested");
-  }, [shifts]);
-
   // Thống kê tổng hợp tuần
   const stats = useMemo(() => {
     const totalScheduled = weeklyTrips.length;
@@ -268,40 +169,6 @@ export default function DriverShiftsPage({ readOnly = false }) {
       activeDriversCount: activeDriverIds.size
     };
   }, [weeklyTrips, pendingLeaveCount, driverHourStats]);
-
-  const weeklyOverview = useMemo(() => {
-    const rows = [];
-    let morningCount = 0;
-    let nightCount = 0;
-    let unscheduledCount = 0;
-
-    filteredDrivers.forEach((drv) => {
-      const drvShifts = shifts.filter((sh) => Number(sh.driver_id) === Number(drv.id) && sh.status !== "Rejected");
-      if (drvShifts.length === 0) {
-        unscheduledCount++;
-        return;
-      }
-      const shiftType = detectShiftTypeManager(drvShifts[0]);
-      if (shiftType === "NIGHT") nightCount++;
-      else morningCount++;
-
-      const isAuto = drvShifts.some((sh) => isAutoAssignedManager(sh));
-      const hasPending = drvShifts.some((sh) => sh.status === "Requested");
-      const allApproved = drvShifts.every((sh) => sh.status === "Approved");
-
-      rows.push({
-        driver: drv,
-        shifts: drvShifts,
-        daysCount: drvShifts.length,
-        shiftType,
-        isAuto,
-        hasPending,
-        allApproved,
-      });
-    });
-
-    return { rows, morningCount, nightCount, unscheduledCount };
-  }, [filteredDrivers, shifts]);
 
   // Điều hướng tuần
   const handlePrevWeek = () => setCurrentWeekStart((prev) => prev.subtract(1, "week"));
