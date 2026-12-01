@@ -216,7 +216,7 @@ export default function DriverActiveStopSection({
               size="large"
               loading={actionLoading}
               onClick={() => onArriveStop(trip.id, currentStop.id)}
-              className="w-full bg-blue-600 hover:bg-blue-500 border-none font-bold rounded-xl h-auto py-2.5 shadow-lg shadow-blue-600/30 flex items-center justify-center text-center text-white"
+              className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none font-bold rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
             >
               <div className="flex flex-col items-center justify-center w-full leading-tight">
                 <span className="text-xs font-black flex items-center gap-1.5">
