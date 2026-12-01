@@ -144,25 +144,25 @@ export default function DriverActiveStopSection({
               const countdownText = !isParallel ? executionLock.countdownText : "";
 
               return (
-                <div className="p-3.5 rounded-2xl bg-white border border-blue-200/80 shadow-xs space-y-2.5 text-xs">
+                <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-700/80 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <div
                         className={`p-2 rounded-xl border shrink-0 ${
                           isParallel
-                            ? "bg-amber-50 border-amber-200 text-amber-600"
-                            : "bg-blue-50 border-blue-200 text-blue-600"
+                            ? "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                            : "bg-blue-500/15 border-blue-500/30 text-blue-300"
                         }`}
                       >
                         {isParallel ? <Truck size={16} /> : <Lock size={16} />}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-bold text-slate-900 text-xs leading-snug">
+                        <p className="font-bold text-white text-xs leading-snug">
                           {isParallel
                             ? `Đang có chuyến ${executionLock.blockingTripCode} chưa hoàn thành`
                             : "Chưa tới giờ mở thao tác chuyến xe"}
                         </p>
-                        <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
                           {isParallel
                             ? "Vui lòng hoàn tất chuyến hiện tại trước khi bắt đầu chuyến này."
                             : "Hệ thống tự động mở thao tác trước giờ khởi hành 4 tiếng."}
@@ -170,21 +170,21 @@ export default function DriverActiveStopSection({
                       </div>
                     </div>
                     {countdownText && (
-                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[10px] whitespace-nowrap">
+                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-200 font-bold text-[10px] whitespace-nowrap">
                         {countdownText}
                       </span>
                     )}
                   </div>
 
                   {!isParallel && (
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                      <div className="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-200/70">
-                        <span className="text-slate-500 block text-[10px]">Giờ khởi hành</span>
-                        <b className="text-slate-800">{executionLock.plannedStartText}</b>
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-700/60 text-[11px]">
+                      <div className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/80">
+                        <span className="text-slate-400 block text-[10px]">Giờ khởi hành</span>
+                        <b className="text-white">{executionLock.plannedStartText}</b>
                       </div>
-                      <div className="bg-blue-50/70 rounded-xl px-2.5 py-1.5 border border-blue-200/70">
-                        <span className="text-blue-600 block text-[10px]">Mở khóa lúc</span>
-                        <b className="text-blue-800">{executionLock.unlockAtText}</b>
+                      <div className="bg-blue-950/60 rounded-xl px-2.5 py-1.5 border border-blue-500/30">
+                        <span className="text-blue-300 block text-[10px]">Mở khóa lúc</span>
+                        <b className="text-blue-100">{executionLock.unlockAtText}</b>
                       </div>
                     </div>
                   )}
@@ -193,7 +193,7 @@ export default function DriverActiveStopSection({
                     <button
                       type="button"
                       onClick={() => onSelectTrip(executionLock.blockingTripId)}
-                      className="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
                       <span>Chuyển tới chuyến {executionLock.blockingTripCode}</span>
                       <ArrowRight size={13} />

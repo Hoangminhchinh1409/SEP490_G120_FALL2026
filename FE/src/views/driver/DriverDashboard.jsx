@@ -349,7 +349,7 @@ export default function DriverDashboard() {
   });
 
   return (
-    <div className="bg-slate-900 min-h-screen font-sans text-slate-100 relative overflow-x-hidden">
+    <div className="flex-1 font-sans text-slate-100 relative overflow-x-hidden">
       {/* Ambient background glow */}
       <div className="absolute top-0 left-0 right-0 h-96 bg-gradient-to-b from-blue-700/20 via-indigo-900/10 to-transparent pointer-events-none overflow-hidden">
         <div className="absolute -top-20 -right-10 w-72 h-72 bg-blue-500/15 rounded-full blur-3xl"></div>
