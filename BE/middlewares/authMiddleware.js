@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../config/prisma');
 const userModel = require('../models/userModel');
+const { onModelWrite } = require('../utils/dbWriteEvents');
 
 let maintenanceCache = {
     value: false,
@@ -9,11 +10,25 @@ let maintenanceCache = {
 
 const sessionStateCache = new Map();
 const SESSION_STATE_TTL_MS = 15000;
+// Sau khi bảng users / system_settings bị ghi (khoá tài khoản, đổi role, đổi mật khẩu, bật bảo trì),
+// bỏ cache và tạm không cache: ghi trong transaction phát sự kiện trước khi commit.
+const AUTH_CACHE_COOLDOWN_MS = 5000;
+let sessionCacheDisabledUntil = 0;
+
+onModelWrite(({ model }) => {
+    if (model === 'users' || model === 'roles') {
+        sessionStateCache.clear();
+        sessionCacheDisabledUntil = Date.now() + AUTH_CACHE_COOLDOWN_MS;
+    }
+    if (model === 'system_settings') {
+        maintenanceCache = { value: false, timestamp: 0, disabledUntil: Date.now() + AUTH_CACHE_COOLDOWN_MS };
+    }
+});
 
 const getCachedSessionState = async (userId, expectedPwdv) => {
     const key = String(userId);
     const now = Date.now();
-    const cached = sessionStateCache.get(key);
+    const cached = now >= sessionCacheDisabledUntil ? sessionStateCache.get(key) : null;
     if (cached && cached.expiresAt > now) {
         const cachedPwdv = cached.state?.password_changed_at
             ? new Date(cached.state.password_changed_at).getTime()
@@ -23,6 +38,9 @@ const getCachedSessionState = async (userId, expectedPwdv) => {
         }
     }
     const state = await userModel.getAuthSessionState(userId);
+    if (Date.now() < sessionCacheDisabledUntil) {
+        return state;
+    }
     if (sessionStateCache.size > 500) {
         const oldestKey = sessionStateCache.keys().next().value;
         sessionStateCache.delete(oldestKey);
@@ -33,7 +51,8 @@ const getCachedSessionState = async (userId, expectedPwdv) => {
 
 const isMaintenanceActive = async () => {
     const now = Date.now();
-    if (now - maintenanceCache.timestamp < 30000) {
+    const cacheAllowed = now >= (maintenanceCache.disabledUntil || 0);
+    if (cacheAllowed && now - maintenanceCache.timestamp < 30000) {
         return maintenanceCache.value;
     }
     try {

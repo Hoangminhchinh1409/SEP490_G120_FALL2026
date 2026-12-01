@@ -3,13 +3,30 @@ const leaveModel = require("../models/leaveModel");
 const prisma = require("../config/prisma");
 const { getOrCreateLocation } = require("./orderHelperService");
 const { formatTrip } = require("./trip/tripFormatter");
+const { onModelWrite } = require("../utils/dbWriteEvents");
 
 const TRIPS_CACHE_TTL_MS = 30000;
+// Sau một thao tác ghi, tạm không lưu cache: ghi trong transaction phát sự kiện trước khi commit,
+// nên một lần đọc ngay sau đó có thể còn thấy dữ liệu cũ.
+const TRIPS_CACHE_COOLDOWN_MS = 10000;
 let tripsListCache = { data: null, expiresAt: 0 };
+let tripsCacheDisabledUntil = 0;
 
 const invalidateTripsCache = () => {
   tripsListCache = { data: null, expiresAt: 0 };
+  tripsCacheDisabledUntil = Date.now() + TRIPS_CACHE_COOLDOWN_MS;
 };
+
+// Mọi bảng mà danh sách chuyến (tripModel.findAllTrips + formatTrip) đọc tới:
+// tài xế nhận/lấy/giao hàng, sự cố, huỷ đơn, đổi xe… đều làm mới cache, không chỉ thao tác của Dispatcher.
+const TRIP_LIST_SOURCE_MODELS = new Set([
+  "trips", "trip_stops", "trip_events", "trip_trucks", "trip_drivers", "trip_status_history",
+  "incidents", "orders", "order_cargos", "customers", "locations", "trucks", "driver_profiles",
+  "users", "waybills", "delivery_evidences", "extra_fees",
+]);
+onModelWrite(({ model }) => {
+  if (TRIP_LIST_SOURCE_MODELS.has(model)) invalidateTripsCache();
+});
 
 const getAllTrips = async () => {
   const now = Date.now();
@@ -18,7 +35,9 @@ const getAllTrips = async () => {
   }
   const trips = await tripModel.findAllTrips();
   const formatted = (trips || []).map((t) => formatTrip(t));
-  tripsListCache = { data: formatted, expiresAt: Date.now() + TRIPS_CACHE_TTL_MS };
+  if (Date.now() >= tripsCacheDisabledUntil) {
+    tripsListCache = { data: formatted, expiresAt: Date.now() + TRIPS_CACHE_TTL_MS };
+  }
   return formatted;
 };
 

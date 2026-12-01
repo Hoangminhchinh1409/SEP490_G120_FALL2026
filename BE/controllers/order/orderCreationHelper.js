@@ -201,6 +201,8 @@ const toDeclaredValueBigInt = (vndInput, usdInput) => {
   return 0n;
 };
 
+const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
+
 const validateConsultationOrderInput = (body = {}) => {
   const {
     customer_name,
@@ -567,9 +569,12 @@ const validateConsultationOrderInput = (body = {}) => {
   if (effectiveWeight <= 0) {
     return { error: "Trọng lượng hàng hóa không hợp lệ (phải lớn hơn 0 kg)" };
   }
-  if (effectiveWeight > 500000) {
+  // BR-01 / MSG52: form công khai chỉ nhận tổng khối lượng thực ≤ 4.000 kg (chốt 01/12).
+  // Đơn lớn hơn (tách nhiều xe, tới 500 tấn) do Dispatcher tạo trực tiếp qua validateDirectOrderInput.
+  if (totalActualWeight > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG) {
     return {
-      error: `Tổng trọng lượng đơn hàng (${effectiveWeight.toLocaleString("vi-VN")} kg) vượt quá giới hạn hệ thống (500 tấn).`,
+      error: "Đơn hàng trên 4.000 kg. Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.",
+      code: "MSG52",
     };
   }
 

@@ -11,7 +11,12 @@ import {
   DEFAULT_ALS_WAREHOUSE
 } from '../../data/dispatcherPresets';
 import { ConsultationRouteSection } from './consultation/ConsultationRouteSection';
-import { ConsultationReceiverSection, ConsultationCargoSection } from './consultation/ConsultationSections';
+import {
+  ConsultationReceiverSection,
+  ConsultationCargoSection,
+  PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
+  MSG52_TEXT
+} from './consultation/ConsultationSections';
 import { validateVietnamAddressText } from '../common/LocationSearchInput';
 
 const CUSTOMS_SERVICE_FEE = 500000;
@@ -317,10 +322,14 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         }
       }
 
-      // Cho phép tiếp nhận lô hàng lớn (> 4.000 kg) và tự động tính số xe cần tách nếu vượt tải trọng 1 xe
       const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
       if (effectiveWeight <= 0) {
         message.error('Tổng khối lượng đơn hàng phải lớn hơn 0 kg.');
+        return;
+      }
+      // BR-01 / MSG52: form công khai tối đa 4.000 kg khối lượng thực; lô lớn hơn do Điều phối viên tạo trực tiếp
+      if ((parseFloat(totals.actualWeight) || 0) > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG) {
+        message.error(MSG52_TEXT);
         return;
       }
 

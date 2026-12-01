@@ -196,15 +196,29 @@ const detectProvinceFromAddress = (address) => {
   const fromSuffix = canonicalProvince(prefixed ? prefixed[1] : lastPart);
   if (fromSuffix) return fromSuffix;
 
-  const lower = text.toLowerCase();
+  // So khớp không dấu để nhận cả địa chỉ gõ không dấu ("KCN Tien Son, Bac Ninh")
+  const stripMarks = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const lower = stripMarks(text);
+  // Khớp nguyên từ: tránh "Cục Thuế" → Huế, "Sơn Lâm" → Sơn La, "Xuân Giang" → An Giang
+  const lastWordMatch = (needle) => {
+    const esc = stripMarks(needle).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[^a-z0-9])(${esc})(?=$|[^a-z0-9])`, 'g');
+    let pos = -1;
+    let m;
+    while ((m = re.exec(lower)) !== null) {
+      pos = m.index + m[0].length - m[1].length;
+      re.lastIndex = m.index + 1;
+    }
+    return pos;
+  };
   let best = null;
   let bestPos = -1;
   for (const name of PROVINCE_NAMES) {
-    const pos = lower.lastIndexOf(name.toLowerCase());
+    const pos = lastWordMatch(name);
     if (pos > bestPos) { best = name; bestPos = pos; }
   }
   for (const [alias, name] of PROVINCE_ALIASES) {
-    const pos = lower.lastIndexOf(alias);
+    const pos = lastWordMatch(alias);
     if (pos > bestPos) { best = name; bestPos = pos; }
   }
   return best ? canonicalProvince(best) || best : UNKNOWN_PROVINCE;

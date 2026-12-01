@@ -63,6 +63,32 @@ describe('BUG-07/12/13 updateAgreedPrice', () => {
   });
 });
 
+describe('BUG-01 public form 4.000 kg limit (BR-01, MSG52)', () => {
+  const { validateConsultationOrderInput } = require('../controllers/order/orderCreationHelper');
+  const base = {
+    customer_name: 'TEST E2E Cong ty A', customer_phone: '0987654321', customer_email: 'a@example.com',
+    receiver_name: 'Anh B', receiver_phone: '0912345678', shipping_direction: 'EXPORT',
+    flight_datetime: '2099-12-20 18:00', pickup_location_id: 1, delivery_location_id: 2
+  };
+  const withItems = (items) => validateConsultationOrderInput({ ...base, items });
+
+  it('accepts exactly 4.000 kg of actual weight across lines', () => {
+    const res = withItems([
+      { cargo_name: 'Linh kien', weight: 1250, package_count: 2 },
+      { cargo_name: 'May moc', weight: 1500, package_count: 1 }
+    ]);
+    assert.equal(res.error, undefined, res.error);
+    assert.equal(res.totalActualWeight, 4000);
+  });
+
+  it('rejects anything above 4.000 kg with MSG52', () => {
+    const res = withItems([{ cargo_name: 'May moc', weight: 4000.5, package_count: 1 }]);
+    assert.equal(res.code, 'MSG52');
+    const res2 = withItems([{ cargo_name: 'Thep', weight: 2001, package_count: 2 }]);
+    assert.equal(res2.code, 'MSG52');
+  });
+});
+
 describe('BUG-09 MSG31 stop order', () => {
   it('rejects a drop-off placed before the pickup of the same order', () => {
     assert.throws(
@@ -113,6 +139,13 @@ describe('BUG-03/04 province detection', () => {
     assert.equal(detectProvinceFromAddress('Q.1, TP.HCM'), 'Hồ Chí Minh');
     assert.equal(detectProvinceFromAddress('12 Phố Hồ Giám, Phường Quốc Tử Giám, Thành phố Hà Nội'), 'Hà Nội');
     assert.equal(detectProvinceFromAddress('Số 5 ngõ 12 Trần Phú, Hà Đông'), 'Chưa xác định');
+  });
+
+  it('matches unaccented addresses on whole words only', () => {
+    assert.equal(detectProvinceFromAddress('KCN Tien Son, Phuong Dong Nguyen, Bac Ninh'), 'Bắc Ninh');
+    assert.equal(detectProvinceFromAddress('12 Cục Thuế, Ba Đình'), 'Chưa xác định');
+    assert.equal(detectProvinceFromAddress('Xã Sơn Lâm, huyện X'), 'Chưa xác định');
+    assert.equal(detectProvinceFromAddress('Thôn Xuân Giang, Sóc Sơn'), 'Chưa xác định');
   });
 });
 

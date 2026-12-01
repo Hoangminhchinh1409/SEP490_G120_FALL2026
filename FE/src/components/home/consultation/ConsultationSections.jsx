@@ -4,6 +4,10 @@ import { Package, Plus, Trash2, Split, Info, Truck } from 'lucide-react';
 
 const { Option } = Select;
 
+// BR-01 / MSG52: form công khai nhận tối đa 4.000 kg khối lượng thực (khớp BE orderCreationHelper)
+export const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
+export const MSG52_TEXT = 'Đơn hàng trên 4.000 kg. Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.';
+
 export function ConsultationReceiverSection({
   watchedValues,
   totals,
@@ -435,6 +439,11 @@ export function ConsultationCargoSection({
             Tải trọng tính cước ước tính: <b className="text-amber-700 text-sm font-bold">{totals.chargeableWeight} kg</b>
           </div>
         </div>
+        {(parseFloat(totals.actualWeight) || 0) > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG && (
+          <div role="alert" className="mt-2 p-2.5 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700">
+            {MSG52_TEXT}
+          </div>
+        )}
       </div>
     </div>
   );
