@@ -156,7 +156,7 @@ export default function OrderFormRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-blue-900 mb-1.5 flex items-center gap-1">
                     <span>🛬</span>
-                    <span>Thời gian hàng xuống khỏi máy bay (Flight Arrival Time) <span className="text-red-500">*</span></span>
+                    <span>Thời gian hàng xuống khỏi máy bay <span className="text-red-500">*</span></span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Form.Item
@@ -191,7 +191,7 @@ export default function OrderFormRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-indigo-900 mb-1.5 flex items-center gap-1">
                     <PlaneTakeoff size={13} className="text-indigo-600" />
-                    <span>Lịch bay dự kiến của hàng xuất (Flight ETD) <span className="text-red-500">*</span></span>
+                    <span>Lịch bay dự kiến của hàng xuất <span className="text-red-500">*</span></span>
                   </div>
                   <Form.Item
                     name="flight_datetime"

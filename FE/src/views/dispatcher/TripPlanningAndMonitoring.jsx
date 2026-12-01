@@ -468,7 +468,7 @@ export default function TripPlanningAndMonitoring({ readOnly = false }) {
         cancelText="Hủy bỏ"
         title={
           <span className="font-bold text-sm text-orange-700">
-            Điều phối lại tài xế (Re-assign Driver)
+            Điều phối lại tài xế
           </span>
         }
       >

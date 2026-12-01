@@ -26,7 +26,7 @@ export default function TripAssignmentVendorConfig({
             className="w-full text-xs"
             value={selectedVendor}
             onChange={setSelectedVendor}
-            placeholder="Chọn nhà xe đã được Quản lý duyệt (BR-19)"
+            placeholder="Chọn nhà xe đã được Quản lý duyệt"
           >
             {(vendors || [])
               .filter((v) => String(v.approval_status || v.status || '').toUpperCase() === 'APPROVED')

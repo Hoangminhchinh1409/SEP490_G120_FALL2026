@@ -466,7 +466,7 @@ const reassignOrder = async (req, res) => {
     }
 
     if (Number(targetDisp.role_id) !== 3) {
-      return res.status(400).json({ message: 'Người nhận đơn phải là Điều phối viên (Dispatcher).' });
+      return res.status(400).json({ message: 'Người nhận đơn phải là Điều phối viên.' });
     }
 
     if (String(targetDisp.status || '').toUpperCase() !== 'ACTIVE') {
@@ -495,7 +495,7 @@ const reassignOrder = async (req, res) => {
             old_dispatcher_id: toNum(curOrder.responsible_dispatcher_id),
             new_dispatcher_id: targetDispatcherId
           },
-          reason: reason || 'Manager điều chuyển đơn giảm tải',
+          reason: reason || 'Quản lý điều chuyển đơn giảm tải',
           created_time: new Date()
         }
       });

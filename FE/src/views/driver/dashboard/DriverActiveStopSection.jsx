@@ -220,7 +220,7 @@ export default function DriverActiveStopSection({
             >
               <div className="flex flex-col items-center justify-center w-full leading-tight">
                 <span className="text-xs font-black flex items-center gap-1.5">
-                  <MapPin size={15} /> BƯỚC 1: ĐÃ ĐẾN NƠI (ARRIVED)
+                  <MapPin size={15} /> BƯỚC 1: ĐÃ ĐẾN NƠI
                 </span>
                 <span className="text-[10px] font-normal opacity-85">
                   Ghi nhận mốc giờ thực tế

@@ -40,14 +40,14 @@ export default function AuthSplitLayout({ children }) {
                 Hệ thống Điều phối Vận tải Thông minh
               </h1>
               <p className="text-blue-100 text-lg mb-12 font-medium">
-                Smart Logistics Tracking and Dispatch System
+                Nền tảng Theo dõi Hành trình &amp; Điều phối Vận tải Hàng không
               </p>
 
               <ul className="space-y-5">
                 {[
                   "Quản lý đơn hàng hiệu quả & tối ưu",
                   "Theo dõi trạng thái theo thời gian thực",
-                  "Đồng bộ Offline-First cho tài xế",
+                  "Đồng bộ ngoại tuyến cho tài xế",
                 ].map((text) => (
                   <li key={text} className="flex items-center gap-3.5 text-blue-50">
                     <div className="bg-blue-400/30 p-1 rounded-full border border-blue-400/50">

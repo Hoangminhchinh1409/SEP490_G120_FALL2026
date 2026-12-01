@@ -62,7 +62,7 @@ export default function ShiftTablesSection({
               )}
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Khi duyệt cho nghỉ, tài xế sẽ khóa nhận chuyến mới vào ngày nghỉ và các chuyến trùng lịch sẽ chuyển sang Điều phối viên đổi tài xế (Re-assign).
+              Khi duyệt cho nghỉ, tài xế sẽ khóa nhận chuyến mới vào ngày nghỉ và các chuyến trùng lịch sẽ chuyển sang Điều phối viên đổi tài xế.
             </p>
           </div>
         </div>
@@ -79,7 +79,7 @@ export default function ShiftTablesSection({
                   <th className="py-3 px-3">Tài xế</th>
                   <th className="py-3 px-3">Ngày xin nghỉ</th>
                   <th className="py-3 px-3">Lý do</th>
-                  <th className="py-3 px-3">Chuyến xe bị ảnh hưởng (Re-assign)</th>
+                  <th className="py-3 px-3">Chuyến xe bị ảnh hưởng</th>
                   <th className="py-3 px-3">Trạng thái</th>
                   <th className="py-3 px-3 text-right">Xử lý</th>
                 </tr>
@@ -133,7 +133,7 @@ export default function ShiftTablesSection({
                               </span>
                               {lr.status === "APPROVED" && (
                                 <span className={`text-[10px] font-semibold ${tr.reassigned ? "text-emerald-700" : "text-orange-600"}`}>
-                                  {tr.reassigned ? `✓ Đã đổi (${tr.reassigned_to_driver_name})` : "• Chờ Dispatcher"}
+                                  {tr.reassigned ? `✓ Đã đổi (${tr.reassigned_to_driver_name})` : "• Chờ Điều phối viên"}
                                 </span>
                               )}
                             </div>

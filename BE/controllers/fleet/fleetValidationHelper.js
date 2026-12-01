@@ -137,7 +137,7 @@ const validateTruckStatusValue = (status) => {
   }
   const normalized = status.trim().toUpperCase();
   if (normalized === 'ON_TRIP') {
-    throw createControllerError('Không thể đặt trạng thái ON_TRIP thủ công. Trạng thái này do hệ thống tự động gán khi điều phối chuyến xe (BR-24).', 400);
+    throw createControllerError('Không thể đặt trạng thái Đang chạy chuyến thủ công. Trạng thái này do hệ thống tự động gán khi điều phối chuyến xe.', 400);
   }
   if (!VALID_TRUCK_STATUSES.includes(normalized)) {
     throw createControllerError('Trạng thái xe không hợp lệ. Chỉ chấp nhận: AVAILABLE, MAINTENANCE, INACTIVE.', 400);

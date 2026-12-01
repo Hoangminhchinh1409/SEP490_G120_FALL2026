@@ -138,7 +138,7 @@ export default function DriverDashboardModals({
           Bạn có chắc chắn muốn nhận chuyến xe <b>{trip?.trip_code}</b> không?
         </p>
         <p className="text-xs text-slate-400">
-          Sau khi xác nhận, chuyến xe sẽ chuyển sang trạng thái Đã nhận (Accepted).
+          Sau khi xác nhận, chuyến xe sẽ chuyển sang trạng thái Đã nhận chuyến.
         </p>
       </Modal>
 
@@ -359,7 +359,7 @@ export default function DriverDashboardModals({
               ) : String(activeStopTarget?.order?.order_type || '').toUpperCase() === 'EXPORT' ? (
                 <div className="space-y-2">
                   <p className="text-blue-400 font-bold mb-1">
-                    Đơn hàng Xuất Khẩu: Chụp ảnh niêm chì tại điểm giao &amp; ảnh dỡ hàng (BR-21)
+                    Đơn hàng Xuất Khẩu: Chụp ảnh niêm chì tại điểm giao &amp; ảnh dỡ hàng
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -551,7 +551,7 @@ export default function DriverDashboardModals({
       >
         <div className="space-y-3 py-2 text-xs">
           <p className="text-slate-400">
-            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng giữ nguyên trạng thái <b>IN_TRANSIT</b> và gửi cảnh báo (<b>MSG47</b>) để Điều phối viên điều xe về Kho ALS.
+            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng giữ nguyên trạng thái <b>Đang vận chuyển</b> và gửi cảnh báo để Điều phối viên điều xe về Kho ALS.
           </p>
 
           <div>
@@ -688,7 +688,7 @@ export default function DriverDashboardModals({
       >
         <div className="py-2 text-xs space-y-3">
           <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700/80">
-            <span className="font-bold text-white block mb-1">1. Giấy vận tải điện tử (Waybill)</span>
+            <span className="font-bold text-white block mb-1">1. Giấy vận tải điện tử</span>
             <p className="text-slate-300">Mã chuyến: <b>{trip?.trip_code}</b></p>
             <p className="text-slate-300">Xe phụ trách: <b>{truck?.plate_number}</b> ({truck?.model})</p>
             <p className="text-slate-300">Lộ trình: {stops.length} điểm dừng</p>

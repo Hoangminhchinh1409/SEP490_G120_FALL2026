@@ -10,7 +10,7 @@ export default function ReadOnlyBanner({ moduleName = "chức năng này" }) {
       </div>
       <div className="text-xs leading-relaxed">
         <span className="font-bold block text-blue-900">
-          Chế độ xem thông tin (Read-Only Mode)
+          Chế độ chỉ xem thông tin
         </span>
         <span>
           Tài khoản của bạn được cấp quyền xem dữ liệu đối với {moduleName}. Các tính năng thêm mới, chỉnh sửa, xoá và phê duyệt đã bị vô hiệu hoá theo quy định phân quyền của hệ thống.

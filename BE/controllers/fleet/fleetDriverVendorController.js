@@ -217,7 +217,7 @@ const createDriver = async (req, res) => {
       if (Number(existingUser.role_id) !== 4) {
         const matchedBy = userByPhone && String(userByPhone.id) === String(existingUser.id) ? 'Số điện thoại' : 'Email';
         return res.status(409).json({
-          message: `Tài khoản không phải Driver: ${matchedBy} này đã thuộc về tài khoản "${existingUser.username}" (vai trò khác Tài xế). Vui lòng dùng SĐT/Email khác cho tài xế mới.`
+          message: `Tài khoản không phải Tài xế: ${matchedBy} này đã thuộc về tài khoản "${existingUser.username}" (vai trò khác Tài xế). Vui lòng dùng SĐT/Email khác cho tài xế mới.`
         });
       }
 

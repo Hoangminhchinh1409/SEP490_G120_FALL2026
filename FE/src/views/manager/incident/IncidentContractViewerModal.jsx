@@ -138,33 +138,70 @@ export default function IncidentContractViewerModal({
                 </div>
               </div>
 
-              <div className="space-y-3 pt-1 text-black">
-                <div>
-                  <strong className="text-black font-bold text-xs block mb-0.5">
-                    ĐIỀU 4: MIỄN TRỪ TRÁCH NHIỆM (CĂN CỨ TỪ CHỐI BỒI THƯỜNG)
-                  </strong>
-                  <p className="text-black">
-                    <b>Khoản 4.2:</b> Bên A được hoàn toàn miễn trừ trách nhiệm bồi thường nếu hàng hóa bị hư hỏng, rách nát xuất phát từ lỗi đóng gói không đúng quy chuẩn bảo vệ của chủ hàng, hoặc hàng hóa đã bị tổn thất từ trước thời điểm bàn giao bốc xếp lên phương tiện vận chuyển của Bên A (căn cứ theo ảnh chụp đối chiếu lúc nhận hàng).
-                  </p>
+              {/* Tệp đính kèm hợp đồng khung thật từ DB (nếu có) */}
+              {currentData?.contract?.attachment_link && (
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-neutral-50 border border-black/20 text-xs text-black">
+                  <div>
+                    <span className="font-bold block">Tệp đính kèm Hợp đồng nguyên tắc:</span>
+                    <span className="font-mono text-[11px] break-all">{currentData.contract.attachment_link}</span>
+                  </div>
+                  <a
+                    href={currentData.contract.attachment_link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-bold text-black text-[11px] shrink-0 ml-3"
+                  >
+                    Mở tệp hợp đồng
+                  </a>
                 </div>
+              )}
+
+              <div className="space-y-3 pt-1 text-black">
+                {currentData?.contract?.terms_and_responsibilities ? (
+                  <div>
+                    <strong className="text-black font-bold text-xs block mb-0.5 uppercase">
+                      ĐIỀU KHOẢN &amp; TRÁCH NHIỆM CÁC BÊN (THEO HỢP ĐỒNG ĐÃ KÝ)
+                    </strong>
+                    <p className="text-black whitespace-pre-line">
+                      {currentData.contract.terms_and_responsibilities}
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <strong className="text-black font-bold text-xs block mb-0.5">
+                      ĐIỀU 4: MIỄN TRỪ TRÁCH NHIỆM (CĂN CỨ TỪ CHỐI BỒI THƯỜNG)
+                    </strong>
+                    <p className="text-black">
+                      <b>Khoản 4.2:</b> Bên A được hoàn toàn miễn trừ trách nhiệm bồi thường nếu hàng hóa bị hư hỏng, rách nát xuất phát từ lỗi đóng gói không đúng quy chuẩn bảo vệ của chủ hàng, hoặc hàng hóa đã bị tổn thất từ trước thời điểm bàn giao bốc xếp lên phương tiện vận chuyển của Bên A (căn cứ theo ảnh chụp đối chiếu lúc nhận hàng).
+                    </p>
+                  </div>
+                )}
 
                 <div className="text-black space-y-1.5">
                   <strong className="text-black font-bold text-xs block uppercase">
-                    ĐIỀU 8: TRÁCH NHIỆM BỒI THƯỜNG THIỆT HẠI HÀNG HÓA (CĂN CỨ DUYỆT BỒI THƯỜNG)
+                    ĐIỀU KHOẢN BỒI THƯỜNG &amp; HẠN MỨC TRÁCH NHIỆM
                   </strong>
+                  {currentData?.contract?.compensation_terms ? (
+                    <p className="whitespace-pre-line">{currentData.contract.compensation_terms}</p>
+                  ) : (
+                    <>
+                      <p>
+                        <b>Khoản 8.1:</b> Bên A chịu trách nhiệm bồi thường đối với các tổn thất, móp vỡ, hư hỏng hoặc mất mát phát sinh đối với hàng hóa trong quá trình vận chuyển do lỗi trực tiếp từ phương tiện hoặc nhân viên lái xe của Bên A.
+                      </p>
+                      <p>
+                        <b>Khoản 8.2:</b> Mức bồi thường được xác định theo công thức:
+                        <br />
+                        <span className="font-mono font-bold text-black pl-4 block py-1">
+                          Số tiền bồi thường = Tỷ lệ hư hỏng thực tế (%) × Giá trị khai báo của từng đơn hàng
+                        </span>
+                      </p>
+                      <p>
+                        <b>Khoản 8.3:</b> Thời hạn khách hàng lập yêu cầu khiếu nại bồi thường tối đa 14 ngày kể từ thời điểm bàn giao hàng hóa. Quá thời hạn trên, quyền khiếu nại không còn hiệu lực.
+                      </p>
+                    </>
+                  )}
                   <p>
-                    <b>Khoản 8.1:</b> Bên A chịu trách nhiệm bồi thường đối với các tổn thất, móp vỡ, hư hỏng hoặc mất mát phát sinh đối với hàng hóa trong quá trình vận chuyển do lỗi trực tiếp từ phương tiện hoặc nhân viên lái xe của Bên A.
-                  </p>
-                  <p>
-                    <b>Khoản 8.2:</b> Mức bồi thường được xác định theo công thức:
-                    <br />
-                    <span className="font-mono font-bold text-black pl-4 block py-1">
-                      Số tiền bồi thường = Tỷ lệ hư hỏng thực tế (%) × Giá trị khai báo của từng đơn hàng
-                    </span>
                     Trong mọi trường hợp, tổng mức trách nhiệm bồi thường tối đa của Bên A cho mỗi vụ việc không vượt quá Hạn mức trách nhiệm hợp đồng đối tác là: <b className="font-mono text-black font-bold">{contractCap != null ? `${Number(contractCap).toLocaleString('vi-VN')} VNĐ` : 'Chưa quy định'}</b>.
-                  </p>
-                  <p>
-                    <b>Khoản 8.3:</b> Thời hạn khách hàng lập yêu cầu khiếu nại bồi thường tối đa 14 ngày kể từ thời điểm bàn giao hàng hóa. Quá thời hạn trên, quyền khiếu nại không còn hiệu lực.
                   </p>
                 </div>
               </div>

@@ -33,7 +33,5 @@ export const API_ENDPOINTS = {
         REASSIGN_ORDER: (id) => `/manager/orders/${id}/reassign`,
         VENDORS: "/manager/vendors",
         APPROVE_VENDOR: (id) => `/manager/vendors/${id}/approve`,
-        APPROVALS: "/manager/approvals",
-        DECIDE_APPROVAL: (id) => `/manager/approvals/${id}/decide`,
     },
 };

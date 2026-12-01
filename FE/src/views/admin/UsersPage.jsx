@@ -308,8 +308,8 @@ export default function UsersPage() {
       render: (status) => {
         const map = {
           ACTIVE: { color: 'success', text: 'Đang hoạt động' },
-          LOCKED: { color: 'error', text: 'Đã khóa (Locked)' },
-          INACTIVE: { color: 'default', text: 'Vô hiệu hóa (Inactive)' }
+          LOCKED: { color: 'error', text: 'Đã khóa' },
+          INACTIVE: { color: 'default', text: 'Vô hiệu hóa' }
         };
         const cfg = map[status] || { color: 'default', text: status || 'Không xác định' };
         return (
@@ -382,7 +382,7 @@ export default function UsersPage() {
             <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
               <Shield size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Quản lý Tài khoản (User Accounts)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Quản lý Tài khoản</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Quản trị danh sách người dùng toàn hệ thống, gán vai trò quyền hạn và quản lý trạng thái kích hoạt.
@@ -442,8 +442,8 @@ export default function UsersPage() {
           options={[
             { value: 'ALL', label: 'Tất cả trạng thái' },
             { value: 'ACTIVE', label: 'Đang hoạt động' },
-            { value: 'LOCKED', label: 'Đã khóa (Locked)' },
-            { value: 'INACTIVE', label: 'Vô hiệu hóa (Inactive)' }
+            { value: 'LOCKED', label: 'Đã khóa' },
+            { value: 'INACTIVE', label: 'Vô hiệu hóa' }
           ]}
         />
       </div>
@@ -579,7 +579,7 @@ export default function UsersPage() {
 
           <Form.Item
             name="role_id"
-            label="Vai trò (Role)"
+            label="Vai trò"
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
           >
             <Select
@@ -593,9 +593,9 @@ export default function UsersPage() {
             <Select
               className="h-10"
               options={[
-                { value: 'ACTIVE', label: 'ACTIVE (Đang hoạt động)' },
-                { value: 'LOCKED', label: 'LOCKED (Đã khóa)' },
-                { value: 'INACTIVE', label: 'INACTIVE (Vô hiệu hóa)' }
+                { value: 'ACTIVE', label: 'Đang hoạt động' },
+                { value: 'LOCKED', label: 'Đã khóa' },
+                { value: 'INACTIVE', label: 'Vô hiệu hóa' }
               ]}
             />
           </Form.Item>

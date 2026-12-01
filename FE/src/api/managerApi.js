@@ -267,24 +267,6 @@ export const managerApi = {
     }
   },
 
-  closeIncident: async (id, payload) => {
-    try {
-      // Gọi endpoint chuẩn POST close
-      const data = await fetchWithAuth(`/manager/incidents/${id}/close`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      // Chỉ fallback sang POST resolve nếu endpoint close trả về 404
-      if (error?.status === 404) {
-        return managerApi.resolveIncident(id, payload);
-      }
-      console.error('managerApi.closeIncident Error:', error);
-      throw error;
-    }
-  },
-
   getClaims: async () => {
     try {
       const data = await fetchWithAuth('/manager/claims');
@@ -336,31 +318,7 @@ export const managerApi = {
       const data = await fetchWithAuth(`/manager/trips/${tripId}/replay`);
       return data;
     } catch (error) {
-      console.error('managerApi.getTripReplay Error:', error);
-      throw error;
-    }
-  },
-
-  // Legacy approval aliases
-  getApprovals: async () => {
-    try {
-      const data = await fetchWithAuth('/manager/claims');
-      return data;
-    } catch (error) {
-      console.error('managerApi.getApprovals Error:', error);
-      throw error;
-    }
-  },
-
-  decideApproval: async (id, { action, reason, note }) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}/decide`, {
-        method: 'POST',
-        body: JSON.stringify({ action, comment: reason || note })
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.decideApproval Error:', error);
+      console.warn('managerApi.getTripReplay warn:', error?.message);
       throw error;
     }
   },

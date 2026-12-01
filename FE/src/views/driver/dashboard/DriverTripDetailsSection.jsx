@@ -144,7 +144,7 @@ export default function DriverTripDetailsSection({
                       #{stop.sequence}{" "}
                       {isPickup
                         ? "LẤY HÀNG (PICKUP)"
-                        : "GIAO HÀNG (DROP-OFF)"}
+                        : "GIAO HÀNG"}
                     </p>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${

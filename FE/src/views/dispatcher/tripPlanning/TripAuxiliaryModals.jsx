@@ -47,7 +47,7 @@ export function TripDetailsDrawer({ selectedTripDetails, onClose }) {
           <div className="grid grid-cols-2 gap-2 text-gray-600 pt-2 border-t border-indigo-100">
             <div>Khách hàng: <b>{selectedTripDetails.customer}</b></div>
             <div>Đơn hàng: <b className="font-mono text-indigo-700">{selectedTripDetails.orders?.join(', ')}</b></div>
-            <div>Số niêm phong chì (Seal): <b className="font-mono text-emerald-700">{selectedTripDetails.seal_number}</b></div>
+            <div>Số niêm phong chì: <b className="font-mono text-emerald-700">{selectedTripDetails.seal_number}</b></div>
             <div>Xe phụ trách: <b>{selectedTripDetails.truck_model}</b></div>
             <div>Phiên bản vận đơn: <b className="font-mono">V{selectedTripDetails.waybill_version || 1}</b></div>
             <div>Tiến độ hành trình: <b className="text-[#7367f0] font-mono">{selectedTripDetails.progress}%</b></div>

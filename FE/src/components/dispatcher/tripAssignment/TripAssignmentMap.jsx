@@ -216,7 +216,7 @@ export default function TripAssignmentMap({
               : 'bg-white/95 text-gray-700 border-gray-300'
           }`}
         >
-          {showTrafficLayer ? 'VietMap Traffic Live: BẬT' : 'VietMap Traffic Live: TẮT'}
+          {showTrafficLayer ? 'VietMap Giao thông trực tiếp: BẬT' : 'VietMap Giao thông trực tiếp: TẮT'}
         </button>
       </div>
 

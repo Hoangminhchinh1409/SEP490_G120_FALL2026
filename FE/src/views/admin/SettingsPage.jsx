@@ -102,7 +102,7 @@ export default function SettingsPage() {
             <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
               <Settings size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Cấu hình Tham số Hệ thống (System Settings)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Cấu hình Tham số Hệ thống</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Quản trị các tham số hoạt động, thời hạn khiếu nại, chế độ bảo trì và các quy chuẩn vận hành hệ thống.
@@ -131,11 +131,11 @@ export default function SettingsPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                    Chế độ Bảo trì Hệ thống (Maintenance Mode)
+                    Chế độ Bảo trì Hệ thống
                     {maintenanceOn && <span className="text-xs bg-amber-500 text-white px-2 py-0.5 rounded-full font-semibold">ĐANG BẬT</span>}
                   </h3>
                   <p className="text-slate-500 text-sm mt-1">
-                    Khi kích hoạt, chỉ có tài khoản <b>Administrator</b> mới được phép đăng nhập. Các vai trò khác (Manager, Dispatcher, Driver) sẽ bị từ chối đăng nhập với thông báo bảo trì.
+                    Khi kích hoạt, chỉ có tài khoản <b>Quản trị viên</b> mới được phép đăng nhập. Các vai trò khác (Quản lý, Điều phối viên, Tài xế) sẽ bị từ chối đăng nhập với thông báo bảo trì.
                   </p>
                 </div>
 
@@ -162,7 +162,7 @@ export default function SettingsPage() {
         {/* KHỐI 2: KHIẾU NẠI & NGHIỆP VỤ VẬN HÀNH */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
           <div className="flex items-center gap-2 text-rose-600 font-bold text-base border-b border-slate-100 pb-3">
-            <Scale size={20} /> Khiếu nại Bồi thường & Ràng buộc Vận hành (Claims & Operations)
+            <Scale size={20} /> Khiếu nại Bồi thường &amp; Ràng buộc Vận hành
           </div>
 
           <Form.Item 
@@ -216,7 +216,7 @@ export default function SettingsPage() {
             <Input className="h-10 rounded-lg max-w-md" />
           </Form.Item>
 
-          <Form.Item name="order_code_prefix" label="Tiền tố mã đơn hàng (Order Code Prefix)" extra="Mặc định là ALS (ví dụ: ALS260930-0001)">
+          <Form.Item name="order_code_prefix" label="Tiền tố mã đơn hàng" extra="Mặc định là ALS (ví dụ: ALS260930-0001)">
             <Input className="h-10 rounded-lg w-40 font-mono font-bold" />
           </Form.Item>
         </div>
@@ -224,7 +224,7 @@ export default function SettingsPage() {
         {/* KHỐI 4: LƯU TRỮ DỮ LIỆU & BẢO MẬT */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
           <div className="flex items-center gap-2 text-indigo-600 font-bold text-base border-b border-slate-100 pb-3">
-            <Database size={20} /> Lưu trữ Dữ liệu & Tệp tin (Data Retention)
+            <Database size={20} /> Lưu trữ Dữ liệu &amp; Tệp tin
           </div>
 
           <Form.Item name="document_retention_days" label="Thời hạn lưu trữ chứng từ/POD (ngày)" extra="Lưu trữ tối thiểu 2 năm (730 ngày) theo quy định lưu trữ chứng từ vận tải">

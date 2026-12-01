@@ -147,7 +147,7 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
         <div className="text-xs">
           <span className="font-mono text-primary font-medium">
             {r.escalated_time ? new Date(r.escalated_time).toLocaleString('vi-VN') : (
-              r.reported_time ? new Date(r.reported_time).toLocaleString('vi-VN') : 'N/A'
+              r.reported_time ? new Date(r.reported_time).toLocaleString('vi-VN') : 'Chưa có'
             )}
           </span>
         </div>
@@ -266,7 +266,7 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
             <span className="material-symbols-outlined text-[22px]">pending_actions</span>
           </div>
           <div>
-            <div className="text-xs text-on-surface-variant font-medium">Chờ xét duyệt (Escalated)</div>
+            <div className="text-xs text-on-surface-variant font-medium">Chờ xét duyệt</div>
             <div className="text-xl font-black text-amber-600 font-mono">{summary.escalated || 0}</div>
           </div>
         </div>
@@ -321,11 +321,11 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
                 className="h-9 px-3 bg-surface-container-low border border-surface-container rounded-xl text-xs font-bold text-primary focus:outline-none cursor-pointer max-w-[220px]"
               >
                 <option value="ALL">Tất cả loại sự cố cần duyệt bồi thường</option>
-                <option value="DAMAGED_LOST_CARGO">Hàng hư hỏng / mất (Damaged/Lost)</option>
-                <option value="TRAFFIC_ACCIDENT">Tai nạn giao thông (Traffic Accident)</option>
-                <option value="CARGO_HELD">Hàng bị giữ (Cargo Held)</option>
-                <option value="DELIVERY_DELAY">Giao trễ gây thiệt hại (Delivery Delay)</option>
-                <option value="WRONG_DELIVERY">Giao nhầm / giao sai (Wrong Delivery)</option>
+                <option value="DAMAGED_LOST_CARGO">Hàng hư hỏng / mất</option>
+                <option value="TRAFFIC_ACCIDENT">Tai nạn giao thông</option>
+                <option value="CARGO_HELD">Hàng bị giữ</option>
+                <option value="DELIVERY_DELAY">Giao trễ gây thiệt hại</option>
+                <option value="WRONG_DELIVERY">Giao nhầm / giao sai</option>
               </select>
             </div>
 

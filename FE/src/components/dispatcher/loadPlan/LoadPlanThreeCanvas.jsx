@@ -161,7 +161,7 @@ export function LoadPlanThreeCanvas({
       return sprite;
     };
 
-    const frontLabel = createTextCanvasSprite('◄ Đầu xe (Cabin)', '#1e293b');
+    const frontLabel = createTextCanvasSprite('◄ Đầu xe', '#1e293b');
     frontLabel.position.set(-tL / 2 - 40, 15, 0);
     truckGroup.add(frontLabel);
 

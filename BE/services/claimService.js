@@ -21,7 +21,16 @@ const {
   getProtectedClaimOrderAndTripIds
 } = require('./claim/claimWorkflowService');
 
+const {
+  resolveIncidentOrderId,
+  getOrCreateOpenIncidentClaim,
+  getApprovedIncidentClaimId
+} = require('./claim/claimIncidentLinkService');
+
 module.exports = {
+  resolveIncidentOrderId,
+  getOrCreateOpenIncidentClaim,
+  getApprovedIncidentClaimId,
   createDispatcherClaim,
   getOrderClaimsForTracking,
   createGuestClaimByToken,

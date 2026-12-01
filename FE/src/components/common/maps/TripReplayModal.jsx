@@ -7,7 +7,6 @@ import {
   Slider,
   Progress,
   Tag,
-  Tabs,
   Spin
 } from 'antd';
 import {
@@ -289,7 +288,7 @@ export default function TripReplayModal({
                     : `Tua lại hành trình GPS – ${tripCode}`}
                 </span>
                 <Tag color={isIncidentMode ? 'red' : 'gold'} className="font-mono font-bold text-xs">
-                  {isIncidentMode ? 'VietMap' : 'VietMap Live'}
+                  VietMap
                 </Tag>
               </h3>
               <p className="text-xs text-slate-500 font-normal">
@@ -510,7 +509,7 @@ export default function TripReplayModal({
                       setIsPlaying((prev) => !prev);
                     }}
                   >
-                    {isPlaying ? 'Tạm dừng' : 'Phát GPS (Play)'}
+                    {isPlaying ? 'Tạm dừng' : 'Phát hành trình GPS'}
                   </Button>
 
                   {/* Lựa chọn tốc độ tua */}
@@ -565,126 +564,6 @@ export default function TripReplayModal({
             </div>
           </>
         )}
-
-        {/* 4. TABS ĐỐI CHIẾU KẾ HOẠCH VS THỰC TẾ & SỰ KIỆN THEO CHUẨN SRS 4.3.2 */}
-        <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-          <Tabs
-            defaultActiveKey="stops"
-            size="small"
-            tabBarStyle={{ paddingLeft: '14px', marginBottom: 0, backgroundColor: '#f8fafc' }}
-            items={[
-              {
-                key: 'stops',
-                label: (
-                  <span className="font-bold text-xs flex items-center gap-1.5">
-                    <MapPin size={13} className="text-blue-600" />
-                    Kế hoạch &amp; Thực tế các trạm ({stops.length})
-                  </span>
-                ),
-                children: (
-                  <div className="p-3 max-h-48 overflow-y-auto">
-                    {stops.length === 0 ? (
-                      <div className="py-4 text-center text-slate-400 text-xs">
-                        Chưa có dữ liệu trạm dừng chi tiết cho chuyến xe này.
-                      </div>
-                    ) : (
-                      <table className="w-full text-left border-collapse text-[11px]">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px]">
-                            <th className="py-1.5 px-2">Trạm</th>
-                            <th className="py-1.5 px-2">Loại</th>
-                            <th className="py-1.5 px-2">Kế hoạch</th>
-                            <th className="py-1.5 px-2">Thực tế</th>
-                            <th className="py-1.5 px-2 text-right">Xem trên bản đồ</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {stops.map((st, i) => {
-                            const lat = Number(st.latitude || st.location?.latitude);
-                            const lng = Number(st.longitude || st.location?.longitude);
-                            return (
-                              <tr key={st.id || i} className="hover:bg-slate-50">
-                                <td className="py-1.5 px-2 font-semibold text-slate-800">
-                                  {st.name || st.location?.name || `Trạm ${i + 1}`}
-                                </td>
-                                <td className="py-1.5 px-2">
-                                  <Tag color={st.stop_type === 'PICKUP' ? 'blue' : 'green'} className="text-[10px] m-0">
-                                    {st.stop_type || (i === 0 ? 'PICKUP' : 'DROPOFF')}
-                                  </Tag>
-                                </td>
-                                <td className="py-1.5 px-2 font-mono text-slate-600">
-                                  {st.planned_arrival || st.planned || '--:--'}
-                                </td>
-                                <td className="py-1.5 px-2 font-mono text-blue-600 font-semibold">
-                                  {st.actual_arrival || st.actual || '--:--'}
-                                </td>
-                                <td className="py-1.5 px-2 text-right">
-                                  {lat && lng ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setCenterOverride([lat, lng])}
-                                      className="text-xs text-indigo-600 font-bold hover:underline cursor-pointer"
-                                    >
-                                      Định vị
-                                    </button>
-                                  ) : (
-                                    <span className="text-slate-300">-</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                )
-              },
-              {
-                key: 'events',
-                label: (
-                  <span className="font-bold text-xs flex items-center gap-1.5">
-                    <Clock size={13} className="text-amber-600" />
-                    Dòng thời gian sự kiện ({events.length})
-                  </span>
-                ),
-                children: (
-                  <div className="p-3 max-h-48 overflow-y-auto space-y-2">
-                    {events.length === 0 ? (
-                      <div className="py-3 text-slate-500 text-[11px] italic">
-                        Không phát hiện sự kiện bất thường trên chuyến xe. Tín hiệu thiết bị GPS ổn định.
-                      </div>
-                    ) : (
-                      events.map((ev, i) => (
-                        <div
-                          key={ev.id || i}
-                          className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200"
-                        >
-                          <div className="flex items-center gap-2">
-                            {ev.event_type === 'INCIDENT' ? (
-                              <AlertTriangle size={14} className="text-red-500 shrink-0" />
-                            ) : (
-                              <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-                            )}
-                            <div>
-                              <span className="font-bold text-slate-800">{ev.event_type}</span>
-                              <span className="text-slate-500 ml-2">
-                                {ev.payload?.note || 'Sự kiện vận chuyển hợp lệ'}
-                              </span>
-                            </div>
-                          </div>
-                          <span className="text-slate-400 font-mono text-[10px]">
-                            {ev.phone_time ? new Date(ev.phone_time).toLocaleTimeString('vi-VN') : ''}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )
-              }
-            ]}
-          />
-        </div>
       </div>
     </Modal>
   );

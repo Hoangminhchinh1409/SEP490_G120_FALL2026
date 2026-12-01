@@ -515,7 +515,7 @@ const VALID_SETTING_SPECS = {
     },
     claim_window_days: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 30,
-        error: "claim_window_days must be an integer between 1 and 30 days (default 14 by BR-14)"
+        error: "Thời hạn khiếu nại phải là số nguyên từ 1 đến 30 ngày (mặc định 14 ngày)."
     },
     document_deadline_hours: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 168,
@@ -567,7 +567,7 @@ const validateSingleSetting = (key, value) => {
 
     // BR-34: Statutory lock
     if (LOCKED_STATUTORY_KEYS.includes(cleanKey)) {
-        const err = new Error(`${cleanKey} is fixed by statutory law (BR-34) and cannot be modified`);
+        const err = new Error(`Tham số ${cleanKey} được khóa cố định theo quy định pháp luật và không thể chỉnh sửa.`);
         err.statusCode = 400;
         throw err;
     }
@@ -633,7 +633,7 @@ const updateSystemSettingsBulk = async (settingsObj, adminId = null, ipAddress =
     for (const [k, v] of Object.entries(settingsObj)) {
         if (LOCKED_STATUTORY_KEYS.includes(k)) {
             if (Number(v) !== 11) {
-                const err = new Error(`${k} is fixed by statutory law (BR-34) and cannot be modified`);
+                const err = new Error(`Tham số ${k} được khóa cố định theo quy định pháp luật và không thể chỉnh sửa.`);
                 err.statusCode = 400;
                 throw err;
             }

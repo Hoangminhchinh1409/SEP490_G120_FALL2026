@@ -244,7 +244,7 @@ const submitSuddenLeaveRequest = async (
     const hoursNotice = (earliestDateStart - Date.now()) / (1000 * 60 * 60);
     if (hoursNotice < 24) {
       const err = new Error(
-        "Đơn nghỉ phép theo kế hoạch phải được gửi trước thời điểm nghỉ tối thiểu 24 giờ (MSG66).",
+        "Đơn nghỉ phép theo kế hoạch phải được gửi trước thời điểm nghỉ tối thiểu 24 giờ.",
       );
       err.statusCode = 400;
       err.code = "MSG66";

@@ -109,7 +109,7 @@ export const FEATURES = [
   {
     icon: "smartphone",
     accent: false,
-    title: "Ứng dụng Tài xế (Driver PWA)",
+    title: "Ứng dụng Tài xế",
     description:
       "Ứng dụng web cài trên điện thoại, hoạt động ngay cả khi mất mạng trong kho kín, cảnh báo giới hạn 4 giờ lái liên tục và đăng ký ca làm.",
   },

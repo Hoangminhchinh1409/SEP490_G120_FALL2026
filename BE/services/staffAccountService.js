@@ -254,7 +254,7 @@ const staffAccountService = {
 
     if (!targetRoleId || !ALLOWED_STAFF_ROLE_IDS.includes(targetRoleId)) {
       throw createHttpError(
-        "Lỗi: Manager chỉ được phép tạo tài khoản có vai trò là Dispatcher hoặc Driver.",
+        "Lỗi: Quản lý chỉ được phép tạo tài khoản có vai trò là Điều phối viên hoặc Tài xế.",
         403,
       );
     }
@@ -423,7 +423,7 @@ const staffAccountService = {
       }
 
       if (!parsedRoleId || !ALLOWED_STAFF_ROLE_IDS.includes(parsedRoleId)) {
-        throw createHttpError("Lỗi: Manager chỉ được phép gán vai trò Dispatcher hoặc Driver.", 403);
+        throw createHttpError("Lỗi: Quản lý chỉ được phép gán vai trò Điều phối viên hoặc Tài xế.", 403);
       }
       targetRoleId = parsedRoleId;
       if (targetRoleId !== Number(existing.role_id)) {

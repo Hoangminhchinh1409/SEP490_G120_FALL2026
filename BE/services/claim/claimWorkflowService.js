@@ -70,7 +70,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   if (isNeedInfo) {
     const infoRequestNote = String(payload.comment || payload.reason || payload.resolution_note || payload.note || '').trim();
     if (!infoRequestNote) {
-      throw createHttpError('Vui lòng nhập nội dung yêu cầu bổ sung chứng từ / thông tin (MSG63).', 400);
+      throw createHttpError('Vui lòng nhập nội dung yêu cầu bổ sung chứng từ / thông tin.', 400);
     }
     updateData = {
       status: 'NEED_INFO',
@@ -95,7 +95,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     const commentStr = String(payload.comment || payload.resolution_note || payload.note || '').trim();
     if (approvedAmount > liabilityLimit && !commentStr) {
       throw createHttpError(
-        `Số tiền duyệt (${approvedAmount.toLocaleString('vi-VN')} đ) vượt hạn mức trách nhiệm (${liabilityLimit.toLocaleString('vi-VN')} đ). Bắt buộc nhập nhận xét/lý do phê duyệt ngoại lệ (MSG56).`,
+        `Số tiền duyệt (${approvedAmount.toLocaleString('vi-VN')} đ) vượt hạn mức trách nhiệm (${liabilityLimit.toLocaleString('vi-VN')} đ). Bắt buộc nhập nhận xét/lý do phê duyệt ngoại lệ.`,
         400
       );
     }
@@ -151,16 +151,24 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     include: getClaimRelationsInclude()
   });
 
-  if (rawClaim.incident_id && !isNeedInfo) {
+  if (rawClaim.incident_id) {
+    // Đồng bộ trạng thái sự cố để màn "Sự cố lớn" và màn "Phê duyệt bồi thường" luôn khớp nhau
+    const incidentSync = isNeedInfo
+      ? { status: 'IN_PROGRESS', updated_at: now }
+      : {
+          status: isApprove ? 'APPROVED' : 'REJECTED',
+          approved_compensation_amount: updateData.approved_amount,
+          rejection_reason: isApprove ? null : updateData.rejection_reason,
+          contract_clause_ref: updateData.contract_clause_ref,
+          ...(updateData.damage_percentage !== undefined ? { damage_percentage: updateData.damage_percentage } : {}),
+          ...(updateData.outcome ? { goods_handling_method: updateData.outcome } : {}),
+          resolved_by: reviewerBigId,
+          resolved_time: now,
+          updated_at: now
+        };
     await prisma.incidents.update({
       where: { id: rawClaim.incident_id },
-      data: {
-        status: isApprove ? 'APPROVED' : 'REJECTED',
-        approved_compensation_amount: updateData.approved_amount,
-        rejection_reason: isApprove ? null : updateData.rejection_reason,
-        contract_clause_ref: updateData.contract_clause_ref,
-        updated_at: now
-      },
+      data: incidentSync,
       select: { id: true }
     }).catch((incErr) => {
       console.warn('[claimService] decideClaim sync incident warning:', incErr.message);
@@ -257,7 +265,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   await notifyDispatchers({
     claimId: numId,
     message: isNeedInfo
-      ? `[MSG63][${detailedAfter.claim_code}] Quản lý yêu cầu BỔ SUNG THÔNG TIN/CHỨNG TỪ cho đơn ${detailedAfter.order_code}: ${updateData.review_comment}`
+      ? `[${detailedAfter.claim_code}] Quản lý yêu cầu BỔ SUNG THÔNG TIN/CHỨNG TỪ cho đơn ${detailedAfter.order_code}: ${updateData.review_comment}`
       : isApprove
       ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để mở khóa thanh toán.`
       : `[${detailedAfter.claim_code}] Quản lý đã TỪ CHỐI bồi thường cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện thông báo lý do cho khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để đóng hồ sơ.`
@@ -383,8 +391,8 @@ const recordDispatcherCall = async (id, payload = {}, dispatcherId = 1) => {
     orderCode: detailedAfter.order_code,
     sourceLabel: 'Điều phối viên',
     customMessage: isRejected
-      ? `[${detailedAfter.claim_code}] ĐPV đã gọi điện thông báo từ chối cho khách (${contactPhone || 'N/A'}) và đóng hồ sơ (CLOSED_REJECTED).`
-      : `[${detailedAfter.claim_code}] ĐPV đã gọi điện thống nhất bồi thường với khách (${contactPhone || 'N/A'}). Quản lý có thể tiến hành ghi nhận thanh toán.`
+      ? `[${detailedAfter.claim_code}] ĐPV đã gọi điện thông báo từ chối cho khách (${contactPhone || 'Chưa có'}) và đóng hồ sơ.`
+      : `[${detailedAfter.claim_code}] ĐPV đã gọi điện thống nhất bồi thường với khách (${contactPhone || 'Chưa có'}). Quản lý có thể tiến hành ghi nhận thanh toán.`
   });
 
   return detailedAfter;
@@ -637,7 +645,7 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
           close_method: 'CUSTOMER_CONFIRMED',
           customer_confirmed_at: now.toISOString()
         },
-        reason: `Khách hàng xác nhận đã nhận tiền bồi thường trên Tracking Page (${publicClaim.claim_code}).`,
+        reason: `Khách hàng xác nhận đã nhận tiền bồi thường trên Trang tra cứu (${publicClaim.claim_code}).`,
         created_time: now
       }
     });
@@ -645,7 +653,7 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
     console.warn('[claimService] confirmCustomerMoneyReceived activity_logs warning:', logErr.message);
   }
 
-  const notifyMsg = `[${publicClaim.claim_code}] Khách hàng đã XÁC NHẬN ĐÃ NHẬN TIỀN bồi thường cho đơn ${order.order_code}. Hồ sơ đã đóng (CLOSED_COMPENSATED).`;
+  const notifyMsg = `[${publicClaim.claim_code}] Khách hàng đã XÁC NHẬN ĐÃ NHẬN TIỀN bồi thường cho đơn ${order.order_code}. Hồ sơ đã đóng.`;
   await Promise.all([
     notifyManagers({
       claimId: publicClaim.id,
@@ -728,7 +736,7 @@ const autoCloseOverduePaidClaims = async ({ now = new Date(), autoCloseDays = 7 
             paid_at: claim.paid_at ? new Date(claim.paid_at).toISOString() : null,
             closed_at: now.toISOString()
           },
-          reason: `Tự động đóng hồ sơ bồi thường ${claimCode} sau ${autoCloseDays} ngày không có phản hồi từ khách hàng (BF-04).`,
+          reason: `Tự động đóng hồ sơ bồi thường ${claimCode} sau ${autoCloseDays} ngày không có phản hồi từ khách hàng.`,
           created_time: now
         }
       });
@@ -736,7 +744,7 @@ const autoCloseOverduePaidClaims = async ({ now = new Date(), autoCloseDays = 7 
       console.warn('[claimService] autoCloseOverduePaidClaims activity_logs warning:', logErr.message);
     }
 
-    const msg = `[${claimCode}] Hệ thống đã tự động đóng hồ sơ bồi thường đơn ${orderCode} (CLOSED_COMPENSATED · AUTO_7_DAYS) sau ${autoCloseDays} ngày khách không phản hồi.`;
+    const msg = `[${claimCode}] Hệ thống đã tự động đóng hồ sơ bồi thường đơn ${orderCode} sau ${autoCloseDays} ngày khách không phản hồi.`;
     await Promise.all([
       notifyManagers({
         claimId: idNum,

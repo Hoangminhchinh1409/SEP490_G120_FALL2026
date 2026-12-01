@@ -37,7 +37,7 @@ export default function TripAssignmentStopsList({
               icon={<Sparkles size={11} />}
               onClick={handleOptimizeShortestRoute}
               className="text-[11px] h-6 px-2 text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100 font-semibold"
-              title="Tối ưu đa điểm dừng, giờ cấm tải Hà Nội và cửa sổ giao hàng (Engine VRPTW)"
+              title="Tối ưu đa điểm dừng, giờ cấm tải Hà Nội và cửa sổ giao hàng"
             >
               Tối ưu VRPTW & Giờ cấm
             </Button>

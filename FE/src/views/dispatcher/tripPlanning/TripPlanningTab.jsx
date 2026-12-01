@@ -80,7 +80,7 @@ export default function TripPlanningTab({
       render: (_, record) => (
         isReadOnly ? (
           <Tag color="blue" className="text-xs font-semibold px-2 py-0.5 m-0">
-            Chỉ xem (Read-only)
+            Chỉ xem
           </Tag>
         ) : (
           <Space size="small">

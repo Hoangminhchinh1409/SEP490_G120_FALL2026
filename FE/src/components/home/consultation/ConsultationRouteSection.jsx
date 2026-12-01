@@ -189,7 +189,7 @@ export function ConsultationRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-blue-900 mb-1.5 flex items-center gap-1">
                     <PlaneLanding size={13} className="text-blue-600" />
-                    <span>Thời gian hàng xuống khỏi máy bay (Flight Arrival Time) <span className="text-red-500">*</span></span>
+                    <span>Thời gian hàng xuống khỏi máy bay <span className="text-red-500">*</span></span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Form.Item
@@ -227,7 +227,7 @@ export function ConsultationRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-indigo-900 mb-1.5 flex items-center gap-1">
                     <PlaneTakeoff size={13} className="text-indigo-600" />
-                    <span>Lịch bay dự kiến của lô hàng xuất khẩu (Flight ETD) <span className="text-red-500">*</span></span>
+                    <span>Lịch bay dự kiến của lô hàng xuất khẩu <span className="text-red-500">*</span></span>
                   </div>
                   <Form.Item
                     name="flight_datetime"

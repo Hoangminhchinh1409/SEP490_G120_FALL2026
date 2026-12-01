@@ -127,7 +127,7 @@ export default function ReportIncidentPage() {
             clientActionId: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID(): undefined
           }
         });
-        message.warning("Đang mất kết nối mạng. Sự cố đã được lưu tạm trên máy (Offline First) và sẽ tự động gửi ngay khi có mạng!");
+        message.warning("Đang mất kết nối mạng. Sự cố đã được lưu tạm trên máy và sẽ tự động gửi ngay khi có mạng!");
         form.resetFields();
       } else {
         const res = await driverApi.reportIncident(payload);
@@ -245,15 +245,15 @@ export default function ReportIncidentPage() {
             rules={[{ required: true, message: "Vui lòng chọn loại sự cố" }]}
           >
             <Select placeholder="Chọn phân loại sự cố..." className="w-full">
-              <Select.Option value="Mechanical Breakdown">Hỏng xe / Nổ lốp (Mechanical Breakdown)</Select.Option>
-              <Select.Option value="Traffic Accident">Tai nạn giao thông (Traffic Accident)</Select.Option>
-              <Select.Option value="Cargo Damage">Hàng hóa hư hỏng (Cargo Damage)</Select.Option>
-              <Select.Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Select.Option>
-              <Select.Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Select.Option>
-              <Select.Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Select.Option>
+              <Select.Option value="Mechanical Breakdown">Hỏng xe / Nổ lốp</Select.Option>
+              <Select.Option value="Traffic Accident">Tai nạn giao thông</Select.Option>
+              <Select.Option value="Cargo Damage">Hàng hóa hư hỏng</Select.Option>
+              <Select.Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa</Select.Option>
+              <Select.Option value="Traffic Congestion">Ùn tắc / Cấm đường</Select.Option>
+              <Select.Option value="Weather Delay">Chậm trễ do thời tiết</Select.Option>
               {/* "Giao trễ gây thiệt hại" do Điều phối viên ghi nhận (cần xác định thiệt hại của khách), không cho tài xế chọn */}
-              <Select.Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận (Wrong Delivery)</Select.Option>
-              <Select.Option value="Other">Sự cố vận hành khác (Other)</Select.Option>
+              <Select.Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận</Select.Option>
+              <Select.Option value="Other">Sự cố vận hành khác</Select.Option>
             </Select>
           </Form.Item>
 

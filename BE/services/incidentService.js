@@ -461,7 +461,7 @@ const endTripForTotalLoss = async (incidentId, payload = {}, userId = 1) => {
   const actorBigId = BigInt(Number(userId || 1));
   const tripId = existingIncident.trip_id ? BigInt(existingIncident.trip_id) : null;
   const nextType = payload.type !== undefined ? normalizeIncidentTypeForValidation(payload.type) : undefined;
-  const reasonText = String(payload.reason || payload.resolution_note || 'Kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa (BR-25).').trim();
+  const reasonText = String(payload.reason || payload.resolution_note || 'Kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa.').trim();
   const incTypeUpper = String(nextType || existingIncident.raw_type || existingIncident.type || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
   const isVehicleDamaged = incTypeUpper.includes('ACCIDENT') || incTypeUpper.includes('BREAKDOWN') || incTypeUpper === 'VEHICLE_ISSUE';
 
@@ -575,7 +575,7 @@ const endTripForTotalLoss = async (incidentId, payload = {}, userId = 1) => {
           user_account_id: m.id,
           target_type: 'INCIDENT',
           target_id: BigInt(realId),
-          message: `[INC-${String(realId).padStart(3, '0')}] Điều phối viên đã kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa (BR-25): ${reasonText}`,
+          message: `[INC-${String(realId).padStart(3, '0')}] Điều phối viên đã kết thúc chuyến khẩn cấp do tổn thất toàn bộ hàng hóa: ${reasonText}`,
           created_time: now
         }))
       });
@@ -589,7 +589,7 @@ const endTripForTotalLoss = async (incidentId, payload = {}, userId = 1) => {
     ...formatIncident(refreshed || existingIncident),
     trip_completed: true,
     order_status: 'DELIVERED_EXCEPTION',
-    message: 'Đã kết thúc chuyến khẩn cấp (BR-25), chuyển đơn sang DELIVERED_EXCEPTION và chuyển hồ sơ lên Quản lý.'
+    message: 'Đã kết thúc chuyến khẩn cấp, chuyển đơn sang Giao hàng ngoại lệ và chuyển hồ sơ lên Quản lý.'
   };
 };
 

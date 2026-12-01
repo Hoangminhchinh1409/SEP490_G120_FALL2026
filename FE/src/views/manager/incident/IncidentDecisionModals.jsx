@@ -45,7 +45,7 @@ export default function IncidentDecisionModals({
             type="warning"
             showIcon
             title={<b className="text-xs">Lưu ý quyết định từ chối</b>}
-            description="Quyết định từ chối bồi thường dựa trên căn cứ Hợp đồng sẽ tự động gửi email thông báo cho Khách hàng và chuyển sang trạng thái ĐÃ TỪ CHỐI (REJECTED) để Điều phối viên gọi điện thông báo trước khi đóng hồ sơ."
+            description="Quyết định từ chối bồi thường dựa trên căn cứ Hợp đồng sẽ tự động gửi email thông báo cho Khách hàng và chuyển sang trạng thái ĐÃ TỪ CHỐI để Điều phối viên gọi điện thông báo trước khi đóng hồ sơ."
             className="rounded-xl p-3 border border-amber-200"
           />
 
@@ -121,7 +121,7 @@ export default function IncidentDecisionModals({
             type="info"
             showIcon
             title={<b className="text-xs">Chuyển trạng thái xử lý chờ thông tin</b>}
-            description="Hệ thống sẽ giữ hồ sơ ở trạng thái Đang xử lý (IN_PROGRESS) và gửi thông báo cho Điều phối viên, Tài xế và Khách hàng yêu cầu nộp thêm tài liệu."
+            description="Hệ thống sẽ giữ hồ sơ ở trạng thái Đang xử lý và gửi thông báo cho Điều phối viên, Tài xế và Khách hàng yêu cầu nộp thêm tài liệu."
             className="rounded-xl p-3 border border-blue-200"
           />
 

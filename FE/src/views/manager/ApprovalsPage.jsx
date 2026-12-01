@@ -166,7 +166,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
 
     if (isNeedInfo) {
       if (!claimComment.trim()) {
-        message.warning('Vui lòng nhập nội dung yêu cầu bổ sung hồ sơ/thông tin (MSG63).');
+        message.warning('Vui lòng nhập nội dung yêu cầu bổ sung hồ sơ/thông tin.');
         return;
       }
     } else if (isApprove) {
@@ -176,7 +176,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
       }
       const limit = Number(selectedClaim.liability_limit || 500000000);
       if (Number(approvedAmount) > limit && !claimComment.trim()) {
-        message.warning('Số tiền duyệt vượt giới hạn trách nhiệm! Bắt buộc nhập nhận xét/lý do phê duyệt ngoại lệ (MSG56).');
+        message.warning('Số tiền duyệt vượt giới hạn trách nhiệm! Bắt buộc nhập nhận xét/lý do phê duyệt ngoại lệ.');
         return;
       }
     } else {
@@ -340,7 +340,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl lg:text-3xl font-black text-primary tracking-tight">
-              Quản lý Yêu cầu Bồi thường (Claims BF-04)
+              Quản lý Yêu cầu Bồi thường
             </h1>
             {claimSummary.pending > 0 ? (
               <Tag color="error" className="font-bold text-xs px-2.5 py-0.5 rounded-full">
@@ -450,7 +450,7 @@ export default function ApprovalsPage({ readOnly = false, dispatcherCallMode = f
               >
                 <option value="ALL">Tất cả nguồn gửi</option>
                 <option value="INCIDENT">Sự cố vận chuyển / ĐPV tạo</option>
-                <option value="CUSTOMER_CLAIM">Khách hàng khiếu nại (Tracking Page)</option>
+                <option value="CUSTOMER_CLAIM">Khách hàng khiếu nại (Trang tra cứu)</option>
               </select>
             </div>
           </div>

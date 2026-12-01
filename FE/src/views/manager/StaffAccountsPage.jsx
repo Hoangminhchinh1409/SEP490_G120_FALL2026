@@ -250,7 +250,7 @@ export default function StaffAccountsPage() {
       )
     },
     {
-      title: 'Vai trò (Role)',
+      title: 'Vai trò',
       dataIndex: 'role_id',
       key: 'role',
       align: 'center',
@@ -264,7 +264,7 @@ export default function StaffAccountsPage() {
                 : 'bg-emerald-50 text-emerald-700 border-emerald-200'
             }`}>
               <span className={`w-1.5 h-1.5 rounded-full ${isDispatcher ? 'bg-blue-600': 'bg-emerald-600'}`}></span>
-              {isDispatcher ? 'Điều phối viên (Dispatcher)': 'Tài xế (Driver)'}
+              {isDispatcher ? 'Điều phối viên': 'Tài xế'}
             </span>
             {isDispatcher && record.order_form_token && (
               <Tooltip title="Sao chép liên kết đặt đơn">
@@ -274,12 +274,12 @@ export default function StaffAccountsPage() {
                     e.stopPropagation();
                     const url = `${window.location.origin}/f/${encodeURIComponent(record.order_form_token)}`;
                     navigator.clipboard.writeText(url);
-                    message.success('Đã sao chép link đặt đơn của điều phối viên!');
+                    message.success('Đã sao chép liên kết đặt đơn của điều phối viên!');
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 hover:underline cursor-pointer font-medium bg-blue-50/50 px-2 py-0.5 rounded border border-blue-100"
                 >
                   <Link2 className="w-3 h-3" />
-                  <span>Link đặt đơn</span>
+                  <span>Liên kết đặt đơn</span>
                 </button>
               </Tooltip>
             )}
@@ -301,7 +301,7 @@ export default function StaffAccountsPage() {
               : 'bg-rose-50 text-rose-700 border border-rose-200'
           }`}>
             {isActive ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />: <XCircle className="w-3.5 h-3.5 text-rose-600" />}
-            {isActive ? 'Hoạt động (Active)': 'Đã khóa (Locked)'}
+            {isActive ? 'Hoạt động': 'Đã khóa'}
           </span>
         );
       }
@@ -374,7 +374,7 @@ export default function StaffAccountsPage() {
             Quản lý Tài khoản Nhân viên Vận hành
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Tra cứu, cấp mới, cập nhật thông tin và quản trị trạng thái đăng nhập của Điều phối viên (Dispatcher) & Tài xế (Driver).
+            Tra cứu, cấp mới, cập nhật thông tin và quản trị trạng thái đăng nhập của Điều phối viên và Tài xế.
           </p>
         </div>
 
@@ -412,7 +412,7 @@ export default function StaffAccountsPage() {
           <span className="text-xs font-semibold text-blue-600 uppercase tracking-wider">Điều phối viên</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-blue-700">{stats.dispatchers}</span>
-            <span className="text-xs font-medium px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full">Dispatcher</span>
+            <span className="text-xs font-medium px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full">Điều phối</span>
           </div>
         </div>
 
@@ -420,7 +420,7 @@ export default function StaffAccountsPage() {
           <span className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Tài xế</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-emerald-700">{stats.drivers}</span>
-            <span className="text-xs font-medium px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full">Driver</span>
+            <span className="text-xs font-medium px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full">Tài xế</span>
           </div>
         </div>
 
@@ -433,7 +433,7 @@ export default function StaffAccountsPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Đã khóa (Locked)</span>
+          <span className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Đã khóa</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-rose-700">{stats.locked}</span>
             <Lock className="w-5 h-5 text-rose-500" />
@@ -445,7 +445,7 @@ export default function StaffAccountsPage() {
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
           <Input
-            placeholder="Tìm kiếm theo Tên, Username hoặc Email..."
+            placeholder="Tìm kiếm theo họ tên, tên đăng nhập hoặc email..."
             prefix={<Search className="w-4 h-4 text-slate-400 mr-1" />}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -627,8 +627,8 @@ export default function StaffAccountsPage() {
             <Select 
               className="rounded-xl h-10"
               options={[
-                { value: 'DISPATCHER', label: 'Điều phối viên (Dispatcher)' },
-                { value: 'DRIVER', label: 'Tài xế (Driver)' }
+                { value: 'DISPATCHER', label: 'Điều phối viên' },
+                { value: 'DRIVER', label: 'Tài xế' }
               ]}
             />
           </Form.Item>
@@ -706,21 +706,21 @@ export default function StaffAccountsPage() {
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-2">
             <div className="flex items-center justify-between">
               <div>
-                <span className="font-semibold text-slate-800 text-sm block">Trạng thái tài khoản (Status)</span>
+                <span className="font-semibold text-slate-800 text-sm block">Trạng thái tài khoản</span>
                 <Form.Item noStyle shouldUpdate={(prev, cur) => prev?.status !== cur?.status}>
                   {({ getFieldValue }) => (
                     <span className="text-xs text-slate-500">
                       {getFieldValue('status') !== false 
-                        ? 'Tài khoản đang hoạt động bình thường (ACTIVE).' 
-                        : 'Tài khoản bị KHÓA (LOCKED) — người dùng sẽ không thể đăng nhập.'}
+                        ? 'Tài khoản đang hoạt động bình thường.' 
+                        : 'Tài khoản đang bị khóa — người dùng sẽ không thể đăng nhập.'}
                     </span>
                   )}
                 </Form.Item>
               </div>
               <Form.Item name="status" valuePropName="checked" className="mb-0">
                 <Switch 
-                  checkedChildren="ACTIVE" 
-                  unCheckedChildren="LOCKED"
+                  checkedChildren="Hoạt động" 
+                  unCheckedChildren="Đã khóa"
                   className="bg-slate-300"
                 />
               </Form.Item>

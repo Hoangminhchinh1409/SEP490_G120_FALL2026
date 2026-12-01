@@ -328,7 +328,7 @@ export default function BlogManagementPage({ readOnly = false }) {
         {/* Published Metric */}
         <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm flex flex-col justify-between group hover:shadow-md transition-shadow relative overflow-hidden border border-outline-variant/30">
           <div className="flex items-center justify-between">
-            <span className="font-label-sm text-xs text-outline uppercase tracking-wider font-semibold">Đã xuất bản (Live)</span>
+            <span className="font-label-sm text-xs text-outline uppercase tracking-wider font-semibold">Đã xuất bản</span>
             <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center text-secondary">
               <span className="material-symbols-outlined text-[18px]">verified</span>
             </span>

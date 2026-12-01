@@ -739,7 +739,7 @@ const OrderManagement = () => {
   if (!allowed) {
     return (
       <div className="p-4 sm:p-6 lg:p-8">
-        <AccessDenied moduleName="Quản lý Đơn hàng (ORDER_MANAGE)" />
+        <AccessDenied moduleName="Quản lý Đơn hàng" />
       </div>
     );
   }

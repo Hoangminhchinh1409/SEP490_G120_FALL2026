@@ -114,7 +114,7 @@ export default function OfflineSyncStatus({ onSyncCompleted }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs font-bold text-white truncate">
-              {isOnline ? "Trực tuyến (Online)" : "Ngoại tuyến (Offline)"}
+              {isOnline ? "Trực tuyến" : "Ngoại tuyến"}
             </span>
             {pendingCount > 0 && (
               <span className="px-1.5 py-0.2 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-full text-[9px] font-black animate-pulse">

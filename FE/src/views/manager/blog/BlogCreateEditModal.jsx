@@ -206,7 +206,7 @@ export function BlogCreateEditModal({
               />
               <span>Đặt làm bài viết nổi bật (Hiển thị đầu trang chủ &amp; banner tin tức)</span>
             </label>
-            <span className="text-[11px] text-outline">Featured Post</span>
+            <span className="text-[11px] text-outline">Bài viết nổi bật</span>
           </div>
 
           {/* Action buttons */}

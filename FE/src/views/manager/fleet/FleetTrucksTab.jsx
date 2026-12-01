@@ -48,10 +48,10 @@ export default function FleetTrucksTab({
             className="w-44"
             options={[
               { value: 'ALL', label: 'Tất cả trạng thái' },
-              { value: 'AVAILABLE', label: 'Sẵn sàng (Available)' },
-              { value: 'ON_TRIP', label: 'Đang chạy chuyến (On Trip)' },
-              { value: 'MAINTENANCE', label: 'Bảo dưỡng (Maintenance)' },
-              { value: 'INACTIVE', label: 'Ngưng hoạt động (Inactive)' }
+              { value: 'AVAILABLE', label: 'Sẵn sàng' },
+              { value: 'ON_TRIP', label: 'Đang chạy chuyến' },
+              { value: 'MAINTENANCE', label: 'Bảo dưỡng' },
+              { value: 'INACTIVE', label: 'Ngưng hoạt động' }
             ]}
           />
         </div>
@@ -63,11 +63,11 @@ export default function FleetTrucksTab({
           <table className="w-full text-left text-sm text-slate-700">
             <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
               <tr>
-                <th className="py-3 px-4">Biển số &amp; Model</th>
+                <th className="py-3 px-4">Biển số &amp; Dòng xe</th>
                 <th className="py-3 px-4">Tải trọng &amp; Thùng</th>
                 <th className="py-3 px-4">Hạn đăng kiểm (TT 02/2023)</th>
-                <th className="py-3 px-4">Bảo dưỡng định kỳ (PM)</th>
-                <th className="py-3 px-4 text-center">Trạng thái &amp; Downtime</th>
+                <th className="py-3 px-4">Bảo dưỡng định kỳ</th>
+                <th className="py-3 px-4 text-center">Trạng thái &amp; Giờ dừng sửa</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -203,7 +203,7 @@ export default function FleetTrucksTab({
                               <Tooltip title={`Xưởng: ${truck.service_garage || 'Xưởng bảo dưỡng đối tác'}`}>
                                 <div className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-bold flex items-center gap-1">
                                   <span className="material-symbols-outlined text-[12px]">schedule</span>
-                                  Downtime: {truck.downtime_hours ?? 0}h
+                                  Dừng sửa: {truck.downtime_hours ?? 0}h
                                 </div>
                               </Tooltip>
                             )}
@@ -227,7 +227,7 @@ export default function FleetTrucksTab({
 
                             <Popconfirm
                               title="Ngưng hoạt động xe này?"
-                              description={`Chuyển xe ${truck.plate_number} sang trạng thái Inactive.`}
+                              description={`Chuyển xe ${truck.plate_number} sang trạng thái Ngưng hoạt động.`}
                               onConfirm={() => handleDeleteTruck(truck.id)}
                             >
                               <button className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer">

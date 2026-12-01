@@ -355,7 +355,7 @@ const TrackingMap = ({ readOnly = false }) => {
   if (!allowed) {
     return (
       <div className="p-4 sm:p-6 lg:p-8">
-        <AccessDenied moduleName="Bản đồ Theo dõi &amp; Giám sát GPS (TRIP_MONITOR)" />
+        <AccessDenied moduleName="Bản đồ Theo dõi &amp; Giám sát GPS" />
       </div>
     );
   }
@@ -368,7 +368,7 @@ const TrackingMap = ({ readOnly = false }) => {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-lg font-bold text-gray-800">Theo dõi trực tuyến</h2>
-              <p className="text-[11px] text-emerald-700 font-semibold">VietMap Live Traffic &amp; ETA Thời gian thực</p>
+              <p className="text-[11px] text-emerald-700 font-semibold">Giao thông VietMap &amp; Dự kiến đến (ETA) Thời gian thực</p>
             </div>
             <Button
               size="small"

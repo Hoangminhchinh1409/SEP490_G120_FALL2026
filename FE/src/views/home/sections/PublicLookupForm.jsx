@@ -58,7 +58,7 @@ export default function PublicLookupForm() {
       return;
     }
     if (!captchaInput.trim() || !captchaToken) {
-      setError("Vui lòng nhập mã xác thực (Captcha) hoặc bấm làm mới mã xác thực.");
+      setError("Vui lòng nhập mã xác thực hoặc bấm làm mới mã xác thực.");
       return;
     }
 
@@ -149,7 +149,7 @@ export default function PublicLookupForm() {
             htmlFor="lookup-captcha"
             className="block font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-1"
           >
-            Mã xác thực (Captcha)
+            Mã xác thực
           </label>
           <div className="flex items-center gap-space-xs">
             <input

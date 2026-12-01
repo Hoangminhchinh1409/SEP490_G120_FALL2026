@@ -280,7 +280,7 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
   if (affectedTripIds.length > 0 && !force_release) {
     const tripCodes = mergedAffectedTrips.map((t) => t.trip_code || `#${t.trip_id}`).join(', ');
     const err = new Error(
-      `Không thể duyệt đơn nghỉ vì tài xế đang được gán ${affectedTripIds.length} chuyến chưa hoàn thành (${tripCodes}). Vui lòng điều chuyển tài xế khác trước (MSG64).`,
+      `Không thể duyệt đơn nghỉ vì tài xế đang được gán ${affectedTripIds.length} chuyến chưa hoàn thành (${tripCodes}). Vui lòng điều chuyển tài xế khác trước.`,
     );
     err.statusCode = 409;
     err.code = 'MSG64';

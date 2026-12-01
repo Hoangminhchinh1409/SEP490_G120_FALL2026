@@ -160,7 +160,7 @@ export default function FleetPage({ readOnly = false }) {
   const handleDeleteTruck = async (truckId) => {
     try {
       await managerApi.deleteTruck(truckId);
-      message.success('Đã chuyển xe sang trạng thái Ngưng hoạt động (Inactive).');
+      message.success('Đã chuyển xe sang trạng thái Ngưng hoạt động.');
       fetchFleetData();
     } catch (error) {
       console.error('Lỗi khi xóa xe:', error);
@@ -284,7 +284,7 @@ export default function FleetPage({ readOnly = false }) {
             )}
           </div>
           <p className="text-sm text-slate-500 mt-1 max-w-3xl">
-            Giám sát thời hạn đăng kiểm (TT 02/2023), chu kỳ bảo dưỡng định kỳ ODO km và theo dõi thời gian gián đoạn sửa chữa (Downtime).
+            Giám sát thời hạn đăng kiểm (TT 02/2023), chu kỳ bảo dưỡng định kỳ theo số km và theo dõi thời gian gián đoạn sửa chữa.
           </p>
         </div>
 

@@ -308,7 +308,7 @@ const customerUploadDocuments = async (req, res) => {
           incomingDoc.file_url && existingMatch.file_url && incomingDoc.file_url !== existingMatch.file_url;
         if (incomingChangedFile) {
           return res.status(400).json({
-            message: `Chứng từ "${existingMatch.name || existingMatch.key}" đã được duyệt, không được phép sửa hoặc xóa (BR-05).`
+            message: `Chứng từ "${existingMatch.name || existingMatch.key}" đã được duyệt, không được phép sửa hoặc xóa.`
           });
         }
         mergedMap.set(incomingDoc.key, existingMatch);
@@ -569,7 +569,7 @@ const uploadOrderDocuments = async (req, res) => {
         const nextDoc = incomingByKey.get(prevDoc.key);
         if (!nextDoc || (prevDoc.file_url && nextDoc.file_url && prevDoc.file_url !== nextDoc.file_url)) {
           return res.status(400).json({
-            message: `Chứng từ "${prevDoc.name || prevDoc.key}" đã được duyệt, không được phép sửa hoặc xóa (BR-05).`
+            message: `Chứng từ "${prevDoc.name || prevDoc.key}" đã được duyệt, không được phép sửa hoặc xóa.`
           });
         }
       }

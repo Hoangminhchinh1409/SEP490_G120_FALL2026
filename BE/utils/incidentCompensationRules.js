@@ -138,7 +138,7 @@ function getNextIncidentStatus(currentStatus, action, options = {}) {
 
   if (act === 'MARK_DONE') {
     if (normCurrent !== 'APPROVED') {
-      throw new Error('Chỉ có thể đóng sự cố (Mark as Done) sau khi đã ở trạng thái APPROVED.');
+      throw new Error('Chỉ có thể đóng sự cố sau khi đã ở trạng thái Đã phê duyệt.');
     }
     if (!options.payment_proof_url || !options.payment_proof_url.trim()) {
       throw new Error('Bắt buộc cung cấp ảnh biên lai / chứng từ chuyển khoản để đóng hồ sơ.');

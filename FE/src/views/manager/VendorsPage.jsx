@@ -205,7 +205,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
             </span>
           </div>
           <p className="font-body-md text-sm text-on-surface-variant max-w-3xl">
-            Thẩm định, phê duyệt và đình chỉ nhà xe vận chuyển ngoài (Vendor), tra cứu điều khoản hợp đồng vận tải và mạng lưới kho bãi hàng không ALS.
+            Thẩm định, phê duyệt và đình chỉ nhà xe vận chuyển đối tác, tra cứu điều khoản hợp đồng vận tải và mạng lưới kho bãi hàng không ALS.
           </p>
         </div>
 
@@ -241,7 +241,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
 
         <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-label-sm text-secondary uppercase font-semibold">Đã phê duyệt (Approved)</span>
+            <span className="font-label-sm text-secondary uppercase font-semibold">Đã phê duyệt</span>
             <span className="material-symbols-outlined text-secondary text-[22px]">verified</span>
           </div>
           <div className="my-2">
@@ -258,12 +258,12 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
 
         <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-label-sm text-amber-600 uppercase font-semibold">Chờ duyệt (Pending)</span>
+            <span className="font-label-sm text-amber-600 uppercase font-semibold">Chờ duyệt</span>
             <span className="material-symbols-outlined text-amber-600 text-[22px]">hourglass_top</span>
           </div>
           <div className="my-2">
             <div className="text-2xl font-black text-amber-600">{vendorSummary.pending}</div>
-            <div className="text-xs text-on-surface-variant">Cần Manager xem xét hồ sơ</div>
+            <div className="text-xs text-on-surface-variant">Cần Quản lý xem xét hồ sơ</div>
           </div>
           <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
             <div
@@ -275,7 +275,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
 
         <div className="p-space-lg bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="font-label-sm text-error uppercase font-semibold">Bị đình chỉ (Suspended)</span>
+            <span className="font-label-sm text-error uppercase font-semibold">Bị đình chỉ</span>
             <span className="material-symbols-outlined text-error text-[22px]">block</span>
           </div>
           <div className="my-2">
@@ -426,7 +426,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
                           <div className="flex flex-col">
                             <span className="font-mono text-xs font-bold text-primary">{v.contract_number}</span>
                             <span className="text-[10px] text-outline">
-                              Trần: {v.liability_cap ? `${v.liability_cap.toLocaleString('vi-VN')} đ`: 'N/A'}
+                              Trần: {v.liability_cap ? `${v.liability_cap.toLocaleString('vi-VN')} đ`: 'Chưa quy định'}
                             </span>
                           </div>
                         ): (
@@ -538,7 +538,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
                         </td>
                         <td className="py-3 px-space-md">
                           <Tag color={c.partner_type === 'VENDOR' ? 'blue': 'purple'}>
-                            {c.partner_type}
+                            {c.partner_type === 'VENDOR' ? 'Nhà xe đối tác' : c.partner_type === 'CUSTOMER' ? 'Khách hàng' : c.partner_type}
                           </Tag>
                         </td>
                         <td className="py-3 px-space-md font-mono font-bold text-error">
@@ -552,7 +552,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
                         </td>
                         <td className="py-3 px-space-md">
                           <Tag color={c.status === 'ACTIVE' ? 'green': 'default'}>
-                            {c.status}
+                            {c.status === 'ACTIVE' ? 'Đang hiệu lực' : c.status === 'EXPIRED' ? 'Hết hiệu lực' : c.status === 'DRAFT' ? 'Nháp' : c.status}
                           </Tag>
                         </td>
                       </tr>
@@ -603,7 +603,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
                     <th className="py-3 px-space-md">MÃ ĐỊA ĐIỂM</th>
                     <th className="py-3 px-space-md">TÊN ĐIỂM DỪNG / KHO</th>
                     <th className="py-3 px-space-md">ĐỊA CHỈ</th>
-                    <th className="py-3 px-space-md">TỌA ĐỘ GPS (LAT / LNG)</th>
+                    <th className="py-3 px-space-md">TỌA ĐỘ GPS (VĨ ĐỘ / KINH ĐỘ)</th>
                     <th className="py-3 px-space-md">PHÂN LOẠI</th>
                   </tr>
                 </thead>
@@ -652,7 +652,7 @@ export default function VendorsPage({ readOnly = false, initialTab = 'VENDORS' }
         <div className="mt-4 space-y-4 text-sm">
           <div>
             <label className="block text-xs font-bold uppercase text-outline mb-1">
-              Tên Công Ty Nhà Xe (Company Name): *
+              Tên công ty nhà xe: *
             </label>
             <Input
               value={vendorForm.company_name}

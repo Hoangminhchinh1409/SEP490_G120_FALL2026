@@ -168,7 +168,7 @@ export default function DriverDashboard() {
     const handleOffline = () => {
       setIsOffline(true);
       message.warning(
-        "Mất kết nối Internet. Chế độ Ngoại tuyến (Offline-First) đã được kích hoạt.",
+        "Mất kết nối Internet. Chế độ ngoại tuyến đã được kích hoạt.",
       );
     };
 

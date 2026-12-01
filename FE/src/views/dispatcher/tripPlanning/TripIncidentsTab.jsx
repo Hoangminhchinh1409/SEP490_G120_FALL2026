@@ -216,15 +216,15 @@ export default function TripIncidentsTab({
           <div>
             <label className="font-bold text-gray-700 block mb-1">Phân loại sự cố *</label>
             <Select className="w-full text-xs" value={incidentType} onChange={setIncidentType}>
-              <Option value="Mechanical Breakdown">Hỏng xe giữa đường (Mechanical Breakdown)</Option>
-              <Option value="Traffic Accident">Tai nạn giao thông (Traffic Accident)</Option>
-              <Option value="Cargo Damage">Hư hỏng hàng hóa (Cargo Damage)</Option>
-              <Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa (Cargo Theft/Loss)</Option>
-              <Option value="Traffic Congestion">Ùn tắc / Cấm đường (Traffic Congestion)</Option>
-              <Option value="Weather Delay">Chậm trễ do thời tiết (Weather Delay)</Option>
-              <Option value="Delivery Delay">Giao trễ gây thiệt hại cho khách (Delivery Delay)</Option>
-              <Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận (Wrong Delivery)</Option>
-              <Option value="Other">Sự cố khác (Other)</Option>
+              <Option value="Mechanical Breakdown">Hỏng xe giữa đường</Option>
+              <Option value="Traffic Accident">Tai nạn giao thông</Option>
+              <Option value="Cargo Damage">Hư hỏng hàng hóa</Option>
+              <Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa</Option>
+              <Option value="Traffic Congestion">Ùn tắc / Cấm đường</Option>
+              <Option value="Weather Delay">Chậm trễ do thời tiết</Option>
+              <Option value="Delivery Delay">Giao trễ gây thiệt hại cho khách</Option>
+              <Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận</Option>
+              <Option value="Other">Sự cố khác</Option>
             </Select>
           </div>
           <div>

@@ -219,7 +219,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-white m-0 leading-tight">
-              GPS Thiết bị thực tế (Auto Live)
+              GPS thiết bị thực tế (Tự động)
             </h3>
             <p className="text-[11px] text-slate-400 m-0 mt-0.5">{statusText}</p>
           </div>
@@ -269,7 +269,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                Vĩ độ (Lat)
+                Vĩ độ
               </div>
               <div className="font-mono font-bold text-slate-100 mt-0.5">
                 {gpsData.latitude.toFixed(6)}
@@ -277,7 +277,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
             </div>
             <div className="p-2 rounded-lg bg-slate-800/80 border border-slate-700/80">
               <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                Kinh độ (Lng)
+                Kinh độ
               </div>
               <div className="font-mono font-bold text-slate-100 mt-0.5">
                 {gpsData.longitude.toFixed(6)}

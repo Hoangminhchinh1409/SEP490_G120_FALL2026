@@ -5,6 +5,8 @@ import { Input, Select, InputNumber, Space, Alert } from 'antd';
 export default function IncidentCompensationForm({
   currentData,
   isPending,
+  isNeedInfo = false,
+  needInfoNote = null,
   isApproved = false,
   isPaid = false,
   isRejected,
@@ -31,14 +33,27 @@ export default function IncidentCompensationForm({
   handleFaultChange,
   handleHandlingMethodChange,
   handleApproveCompensation,
-  handleResolveWithoutCompensation,
   onOpenRejectModal,
-  onOpenRequestInfoModal,
-  onOpenEmailPreview
+  onOpenRequestInfoModal
 }) {
   const isFormLocked = isFormLockedProp !== undefined ? isFormLockedProp : (!isPending || isReadOnly);
   return (
     <>
+      {/* THÔNG BÁO KHI HỒ SƠ ĐANG CHỜ BỔ SUNG THÔNG TIN / CHỨNG TỪ (NEED_INFO) */}
+      {isPending && isNeedInfo && needInfoNote && (
+        <Alert
+          type="warning"
+          showIcon
+          title={<b className="text-xs">Hồ sơ đang ở trạng thái Chờ bổ sung chứng từ / minh chứng</b>}
+          description={
+            <p className="text-xs mt-0.5 text-amber-950 leading-relaxed m-0">
+              <b>Nội dung đã yêu cầu bổ sung:</b> {needInfoNote}
+            </p>
+          }
+          className="rounded-2xl p-3 border border-amber-300"
+        />
+      )}
+
       {/* MỤC 10: KẾT QUẢ GIÁM ĐỊNH (GIÁM ĐỊNH THỰC HIỆN NGOÀI HỆ THỐNG) */}
       <div className="p-4 bg-surface-container-low rounded-2xl border border-surface-container space-y-3 shadow-2xs">
         <div className="pb-1 border-b border-surface-container/60">
@@ -263,7 +278,7 @@ export default function IncidentCompensationForm({
           * Vui lòng kiểm tra kỹ kết quả giám định và căn cứ hợp đồng trước khi ban hành quyết định.
         </div>
 
-        {/* CỤM NÚT HÀNH ĐỘNG (MỤC 15, 16, 17 + Đóng không bồi thường UI-38) */}
+        {/* CỤM NÚT HÀNH ĐỘNG (MỤC 15, 16, 17) */}
         {isPending && !isReadOnly ? (
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-surface-container/60">
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -277,32 +292,9 @@ export default function IncidentCompensationForm({
                 <span className="material-symbols-outlined text-[18px]">cancel</span>
                 <span>Từ chối bồi thường</span>
               </button>
-
-              {/* Nút UI-38 / BUG-UI-06: Xác định lỗi & Đóng không bồi thường */}
-              {handleResolveWithoutCompensation && (
-                <button
-                  type="button"
-                  onClick={handleResolveWithoutCompensation}
-                  disabled={submitting}
-                  className="w-full sm:w-auto h-10 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold cursor-pointer transition-all border border-emerald-300 inline-flex items-center justify-center gap-1.5 text-xs shadow-2xs"
-                >
-                  <span className="material-symbols-outlined text-[18px]">verified</span>
-                  <span>Xác định lỗi &amp; Đóng (Không bồi thường)</span>
-                </button>
-              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
-              {/* Nút Xem mẫu Email gửi khách */}
-              <button
-                type="button"
-                onClick={() => onOpenEmailPreview('APPROVAL')}
-                className="w-full sm:w-auto h-10 px-4 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold cursor-pointer transition-all border border-teal-200 inline-flex items-center justify-center gap-1.5 text-xs shadow-2xs"
-              >
-                <span className="material-symbols-outlined text-[18px]">mail</span>
-                <span>Xem mẫu Email gửi khách</span>
-              </button>
-
               {/* Nút 16: Yêu cầu bổ sung hồ sơ */}
               <button
                 type="button"
@@ -314,7 +306,7 @@ export default function IncidentCompensationForm({
                 <span>Yêu cầu bổ sung hồ sơ</span>
               </button>
 
-              {/* Nút 17: Chốt bồi thường, gửi email khách xác nhận */}
+              {/* Nút 17: Chốt bồi thường */}
               <button
                 type="button"
                 onClick={handleApproveCompensation}
@@ -322,7 +314,7 @@ export default function IncidentCompensationForm({
                 className="w-full sm:w-auto h-10 px-6 rounded-xl bg-secondary hover:bg-blue-700 text-white font-bold cursor-pointer transition-all shadow-xs inline-flex items-center justify-center gap-1.5 text-xs hover:scale-102"
               >
                 <span className="material-symbols-outlined text-[18px]">task_alt</span>
-                <span>{submitting ? 'Đang lưu & gửi email...' : 'Chốt bồi thường & Gửi email'}</span>
+                <span>{submitting ? 'Đang lưu...' : 'Chốt bồi thường'}</span>
               </button>
             </div>
           </div>
@@ -346,15 +338,6 @@ export default function IncidentCompensationForm({
                         : '✔ Sự cố đã xử lý hoàn tất (không phát sinh chi trả) · Hồ sơ đã khóa'}
               </span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => onOpenEmailPreview(isRejected ? 'REJECTION' : 'APPROVAL')}
-              className="h-8 px-3 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer border border-surface-container-highest shrink-0"
-            >
-              <span className="material-symbols-outlined text-[15px]">mark_email_read</span>
-              <span>Xem Email đã gửi khách hàng</span>
-            </button>
           </div>
         )}
       </div>
@@ -373,7 +356,7 @@ export default function IncidentCompensationForm({
                   ? 'Đã chi trả bồi thường (Chờ khách xác nhận)'
                   : isApproved
                     ? 'Đã duyệt bồi thường (Chờ gọi khách & chi trả)'
-                    : 'Quyết định Chốt Bồi thường & Hoàn tất (DONE)'}
+                    : 'Quyết định Chốt Bồi thường & Hoàn tất'}
             </span>
             {(currentData.closed_at || currentData.resolved_time) && (
               <span className="text-[11px] text-outline font-mono">

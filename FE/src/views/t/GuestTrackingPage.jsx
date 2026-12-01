@@ -165,7 +165,7 @@ export default function GuestTrackingPage() {
     if (!token || !claim?.id) return;
     Modal.confirm({
       title: `Xác nhận đã nhận tiền bồi thường (${claim.claim_code})`,
-      content: `Quý khách xác nhận đã nhận đủ số tiền ${Number(claim.approved_amount || claim.amount || 0).toLocaleString('vi-VN')} đ (Mã GD: ${claim.transaction_code || 'N/A'}) và đồng ý đóng hồ sơ bồi thường?`,
+      content: `Quý khách xác nhận đã nhận đủ số tiền ${Number(claim.approved_amount || claim.amount || 0).toLocaleString('vi-VN')} đ (Mã GD: ${claim.transaction_code || 'Chưa cập nhật'}) và đồng ý đóng hồ sơ bồi thường?`,
       okText: 'Xác nhận đã nhận tiền',
       cancelText: 'Hủy',
       okButtonProps: { className: 'bg-emerald-600 hover:bg-emerald-700' },
@@ -251,7 +251,7 @@ export default function GuestTrackingPage() {
             <Alert
               title={
                 <span className="font-bold text-red-900">
-                  Giao hàng ngoại lệ (Delivered - Exception): Người nhận từ chối nhận hàng
+                  Giao hàng ngoại lệ: Người nhận từ chối nhận hàng
                 </span>
               }
               description={
@@ -448,7 +448,7 @@ export default function GuestTrackingPage() {
               showIcon
               className="text-xs"
               title="Bảo mật minh chứng nội bộ"
-              description="Theo quy định bảo mật vận hành (BR-24), ảnh niêm chì và biên bản nội bộ được lưu trữ an toàn tại hệ thống ALS. Quý khách vui lòng liên hệ Điều phối viên phụ trách nếu cần đối soát chứng từ."
+              description="Theo quy định bảo mật vận hành, ảnh niêm chì và biên bản nội bộ được lưu trữ an toàn tại hệ thống ALS. Quý khách vui lòng liên hệ Điều phối viên phụ trách nếu cần đối soát chứng từ."
             />
           </div>
         </Card>
@@ -478,7 +478,7 @@ export default function GuestTrackingPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
               <FileText className="text-[#0056a0]" size={18} />
-              <span>Khiếu nại &amp; Yêu cầu Bồi thường (Claims)</span>
+              <span>Khiếu nại &amp; Yêu cầu Bồi thường</span>
             </span>
             {order.canSubmitClaim && token && (
               <Button
@@ -502,7 +502,7 @@ export default function GuestTrackingPage() {
               showIcon
               title={
                 <span className="text-xs font-semibold">
-                  Quý khách có quyền gửi yêu cầu bồi thường trong vòng {order.claimWindowDays} ngày sau khi nhận hàng (BR-59)
+                  Quý khách có quyền gửi yêu cầu bồi thường trong vòng {order.claimWindowDays} ngày sau khi nhận hàng
                   {order.claimWindowDeadline ? ` — Hạn cuối: ${new Date(order.claimWindowDeadline).toLocaleDateString('vi-VN')}` : ''}.
                 </span>
               }
@@ -534,7 +534,7 @@ export default function GuestTrackingPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-[#0056a0]">{cl.claim_code}</span>
-                        <Tag>{CLAIM_TYPE_LABELS[cl.claim_type] || cl.claim_type || 'Damage'}</Tag>
+                        <Tag>{CLAIM_TYPE_LABELS[cl.claim_type] || cl.claim_type || 'Hư hỏng hàng hóa'}</Tag>
                         <Tag color="geekblue">
                           {cl.source === 'CUSTOMER_CLAIM' ? 'Khách hàng gửi' : 'Từ sự cố vận chuyển'}
                         </Tag>
@@ -634,7 +634,7 @@ export default function GuestTrackingPage() {
                           : 'bg-red-50 border-red-200 text-red-900'
                       }`}>
                         <div className="font-bold">
-                          Hồ sơ Kết thúc (Final Record): {stKey === 'CLOSED_COMPENSATED' ? 'Đã bồi thường' : 'Đã từ chối'}
+                          Hồ sơ đã kết thúc: {stKey === 'CLOSED_COMPENSATED' ? 'Đã bồi thường' : 'Đã từ chối'}
                         </div>
                         <div className="mt-0.5">
                           {cl.close_method === 'CUSTOMER_CONFIRMED'
@@ -668,9 +668,9 @@ export default function GuestTrackingPage() {
           <div>
             <label className="font-bold text-gray-700 block mb-1">Loại khiếu nại *</label>
             <Select className="w-full" value={claimType} onChange={setClaimType}>
-              <Select.Option value="Damage">Hư hỏng hàng hóa (Damage)</Select.Option>
-              <Select.Option value="Shortage">Thiếu hụt số lượng (Shortage)</Select.Option>
-              <Select.Option value="Loss">Thất lạc / Mất hàng (Loss)</Select.Option>
+              <Select.Option value="Damage">Hư hỏng hàng hóa</Select.Option>
+              <Select.Option value="Shortage">Thiếu hụt số lượng</Select.Option>
+              <Select.Option value="Loss">Thất lạc / Mất hàng</Select.Option>
             </Select>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

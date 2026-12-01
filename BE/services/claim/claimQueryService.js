@@ -317,7 +317,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
     const deadlineMs = deliveredAt.getTime() + claimWindowDays * 86400000;
     if (Date.now() > deadlineMs) {
       throw createHttpError(
-        `Đã quá thời hạn ${claimWindowDays} ngày kể từ khi giao hàng để gửi yêu cầu bồi thường (BR-59).`,
+        `Đã quá thời hạn ${claimWindowDays} ngày kể từ khi giao hàng để gửi yêu cầu bồi thường.`,
         400
       );
     }
@@ -394,7 +394,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
     claimId: claimIdNum,
     claimCode,
     orderCode: order.order_code,
-    sourceLabel: 'Khách hàng (Tracking Page)'
+    sourceLabel: 'Khách hàng (Trang tra cứu)'
   });
 
   return formatPublicClaim(created);

@@ -68,11 +68,13 @@ const calculateRoadRoute = (req, res) => routingController.calculateRoadRoute(re
 // 5. Xem lại chuyến đi GPS & Timeline
 const getTripReplay = async (req, res) => {
   try {
-    const rawId = req.params.id;
-    const numericId = String(rawId).replace(/^TRIP-/i, '');
+    const rawId = String(req.params.id || '').trim();
+    const numericId = rawId.replace(/^TRIP-/i, '');
 
     const tripRow = await prisma.trips.findFirst({
-      where: /^\d+$/.test(numericId) ? { id: BigInt(Number(numericId)) } : { trip_code: rawId },
+      where: /^\d+$/.test(numericId)
+        ? { OR: [{ id: BigInt(numericId) }, { trip_code: rawId }] }
+        : { trip_code: rawId },
       select: {
         id: true,
         trip_code: true,

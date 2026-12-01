@@ -530,7 +530,7 @@ export default function DispatcherDashboard() {
             </span>
             <div>
               <div className="font-bold text-sm">
-                Cần đổi tài xế (Re-assign): Có {leaveReassignments.length} chuyến xe có tài xế được Quản lý duyệt nghỉ đột xuất
+                Cần đổi tài xế: Có {leaveReassignments.length} chuyến xe có tài xế được Quản lý duyệt nghỉ đột xuất
               </div>
               <div className="text-orange-800 mt-0.5">
                 Chuyến: {leaveReassignments.map((r) => r.trip_code).join(', ')}

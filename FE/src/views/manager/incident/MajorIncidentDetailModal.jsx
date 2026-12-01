@@ -168,8 +168,9 @@ export default function MajorIncidentDetailModal({
   if (!open || !incident) return null;
 
   const currentData = detail || incident;
-  const { isPending, isApproved, isPaid, isRejected, isDone, badge } = determineIncidentStatus(currentData);
+  const { isPending, isNeedInfo, isApproved, isPaid, isRejected, isDone, badge } = determineIncidentStatus(currentData);
   const isFormLocked = !isPending || isReadOnly;
+  const needInfoNote = isNeedInfo ? (currentData.claim_review_comment || currentData.resolution_note || null) : null;
 
   const claimCode = currentData.claim_code || currentData.compensation_claim?.claim_code || null;
   const orderCode = currentData.order_code || currentData.order?.order_code || 'Chưa gắn đơn';
@@ -178,6 +179,7 @@ export default function MajorIncidentDetailModal({
   const customerName = currentData.order?.customer?.company_name || currentData.customer_name || 'Chưa cập nhật';
   const contactPerson = currentData.order?.contact_person || currentData.receiver_name || currentData.order?.receiver_name || 'Chưa cập nhật';
   const contactPhone = currentData.order?.contact_phone || currentData.order?.customer?.phone || 'Chưa có';
+  const receiverPhone = currentData.order?.receiver_phone || contactPhone;
   const customerEmailDisplay =
     currentData.customer_email ||
     currentData.order?.customer?.email ||
@@ -189,13 +191,27 @@ export default function MajorIncidentDetailModal({
     (currentData.order?.pickup_address && currentData.order?.delivery_address
       ? `${currentData.order.pickup_address} → ${currentData.order.delivery_address}`
       : 'Chưa cập nhật');
-  const firstCargo = Array.isArray(currentData.order?.order_cargos) ? currentData.order.order_cargos[0] : null;
+  const cargosList = Array.isArray(currentData.order?.order_cargos)
+    ? currentData.order.order_cargos.filter(Boolean)
+    : [];
   const cargoDescription =
     currentData.order?.cargo_description ||
-    (firstCargo?.cargo_name
-      ? `${firstCargo.cargo_name}${firstCargo.quantity ? ` - ${firstCargo.quantity} ${firstCargo.unit || 'kiện'}` : ''}${firstCargo.actual_weight_kg ? ` - ${firstCargo.actual_weight_kg} kg` : ''}`
+    (cargosList.length > 0
+      ? cargosList
+          .map(
+            (c) =>
+              `${c.cargo_name || 'Hàng hóa'}${c.quantity ? ` - ${c.quantity} ${c.unit || 'kiện'}` : ''}${c.actual_weight_kg ? ` - ${c.actual_weight_kg} kg` : ''}`
+          )
+          .join('; ')
       : 'Chưa có thông tin hàng hóa');
-  const rawDeclaredVal = currentData.order?.declared_value ?? currentData.declared_value ?? null;
+  const cargosDeclaredValues = cargosList
+    .map((c) => c.declared_value)
+    .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+    .map(Number);
+  const rawDeclaredVal =
+    currentData.order?.declared_value ??
+    currentData.declared_value ??
+    (cargosDeclaredValues.length > 0 ? cargosDeclaredValues.reduce((sum, v) => sum + v, 0) : null);
   const declaredValue = rawDeclaredVal !== null && rawDeclaredVal !== undefined ? Number(rawDeclaredVal) : null;
   const rawAgreedPrice = currentData.order?.agreed_price ?? currentData.agreed_price ?? null;
   const agreedPrice = rawAgreedPrice !== null && rawAgreedPrice !== undefined ? Number(rawAgreedPrice) : null;
@@ -229,17 +245,27 @@ export default function MajorIncidentDetailModal({
   // Thông tin sự cố phát sinh (Mục 5 & 6)
   const incidentCode = currentData.code || (currentData.id ? `INC-${String(currentData.id).padStart(3, '0')}` : '—');
   const incidentTitle = currentData.type_display || currentData.type || 'Sự cố vận chuyển';
-  const incidentSource = currentData.source_display || (currentData.driver_name ? 'Tài xế báo cáo' : 'Hệ thống');
+  const incidentSource =
+    currentData.source_display ||
+    (currentData.claim_source === 'CUSTOMER_CLAIM'
+      ? 'Khách hàng khiếu nại (Trang tra cứu)'
+      : currentData.claim_source === 'DISPATCHER_ESCALATED'
+        ? 'ĐPV chuyển tiếp sự cố nghiêm trọng'
+        : currentData.reported_by
+          ? 'Tài xế báo cáo'
+          : 'Điều phối viên / Hệ thống');
   const incidentTime = currentData.reported_time ? new Date(currentData.reported_time).toLocaleString('vi-VN') : 'Chưa ghi nhận';
   const incidentLocation = currentData.incident_location || 'Chưa có thông tin vị trí';
   const hasCoordinates = currentData.incident_lat != null && currentData.incident_lng != null;
   const incidentDescription = currentData.description || 'Chưa có mô tả chi tiết.';
-  const tripEventsTimeline = currentData.trip_events_timeline || 'Chưa ghi nhận sự kiện chuyến xe.';
 
   // 4 Khung hình ảnh minh chứng (Mục 9 — chỉ dùng ảnh thật từ DB, không fallback ảnh mẫu)
-  const pickupPhoto = currentData.pickup_photos?.[0] || null;
-  const sealPhoto = currentData.seal_photos?.[0] || null;
-  const podPhoto = currentData.delivery_photos?.[0] || null;
+  const pickupPhotosList = Array.isArray(currentData.pickup_photos) ? currentData.pickup_photos.filter(Boolean) : [];
+  const sealPhotosList = Array.isArray(currentData.seal_photos) ? currentData.seal_photos.filter(Boolean) : [];
+  const podPhotosList = Array.isArray(currentData.delivery_photos) ? currentData.delivery_photos.filter(Boolean) : [];
+  const pickupPhoto = pickupPhotosList[0] || null;
+  const sealPhoto = sealPhotosList[0] || null;
+  const podPhoto = podPhotosList[0] || null;
   const incidentPhotosList =
     Array.isArray(currentData.incident_photos) && currentData.incident_photos.length > 0
       ? currentData.incident_photos
@@ -316,7 +342,7 @@ export default function MajorIncidentDetailModal({
       return;
     }
     if (Number(compensationAmount) > effectiveLiabilityCap && !String(resolutionNote || '').trim()) {
-      message.warning(`Số tiền duyệt vượt hạn mức trách nhiệm (${effectiveLiabilityCap.toLocaleString('vi-VN')} đ)! Bắt buộc nhập nhận xét ngoại lệ (MSG56).`);
+      message.warning(`Số tiền duyệt vượt hạn mức trách nhiệm (${effectiveLiabilityCap.toLocaleString('vi-VN')} đ)! Bắt buộc nhập nhận xét ngoại lệ.`);
       return;
     }
 
@@ -343,32 +369,6 @@ export default function MajorIncidentDetailModal({
     } catch (error) {
       console.error('Lỗi duyệt bồi thường:', error);
       message.error(error.message || 'Lỗi khi phê duyệt bồi thường');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Xác định lỗi & Đóng sự cố không phát sinh bồi thường (UI-38 / BUG-UI-06)
-  const handleResolveWithoutCompensation = async () => {
-    if (!fault) {
-      message.warning('Vui lòng chọn bên chịu trách nhiệm lỗi trước khi đóng sự cố!');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      const incId = currentData.id || currentData.raw_id;
-      const res = await managerApi.resolveIncident(incId, {
-        fault,
-        compensation_amount: 0,
-        resolution_note: resolutionNote.trim() || 'Quản lý đã xác định bên có lỗi và đóng sự cố (không phát sinh bồi thường).'
-      });
-      message.success(res?.message || 'Đã xác định lỗi và đóng hồ sơ sự cố (không bồi thường)!');
-      onSuccess?.();
-      onClose();
-    } catch (error) {
-      console.error('Lỗi đóng sự cố không bồi thường:', error);
-      message.error(error.message || 'Lỗi khi đóng sự cố');
     } finally {
       setSubmitting(false);
     }
@@ -519,6 +519,7 @@ export default function MajorIncidentDetailModal({
               orderStatus={orderStatus}
               customerName={customerName}
               receiverName={receiverName}
+              receiverPhone={receiverPhone}
               contactPhone={contactPhone}
               routeDisplay={routeDisplay}
               agreedPrice={agreedPrice}
@@ -540,10 +541,12 @@ export default function MajorIncidentDetailModal({
               incidentTime={incidentTime}
               incidentLocation={incidentLocation}
               incidentDescription={incidentDescription}
-              tripEventsTimeline={tripEventsTimeline}
               pickupPhoto={pickupPhoto}
+              pickupPhotosList={pickupPhotosList}
               sealPhoto={sealPhoto}
+              sealPhotosList={sealPhotosList}
               podPhoto={podPhoto}
+              podPhotosList={podPhotosList}
               incidentPhoto={incidentPhoto}
               incidentPhotosList={incidentPhotosList}
               cargoAffected={currentData.cargo_affected}
@@ -555,6 +558,8 @@ export default function MajorIncidentDetailModal({
             <IncidentCompensationForm
               currentData={currentData}
               isPending={isPending}
+              isNeedInfo={isNeedInfo}
+              needInfoNote={needInfoNote}
               isApproved={isApproved}
               isPaid={isPaid}
               isRejected={isRejected}
@@ -581,13 +586,8 @@ export default function MajorIncidentDetailModal({
               handleFaultChange={handleFaultChange}
               handleHandlingMethodChange={handleHandlingMethodChange}
               handleApproveCompensation={handleApproveCompensation}
-              handleResolveWithoutCompensation={handleResolveWithoutCompensation}
               onOpenRejectModal={() => setIsRejectModalOpen(true)}
               onOpenRequestInfoModal={() => setIsRequestInfoModalOpen(true)}
-              onOpenEmailPreview={(type) => {
-                setEmailPreviewType(type);
-                setIsEmailPreviewOpen(true);
-              }}
             />
           </div>
         )}

@@ -41,7 +41,7 @@ export default function OrderContractDocumentView({
               }
             >
               {isEditingForm
-                ? '✓ Xem bản xem trước (Preview)'
+                ? '✓ Xem bản xem trước'
                 : '✏️ Chỉnh sửa thông tin hợp đồng'}
             </Button>
           )}

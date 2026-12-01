@@ -246,9 +246,17 @@ export default function DriverNotificationsPage() {
                               : "text-blue-300"
                           }`}
                         >
-                          {notif.target_type === "OFFLINE_SYNC"
+                          {notif.target_type === "OFFLINE_SYNC" || notif.target_type === "SYNC"
                             ? "ĐỒNG BỘ NGOẠI TUYẾN"
-                            : notif.target_type || "Hệ thống"}
+                            : notif.target_type === "TRIP"
+                              ? "CHUYẾN XE"
+                              : notif.target_type === "INCIDENT"
+                                ? "SỰ CỐ"
+                                : notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT"
+                                  ? "CA LÀM VIỆC"
+                                  : notif.target_type === "ORDER"
+                                    ? "ĐƠN HÀNG"
+                                    : "HỆ THỐNG"}
                         </span>
                         {!isRead && (
                           <span
@@ -275,7 +283,7 @@ export default function DriverNotificationsPage() {
                         isRead ? "font-normal text-slate-300" : "font-bold text-white"
                       }`}
                     >
-                      {notif.message}
+                      {String(notif.message || "").replace(/^(?:\[(?:MSG\d+|ORDER:\d+|TRIP:\d+|STOP:\d+|SHIFT:\d+)\]\s*)+/g, "")}
                     </p>
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
                       <span className="flex items-center gap-1">

@@ -63,7 +63,7 @@ const decideClaim = async (req, res) => {
     const isNeedInfo = claim.status === 'NEED_INFO';
     const isApprove = claim.status === 'APPROVED';
     const msg = isNeedInfo
-      ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin (MSG63).`
+      ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin.`
       : isApprove
       ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện khách hàng.`
       : `Đã từ chối yêu cầu bồi thường${email_result?.sent ? ` và gửi email tới ${email_result.customer_email}` : ''} — Chờ Điều phối viên gọi điện thông báo khách hàng.`;
@@ -111,29 +111,28 @@ const sendIncidentDecisionEmail = async (req, res) => {
     }
     const incident = mapIncidentRelations(rawIncident);
 
+    // Đơn của khách nhận email: đơn trong claim của sự cố; chưa có claim thì xác định từ điểm dừng / chuyến 1 đơn.
+    // Không lấy "đơn đầu tiên trên chuyến" vì chuyến gom nhiều đơn sẽ gửi nhầm khách.
+    const latestClaim = (rawIncident.compensation_claims || [])[0] || null;
+    const targetOrderId = latestClaim?.order_id
+      || (await claimService.resolveIncidentOrderId(rawIncident)).orderId;
+
     let orderForEmail = null;
-    if (incident.trip_id) {
-      const stop = await prisma.trip_stops.findFirst({
-        where: {
-          trip_id: BigInt(incident.trip_id),
-          order_id: { not: null }
-        },
+    if (targetOrderId) {
+      const ord = await prisma.orders.findUnique({
+        where: { id: BigInt(targetOrderId) },
         select: {
-          orders: {
-            select: {
-              id: true,
-              order_code: true,
-              agreed_price: true,
-              tracking_token: true,
-              receiver_name: true,
-              order_notes: true,
-              customers: { select: { company_name: true, contact_person: true, email: true, phone: true } },
-              order_cargos: { select: { cargo_name: true, quantity: true, unit: true, actual_weight_kg: true, declared_value: true } }
-            }
-          }
+          id: true,
+          order_code: true,
+          agreed_price: true,
+          tracking_token: true,
+          receiver_name: true,
+          order_notes: true,
+          customers: { select: { company_name: true, contact_person: true, email: true, phone: true } },
+          order_cargos: { select: { cargo_name: true, quantity: true, unit: true, actual_weight_kg: true, declared_value: true } }
         }
       });
-      orderForEmail = stop?.orders ? mapOrderSummaryAliases(stop.orders) : null;
+      orderForEmail = ord ? mapOrderSummaryAliases(ord) : null;
     }
 
     const meta = orderForEmail ? parseOrderMeta(orderForEmail) : {};
@@ -317,7 +316,7 @@ const recordDispatcherClaimCall = async (req, res) => {
     const dispatcherId = req.user?.id || 1;
     const claim = await claimService.recordDispatcherCall(id, req.body, dispatcherId);
     const msg = claim.status === 'CLOSED_REJECTED'
-      ? `Đã ghi nhận cuộc gọi thông báo từ chối cho khách và đóng hồ sơ ${claim.claim_code} (CLOSED_REJECTED).`
+      ? `Đã ghi nhận cuộc gọi thông báo từ chối cho khách và đóng hồ sơ ${claim.claim_code}.`
       : `Đã ghi nhận cuộc gọi với khách hàng cho ${claim.claim_code} — Quản lý có thể tiến hành ghi nhận thanh toán.`;
     return res.json({ message: msg, claim });
   } catch (error) {

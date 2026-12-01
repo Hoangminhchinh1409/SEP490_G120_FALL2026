@@ -185,9 +185,9 @@ export function FleetTruckModal({
             <Select
               className="h-10"
               options={[
-                { value: 'AVAILABLE', label: 'Sẵn sàng (Available)' },
-                { value: 'MAINTENANCE', label: 'Bảo dưỡng (Maintenance)' },
-                { value: 'INACTIVE', label: 'Ngưng hoạt động (Inactive)' }
+                { value: 'AVAILABLE', label: 'Sẵn sàng' },
+                { value: 'MAINTENANCE', label: 'Bảo dưỡng' },
+                { value: 'INACTIVE', label: 'Ngưng hoạt động' }
               ]}
             />
           </Form.Item>
@@ -319,11 +319,11 @@ export function FleetDriverModal({
             <Select
               className="h-10"
               options={[
-                { value: 'ACTIVE', label: 'Hoạt động (Active)' },
-                { value: 'INACTIVE', label: 'Tạm dừng (Inactive)' },
-                { value: 'RESTING', label: 'Đang nghỉ (Resting)' },
+                { value: 'ACTIVE', label: 'Hoạt động' },
+                { value: 'INACTIVE', label: 'Tạm dừng' },
+                { value: 'RESTING', label: 'Đang nghỉ' },
                 ...(String(editingDriver?.status || '').trim().toUpperCase().replace(/\s+/g, '_') === 'ON_TRIP'
-                  ? [{ value: 'ON_TRIP', label: 'Đang chạy chuyến (On Trip)', disabled: true }]
+                  ? [{ value: 'ON_TRIP', label: 'Đang chạy chuyến', disabled: true }]
                   : [])
               ]}
             />

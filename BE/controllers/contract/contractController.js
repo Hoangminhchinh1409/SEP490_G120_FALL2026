@@ -346,7 +346,7 @@ const updateVendorStatus = async (req, res) => {
       status === 'APPROVED'
         ? 'Đã phê duyệt nhà xe đối tác thành công (Có thể nhận chuyến).'
         : status === 'SUSPENDED'
-          ? 'Đã đình chỉ nhà xe đối tác (Dispatcher sẽ không thể gán đơn).'
+          ? 'Đã đình chỉ nhà xe đối tác (Điều phối viên sẽ không thể gán đơn).'
           : 'Đã chuyển trạng thái nhà xe về Chờ duyệt.';
 
     return res.json({ message: msg, vendor: serializePrisma(updatedVendor) });

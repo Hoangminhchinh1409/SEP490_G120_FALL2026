@@ -339,7 +339,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
         userAccountId: dispId,
         targetType: "ORDER",
         targetId: stop.order_id,
-        message: `[MSG47] Khách không nhận hàng của đơn ${orderCode}. Hãy điều tài xế về kho ALS.`,
+        message: `Khách không nhận hàng của đơn ${orderCode}. Hãy điều tài xế về kho ALS.`,
       })
       .catch(() => {});
   }
@@ -357,7 +357,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
   return {
     success: true,
     code: "MSG47",
-    message: "Đã ghi nhận khách không nhận hàng và gửi cảnh báo MSG47 cho Điều phối viên.",
+    message: "Đã ghi nhận khách không nhận hàng và gửi cảnh báo cho Điều phối viên.",
   };
 };
 

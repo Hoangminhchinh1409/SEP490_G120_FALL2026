@@ -118,9 +118,9 @@ export default function ClaimDetailModal({
           {/* 3. Hợp đồng & Hạn mức (BR-37) */}
           <div className="p-3.5 bg-surface-container-low rounded-xl border border-surface-container space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-primary uppercase text-[11px]">3. Hợp đồng &amp; Giới hạn trách nhiệm (BR-37)</span>
+              <span className="font-bold text-primary uppercase text-[11px]">3. Hợp đồng &amp; Giới hạn trách nhiệm</span>
               <span className="font-mono font-bold text-primary">
-                {selectedClaim.contract?.contract_number || 'Khách vãng lai (Trần mặc định 500M)'}
+                {selectedClaim.contract?.contract_number || 'Khách vãng lai (Trần mặc định 500 triệu)'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -131,13 +131,13 @@ export default function ClaimDetailModal({
               <Alert
                 type="warning"
                 showIcon
-                title={`Số tiền yêu cầu (${Number(selectedClaim.amount || 0).toLocaleString('vi-VN')} đ) vượt giới hạn trách nhiệm. Nếu duyệt phải nhập lý do ngoại lệ (MSG56).`}
+                title={`Số tiền yêu cầu (${Number(selectedClaim.amount || 0).toLocaleString('vi-VN')} đ) vượt giới hạn trách nhiệm. Nếu duyệt phải nhập lý do ngoại lệ.`}
                 className="rounded-lg"
               />
             )}
           </div>
 
-          {/* 4. Nội dung Claim & Sự cố liên quan */}
+          {/* 4. Nội dung yêu cầu & Sự cố liên quan */}
           <div className="p-3.5 bg-surface-container-low rounded-xl border border-surface-container space-y-2">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="font-bold text-primary uppercase text-[11px]">4. Chi tiết yêu cầu &amp; Sự cố liên quan</span>
@@ -147,7 +147,7 @@ export default function ClaimDetailModal({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>Nguồn: <strong>{selectedClaim.source_display}</strong></div>
-              <div>Phân loại: <strong>{selectedClaim.claim_type || 'Damage'}</strong></div>
+              <div>Phân loại: <strong>{selectedClaim.claim_type === 'Shortage' ? 'Thiếu hụt số lượng' : selectedClaim.claim_type === 'Loss' ? 'Thất lạc / Mất hàng' : selectedClaim.claim_type === 'Damage' || !selectedClaim.claim_type ? 'Hư hỏng hàng hóa' : selectedClaim.claim_type}</strong></div>
             </div>
             {selectedClaim.incident_code && (
               <div className="p-2.5 bg-surface-container-lowest rounded-lg border border-surface-container text-[11px]">
@@ -155,7 +155,7 @@ export default function ClaimDetailModal({
               </div>
             )}
             <div className="p-2.5 bg-surface-container-lowest rounded-lg border border-surface-container">
-              <b>Mô tả thiệt hại / Lý do Claim:</b> {selectedClaim.reason}
+              <b>Mô tả thiệt hại / Lý do khiếu nại:</b> {selectedClaim.reason}
             </div>
           </div>
 
@@ -187,7 +187,7 @@ export default function ClaimDetailModal({
             <div className="p-3.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-1.5">
               <div className="font-bold text-blue-900 uppercase text-[11px]">6. Kết quả thẩm định của Quản lý</div>
               {selectedClaim.assessment_result && (
-                <div><b>Kết quả giám định (Assessment):</b> {selectedClaim.assessment_result}</div>
+                <div><b>Kết quả giám định:</b> {selectedClaim.assessment_result}</div>
               )}
               {Number(selectedClaim.approved_amount || 0) > 0 && (
                 <div>
@@ -195,7 +195,7 @@ export default function ClaimDetailModal({
                   <span className="font-mono font-bold text-emerald-700">
                     {Number(selectedClaim.approved_amount).toLocaleString('vi-VN')} đ
                   </span>
-                  {selectedClaim.outcome && ` · Phương án: ${selectedClaim.outcome}`}
+                  {selectedClaim.outcome && ` · Phương án: ${selectedClaim.outcome === 'COMPANY_RECOVERY' ? 'ALS thu hồi hàng & Bồi thường 100%' : selectedClaim.outcome === 'CUSTOMER_RETAIN' ? 'Khách giữ hàng & Bồi thường phần hỏng' : selectedClaim.outcome}`}
                 </div>
               )}
               {selectedClaim.rejection_reason && (
@@ -217,7 +217,7 @@ export default function ClaimDetailModal({
                 <PhoneCall size={14} /> Đã gọi điện thông báo khách hàng
               </div>
               <div>
-                Người gọi: <strong>{selectedClaim.called_by_name || 'Điều phối viên'}</strong> · SĐT: <strong className="font-mono">{selectedClaim.call_contact_phone || 'N/A'}</strong> · Lúc: <strong>{new Date(selectedClaim.called_at).toLocaleString('vi-VN')}</strong>
+                Người gọi: <strong>{selectedClaim.called_by_name || 'Điều phối viên'}</strong> · SĐT: <strong className="font-mono">{selectedClaim.call_contact_phone || 'Chưa có'}</strong> · Lúc: <strong>{new Date(selectedClaim.called_at).toLocaleString('vi-VN')}</strong>
               </div>
               <div>Nội dung / Lý do cuộc gọi: <strong>{selectedClaim.call_note}</strong></div>
               {selectedStatus === 'APPROVED' && !canRecordPaymentForSelected && (
@@ -239,7 +239,7 @@ export default function ClaimDetailModal({
               type="info"
               showIcon
               title="Đang chờ Điều phối viên gọi điện xác nhận với khách hàng"
-              description="Theo quy trình BF-04, Điều phối viên cần gọi điện cho khách hàng và ghi nhận cuộc gọi trước khi Quản lý thực hiện ghi nhận thanh toán bồi thường."
+              description="Điều phối viên cần gọi điện cho khách hàng và ghi nhận cuộc gọi trước khi Quản lý thực hiện ghi nhận thanh toán bồi thường."
               className="rounded-xl"
             />
           )}
@@ -248,7 +248,7 @@ export default function ClaimDetailModal({
           {canRecordPaymentForSelected && (
             <div className="p-4 bg-emerald-50/70 rounded-xl border-2 border-emerald-300 space-y-3">
               <div className="font-bold text-emerald-950 uppercase text-[11px] flex items-center gap-1.5">
-                <CreditCard size={15} /> Quản lý: Ghi nhận Thanh toán Bồi thường &amp; Chứng từ (BF-04)
+                <CreditCard size={15} /> Quản lý: Ghi nhận Thanh toán Bồi thường &amp; Chứng từ
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -340,8 +340,8 @@ export default function ClaimDetailModal({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>Số tiền chi trả: <strong className="font-mono text-emerald-700">{Number(selectedClaim.approved_amount || selectedClaim.amount || 0).toLocaleString('vi-VN')} đ</strong></div>
-                <div>Mã giao dịch (UNC): <strong className="font-mono">{selectedClaim.transaction_code || 'N/A'}</strong></div>
-                <div>Ngày chuyển khoản: <strong>{selectedClaim.payment_date || 'N/A'}</strong></div>
+                <div>Mã giao dịch (UNC): <strong className="font-mono">{selectedClaim.transaction_code || 'Chưa cập nhật'}</strong></div>
+                <div>Ngày chuyển khoản: <strong>{selectedClaim.payment_date || 'Chưa cập nhật'}</strong></div>
                 <div>Người ghi nhận: <strong>{selectedClaim.paid_by_name || 'Quản lý'}</strong></div>
               </div>
               {selectedClaim.payment_note && <div><b>Ghi chú chi trả:</b> {selectedClaim.payment_note}</div>}
@@ -358,7 +358,7 @@ export default function ClaimDetailModal({
               )}
               {selectedStatus === 'PAID' ? (
                 <div className="text-cyan-900 font-semibold pt-1">
-                  ⏳ Đang chờ khách hàng xác nhận đã nhận tiền trên Tracking Page
+                  ⏳ Đang chờ khách hàng xác nhận đã nhận tiền trên trang tra cứu
                   {selectedClaim.auto_close_deadline ? ` (tự động đóng lúc ${new Date(selectedClaim.auto_close_deadline).toLocaleString('vi-VN')})` : ' (tự động đóng sau 7 ngày)'}.
                 </div>
               ) : (
@@ -375,7 +375,7 @@ export default function ClaimDetailModal({
             <div className="p-4 bg-white rounded-xl border-2 border-primary/20 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
                 <span className="font-bold text-primary uppercase text-[11px]">
-                  Quyết định của Quản lý (Manager Review)
+                  Quyết định của Quản lý
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -393,7 +393,7 @@ export default function ClaimDetailModal({
                     className={decisionMode === 'NEED_INFO' ? 'bg-amber-600 hover:bg-amber-700' : 'border-amber-400 text-amber-700'}
                     onClick={() => setDecisionMode('NEED_INFO')}
                   >
-                    Yêu cầu bổ sung (MSG63)
+                    Yêu cầu bổ sung hồ sơ
                   </Button>
                   <Button
                     size="small"
@@ -408,7 +408,7 @@ export default function ClaimDetailModal({
               </div>
 
               <div>
-                <label className="font-bold text-primary block mb-1">Kết quả giám định / Đánh giá (Assessment Result):</label>
+                <label className="font-bold text-primary block mb-1">Kết quả giám định / Đánh giá:</label>
                 <Input.TextArea
                   rows={2}
                   value={assessmentResult}
@@ -419,7 +419,7 @@ export default function ClaimDetailModal({
 
               {decisionMode === 'NEED_INFO' ? (
                 <div>
-                  <label className="font-bold text-amber-800 block mb-1">Nội dung yêu cầu bổ sung chứng từ / biên bản (MSG63) *:</label>
+                  <label className="font-bold text-amber-800 block mb-1">Nội dung yêu cầu bổ sung chứng từ / biên bản *:</label>
                   <Input.TextArea
                     rows={3}
                     value={claimComment}
@@ -442,7 +442,7 @@ export default function ClaimDetailModal({
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-primary block mb-1">Phương án xử lý (Outcome) *</label>
+                      <label className="font-bold text-primary block mb-1">Phương án xử lý *</label>
                       <Select className="w-full" value={outcome} onChange={setOutcome}>
                         <Select.Option value="CUSTOMER_RETAIN">Khách giữ hàng &amp; Bồi thường phần hỏng</Select.Option>
                         <Select.Option value="COMPANY_RECOVERY">ALS thu hồi hàng &amp; Bồi thường 100%</Select.Option>
@@ -542,7 +542,7 @@ export default function ClaimDetailModal({
                   {decisionMode === 'APPROVE'
                     ? 'Xác nhận Phê duyệt (Chờ ĐPV gọi khách)'
                     : decisionMode === 'NEED_INFO'
-                      ? 'Gửi yêu cầu bổ sung (MSG63)'
+                      ? 'Gửi yêu cầu bổ sung'
                       : 'Xác nhận Từ chối (Chờ ĐPV gọi khách)'}
                 </Button>
               </div>
@@ -554,7 +554,7 @@ export default function ClaimDetailModal({
             <div className="p-4 bg-amber-50/70 rounded-xl border-2 border-amber-300 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-amber-950 uppercase text-[11px] flex items-center gap-1.5">
-                  <PhoneCall size={15} /> Điều phối viên: Gọi điện thông báo khách hàng &amp; Ghi nhận kết quả (BF-04)
+                  <PhoneCall size={15} /> Điều phối viên: Gọi điện thông báo khách hàng &amp; Ghi nhận kết quả
                 </span>
                 {(callContactPhone || selectedClaim.contact_phone) && (
                   <a
@@ -571,7 +571,7 @@ export default function ClaimDetailModal({
                 showIcon
                 title={
                   selectedStatus === 'REJECTED'
-                    ? 'Hồ sơ này đang bị TỪ CHỐI. Sau khi bạn ghi nhận cuộc gọi thông báo lý do cho khách hàng, hồ sơ sẽ tự động ĐÓNG (CLOSED_REJECTED).'
+                    ? 'Hồ sơ này đang bị TỪ CHỐI. Sau khi bạn ghi nhận cuộc gọi thông báo lý do cho khách hàng, hồ sơ sẽ tự động đóng.'
                     : 'Hồ sơ này đã được PHÊ DUYỆT. Sau khi bạn ghi nhận cuộc gọi xác nhận với khách hàng, Quản lý mới có thể ghi nhận thanh toán.'
                 }
                 className="rounded-lg text-xs"

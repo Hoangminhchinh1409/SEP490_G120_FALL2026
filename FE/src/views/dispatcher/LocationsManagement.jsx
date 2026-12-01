@@ -417,7 +417,7 @@ export default function LocationsManagement() {
                 name="lat"
                 label={
                   <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
-                    <Lock size={11} className="text-emerald-600" /> Vĩ độ tự động (Lat)
+                    <Lock size={11} className="text-emerald-600" /> Vĩ độ tự động
                   </span>
                 }
                 rules={[{ required: true, message: 'Chọn địa chỉ VietMap để lấy Vĩ độ' }]}
@@ -430,7 +430,7 @@ export default function LocationsManagement() {
                 name="lng"
                 label={
                   <span className="text-xs font-bold text-gray-700 flex items-center gap-1">
-                    <Lock size={11} className="text-emerald-600" /> Kinh độ tự động (Lng)
+                    <Lock size={11} className="text-emerald-600" /> Kinh độ tự động
                   </span>
                 }
                 rules={[{ required: true, message: 'Chọn địa chỉ VietMap để lấy Kinh độ' }]}

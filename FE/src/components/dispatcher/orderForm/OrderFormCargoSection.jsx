@@ -174,7 +174,7 @@ export default function OrderFormCargoSection({
 
               <div className="mt-2.5 pt-2 border-t border-dashed border-gray-200">
                 <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                  Giá trị hàng khai báo (VNĐ - tùy chọn, làm căn cứ bồi thường BR-27)
+                  Giá trị hàng khai báo (VNĐ - tùy chọn, làm căn cứ bồi thường)
                 </label>
                 <InputNumber
                   className="w-full text-xs"

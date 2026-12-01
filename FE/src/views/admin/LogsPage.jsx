@@ -338,7 +338,7 @@ export default function LogsPage() {
             <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
               <FileText size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Nhật ký Hoạt động (Activity Logs)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Nhật ký Hoạt động</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Ghi nhận vết thao tác toàn hệ thống theo thời gian thực (Dữ liệu chỉ thêm mới <b>Append-only</b> đảm bảo tính toàn vẹn và bảo mật).
@@ -408,7 +408,7 @@ export default function LogsPage() {
             { value: 'APPROVE_CLAIM', label: 'Duyệt bồi thường' },
             { value: 'REJECT_CLAIM', label: 'Từ chối bồi thường' },
             { value: 'UPDATE_SETTING', label: 'Cập nhật cấu hình' },
-            { value: 'UPDATE_SYSTEM_SETTINGS', label: 'Cập nhật cấu hình (Bulk)' },
+            { value: 'UPDATE_SYSTEM_SETTINGS', label: 'Cập nhật cấu hình hàng loạt' },
             { value: 'SYSTEM_INIT', label: 'Khởi tạo hệ thống' }
           ]}
         />
@@ -425,7 +425,7 @@ export default function LogsPage() {
             { value: 'USER', label: 'Người dùng (USER)' },
             { value: 'ORDER', label: 'Đơn hàng (ORDER)' },
             { value: 'TRIP', label: 'Chuyến xe (TRIP)' },
-            { value: 'INCIDENT', label: 'Sự cố (INCIDENT)' },
+            { value: 'INCIDENT', label: 'Sự cố' },
             { value: 'COMPENSATION_CLAIM', label: 'Bồi thường (CLAIM)' },
             { value: 'SYSTEM', label: 'Hệ thống (SYSTEM)' }
           ]}

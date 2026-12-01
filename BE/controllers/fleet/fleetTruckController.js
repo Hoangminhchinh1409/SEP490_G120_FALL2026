@@ -33,7 +33,7 @@ const createFleetTruck = async (req, res) => {
     // BR-29: Dispatcher không có quyền tạo/sửa/xóa phương tiện (chỉ Manager/Admin)
     if (Number(req.user?.role_id) === 3 || String(req.user?.role || '').toUpperCase() === 'DISPATCHER') {
       return res.status(403).json({
-        message: 'Điều phối viên chỉ có quyền xem thông tin đội xe, không được thêm/chỉnh sửa xe (BR-29).',
+        message: 'Điều phối viên chỉ có quyền xem thông tin đội xe, không được thêm/chỉnh sửa xe.',
         code: 'MSG_FORBIDDEN'
       });
     }
@@ -51,7 +51,7 @@ const updateFleetTruck = async (req, res) => {
   try {
     if (Number(req.user?.role_id) === 3 || String(req.user?.role || '').toUpperCase() === 'DISPATCHER') {
       return res.status(403).json({
-        message: 'Điều phối viên chỉ có quyền xem thông tin đội xe, không được thêm/chỉnh sửa xe (BR-29).',
+        message: 'Điều phối viên chỉ có quyền xem thông tin đội xe, không được thêm/chỉnh sửa xe.',
         code: 'MSG_FORBIDDEN'
       });
     }

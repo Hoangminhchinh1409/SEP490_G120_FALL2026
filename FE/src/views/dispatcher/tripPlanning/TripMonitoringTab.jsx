@@ -363,7 +363,7 @@ export default function TripMonitoringTab({
                 Có {refusedOrdersOnTrips.length} đơn hàng bị khách từ chối nhận tại điểm giao — Hãy điều tài xế về Kho ALS!
               </h4>
               <p className="text-xs text-red-800 mt-0.5 m-0">
-                Chọn Kho ALS để thêm điểm dừng hoàn hàng cho tài xế trên Driver PWA, hoặc xác nhận đóng đơn sau khi hàng đã hạ xuống kho lưu giữ ALS.
+                Chọn Kho ALS để thêm điểm dừng hoàn hàng cho tài xế trên ứng dụng Tài xế, hoặc xác nhận đóng đơn sau khi hàng đã hạ xuống kho lưu giữ ALS.
               </p>
             </div>
           </div>
@@ -463,7 +463,7 @@ export default function TripMonitoringTab({
               </div>
               <div>
                 <h4 className="font-bold text-orange-950 text-sm">
-                  Cần đổi tài xế (Re-assign): Có {leaveReassignments.length} chuyến xe có tài xế được Quản lý duyệt nghỉ đột xuất!
+                  Cần đổi tài xế: Có {leaveReassignments.length} chuyến xe có tài xế được Quản lý duyệt nghỉ đột xuất!
                 </h4>
                 <p className="text-xs text-orange-800 mt-0.5">
                   Vui lòng chọn tài xế thay thế để kịp tiến độ xuất phát và giữ nguyên kế hoạch vận tải.
@@ -621,9 +621,9 @@ export default function TripMonitoringTab({
               placeholder="Lọc theo trạng thái"
             >
               <Option value="ALL">Tất cả trạng thái chuyến</Option>
-              <Option value="IN_TRANSIT">Đang chạy trên đường (In-Transit)</Option>
-              <Option value="LATE_RISK">Cảnh báo trễ giờ (Late-risk)</Option>
-              <Option value="INCIDENT">Đang gặp sự cố (Incident)</Option>
+              <Option value="IN_TRANSIT">Đang chạy trên đường</Option>
+              <Option value="LATE_RISK">Cảnh báo trễ giờ</Option>
+              <Option value="INCIDENT">Đang gặp sự cố</Option>
               <Option value="COMPLETED">Đã hoàn thành giao hàng</Option>
               <Option value="CANCELLED">Đã hủy chuyến</Option>
             </Select>

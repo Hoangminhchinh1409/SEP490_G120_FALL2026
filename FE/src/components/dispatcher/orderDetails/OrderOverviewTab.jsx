@@ -91,7 +91,7 @@ export default function OrderOverviewTab({
         status: vendorTargetStatus,
         note: vendorNote
       });
-      message.success(res?.message || `Đã cập nhật trạng thái Vendor sang ${vendorTargetStatus}`);
+      message.success(res?.message || 'Đã cập nhật trạng thái đơn nhà xe đối tác');
       onUpdateOrder?.({
         ...order,
         status: vendorTargetStatus
@@ -101,7 +101,7 @@ export default function OrderOverviewTab({
         window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
       }
     } catch (err) {
-      message.error(err?.message || 'Lỗi khi cập nhật trạng thái đơn Vendor');
+      message.error(err?.message || 'Lỗi khi cập nhật trạng thái đơn nhà xe đối tác');
     } finally {
       setVendorUpdating(false);
     }
@@ -207,7 +207,7 @@ export default function OrderOverviewTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="font-bold text-indigo-950 text-sm m-0">
-                Đơn hàng đang giao Vendor vận chuyển {order.vendor_name ? `(${order.vendor_name})` : ''}
+                Đơn hàng đang giao nhà xe đối tác vận chuyển {order.vendor_name ? `(${order.vendor_name})` : ''}
               </h4>
               <p className="text-xs text-indigo-700 m-0 mt-0.5">
                 Mã vận đơn đối tác: <b>{order.vendor_tracking_code || 'Chưa có'}</b> — Cập nhật tiến độ thủ công khi đối tác báo trạng thái.
@@ -222,16 +222,16 @@ export default function OrderOverviewTab({
                 onChange={setVendorTargetStatus}
                 className="sm:w-56"
                 options={[
-                  { value: 'PICKED_UP', label: 'PICKED_UP — Đã lấy hàng' },
-                  { value: 'IN_TRANSIT', label: 'IN_TRANSIT — Đang vận chuyển' },
-                  { value: 'DELIVERED', label: 'DELIVERED — Đã giao thành công' },
-                  { value: 'DELIVERED_EXCEPTION', label: 'DELIVERED_EXCEPTION — Sự cố / Từ chối' }
+                  { value: 'PICKED_UP', label: 'Đã lấy hàng' },
+                  { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },
+                  { value: 'DELIVERED', label: 'Đã giao thành công' },
+                  { value: 'DELIVERED_EXCEPTION', label: 'Giao hàng ngoại lệ / Từ chối' }
                 ]}
               />
               <Input
                 value={vendorNote}
                 onChange={(e) => setVendorNote(e.target.value)}
-                placeholder="Ghi chú từ đối tác Vendor / Link POD..."
+                placeholder="Ghi chú từ nhà xe đối tác / Đường dẫn biên bản giao hàng..."
                 className="flex-1 text-xs"
               />
               <Button
@@ -240,7 +240,7 @@ export default function OrderOverviewTab({
                 onClick={handleManualVendorStatusUpdate}
                 className="bg-indigo-600 hover:bg-indigo-700 text-xs font-bold"
               >
-                Cập nhật trạng thái Vendor
+                Cập nhật trạng thái nhà xe
               </Button>
             </div>
           )}

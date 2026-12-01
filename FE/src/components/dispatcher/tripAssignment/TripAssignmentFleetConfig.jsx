@@ -173,7 +173,7 @@ export default function TripAssignmentFleetConfig({
         <div className="p-2.5 bg-red-50 border border-red-300 rounded text-[11px] text-red-900 flex items-center gap-1.5">
           <AlertTriangle size={14} className="text-red-600 shrink-0" />
           <span>
-            Cảnh báo quá tải (BR-12 / MSG34): Khối lượng thực tế (<b>{(Number(actualWeight) || 0).toLocaleString()} kg</b>) vượt tải trọng xe đang chọn (<b>{selectedTruckSpec.maxPayloadKg.toLocaleString()} kg</b>).
+            Cảnh báo quá tải: Khối lượng thực tế (<b>{(Number(actualWeight) || 0).toLocaleString()} kg</b>) vượt tải trọng xe đang chọn (<b>{selectedTruckSpec.maxPayloadKg.toLocaleString()} kg</b>).
             {vehicleAnalysis?.recommendedSpec?.label ? (
               <> Đề xuất chọn <b>{vehicleAnalysis.recommendedSpec.label}</b>!</>
             ) : null}
@@ -185,7 +185,7 @@ export default function TripAssignmentFleetConfig({
         <div className="p-2.5 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-900 flex items-center gap-1.5">
           <AlertTriangle size={14} className="text-amber-600 shrink-0" />
           <span>
-            <b>MSG43:</b> Thời gian chạy dự kiến <b>{totalTripHours.toFixed(1)} giờ</b> (&gt; 8 giờ) – đề xuất bố trí 2 tài xế.
+            <b>Lưu ý ca dài:</b> Thời gian chạy dự kiến <b>{totalTripHours.toFixed(1)} giờ</b> (&gt; 8 giờ) – đề xuất bố trí 2 tài xế.
           </span>
         </div>
       )}

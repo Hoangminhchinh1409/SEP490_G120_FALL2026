@@ -53,7 +53,7 @@ export default function AdminDashboard() {
       setMaintenanceMode(resolveMaintenanceMode(statsData, settingsList));
     } catch (error) {
       console.error('Lỗi tải dữ liệu Dashboard:', error);
-      message.error(error.message || 'Không thể tải thống kê Dashboard');
+      message.error(error.message || 'Không thể tải thống kê tổng quan');
     } finally {
       setLoading(false);
     }
@@ -76,7 +76,7 @@ export default function AdminDashboard() {
       } catch (error) {
         if (!ignore) {
           console.error('Lỗi tải dữ liệu Dashboard:', error);
-          message.error(error.message || 'Không thể tải thống kê Dashboard');
+          message.error(error.message || 'Không thể tải thống kê tổng quan');
         }
       } finally {
         if (!ignore) {
@@ -373,7 +373,7 @@ export default function AdminDashboard() {
                 <Clock size={18} />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Truy vết Audit</span>
               </div>
-              <div className="text-lg font-bold text-slate-800">Append-Only</div>
+              <div className="text-lg font-bold text-slate-800">Chỉ ghi bổ sung</div>
               <div className="text-xs text-purple-600 font-semibold mt-1 flex items-center gap-1">
                 <CheckCircle2 size={13} /> Bất biến & Tự động
               </div>
@@ -441,10 +441,10 @@ export default function AdminDashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Clock size={18} className="text-purple-600" /> Nhật ký Thao tác Gần đây (Recent Activity Logs)
+              <Clock size={18} className="text-purple-600" /> Nhật ký Thao tác Gần đây
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Toàn bộ các tác vụ của người dùng được tự động ghi nhận vết (Audit Trail) để đảm bảo tính minh bạch và an toàn.
+              Toàn bộ các tác vụ của người dùng được tự động ghi nhận lịch sử để đảm bảo tính minh bạch và an toàn.
             </p>
           </div>
           <Link href="/admin/logs">

@@ -142,7 +142,7 @@ export default function IncidentEmailPreviewModal({
         {/* Header giả lập trình đọc Email */}
         <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] space-y-1 text-slate-600">
           <div className="flex flex-wrap justify-between gap-2">
-            <span><b>Từ:</b> ALS NEXLOG Claims &lt;claims@nexlog.vn&gt;</span>
+            <span><b>Từ:</b> Bộ phận Bồi thường ALS NEXLOG &lt;claims@nexlog.vn&gt;</span>
             <span><b>Đến:</b> <span className="font-mono text-primary font-semibold">{customerEmailDisplay || 'Chưa có email'}</span></span>
           </div>
           <div>
@@ -165,7 +165,7 @@ export default function IncidentEmailPreviewModal({
                 style={{ background: 'linear-gradient(135deg, #0f172a 0%, #0d9488 55%, #059669 100%)' }}
               >
                 <div className="text-[10px] font-bold tracking-[2px] uppercase opacity-85 mb-1.5">
-                  ALS — NEXLOG SUPPLY CHAIN SOLUTION
+                  CÔNG TY CỔ PHẦN LOGISTICS HÀNG KHÔNG (ALS) — HỆ THỐNG NEXLOG
                 </div>
                 <h3 className="text-lg font-extrabold tracking-wide m-0 text-white">
                   THÔNG BÁO PHÊ DUYỆT BỒI THƯỜNG HÀNG HÓA
@@ -297,7 +297,7 @@ export default function IncidentEmailPreviewModal({
                 style={{ background: 'linear-gradient(135deg, #450a0a 0%, #991b1b 50%, #dc2626 100%)' }}
               >
                 <div className="text-[10px] font-bold tracking-[2px] uppercase opacity-85 mb-1.5">
-                  ALS — NEXLOG SUPPLY CHAIN SOLUTION
+                  CÔNG TY CỔ PHẦN LOGISTICS HÀNG KHÔNG (ALS) — HỆ THỐNG NEXLOG
                 </div>
                 <h3 className="text-lg font-extrabold tracking-wide m-0 text-white">
                   THÔNG BÁO KẾT QUẢ THẨM ĐỊNH SỰ CỐ &amp; BỒI THƯỜNG
@@ -322,7 +322,7 @@ export default function IncidentEmailPreviewModal({
                     Công ty TNHH Vận tải &amp; Logistics Hàng không ALS (NEXLOG) trân trọng cảm ơn Quý khách đã phản ánh và phối hợp cung cấp thông tin đối với sự cố phát sinh trên đơn hàng <b>#{orderCode}</b>.
                   </p>
                   <p className="m-0">
-                    Sau khi tiến hành rà soát toàn diện hồ sơ pháp lý, dữ liệu giám sát hành trình GPS và đối chiếu bằng chứng hình ảnh 3 khâu (Pickup – Niêm phong chì – POD giao hàng), Ban Thẩm định Sự cố ALS xin thông báo <b>chưa đủ cơ sở chấp thuận yêu cầu bồi thường</b> với căn cứ chi tiết như sau:
+                    Sau khi tiến hành rà soát toàn diện hồ sơ pháp lý, dữ liệu giám sát hành trình GPS và đối chiếu bằng chứng hình ảnh 3 khâu (nhận hàng – niêm phong chì – bàn giao hàng hóa), Ban Thẩm định Sự cố ALS xin thông báo <b>chưa đủ cơ sở chấp thuận yêu cầu bồi thường</b> với căn cứ chi tiết như sau:
                   </p>
                 </div>
 
@@ -373,7 +373,7 @@ export default function IncidentEmailPreviewModal({
                   <div>
                     <b className="block text-red-900">• Kết luận đối chiếu chứng từ:</b>
                     <p className="m-0 mt-0.5 text-red-800">
-                      Đã kiểm tra chéo ảnh chụp lúc nhận hàng (Pickup), tình trạng nguyên vẹn của tem niêm phong chì (Seal) và biên bản bàn giao thực tế (POD).
+                      Đã kiểm tra chéo ảnh chụp lúc nhận hàng, tình trạng nguyên vẹn của tem niêm phong chì và biên bản bàn giao thực tế.
                     </p>
                   </div>
                 </div>

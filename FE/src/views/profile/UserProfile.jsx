@@ -360,7 +360,7 @@ export default function UserProfile() {
                 />
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-slate-500">Link Zalo</span>
+                <span className="mb-1.5 block text-xs font-medium text-slate-500">Đường dẫn Zalo</span>
                 <input
                   value={form.zalo_link}
                   onChange={(e) => handleChange("zalo_link", e.target.value)}

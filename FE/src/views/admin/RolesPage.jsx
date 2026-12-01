@@ -14,57 +14,57 @@ import { adminApi } from "../../api/adminApi";
 
 const PERMISSION_METADATA = {
   USER_ACCOUNT_MANAGE: {
-    module: "Tài khoản (Users)",
+    module: "Tài khoản",
     name: "Quản lý Tài khoản người dùng",
     defaultOwner: 1,
   },
   ROLES_PERMISSIONS_MANAGE: {
-    module: "Hệ thống (System)",
+    module: "Hệ thống",
     name: "Cấu hình Phân quyền & Vai trò",
     defaultOwner: 1,
   },
   ACTIVITY_LOG_VIEW: {
-    module: "Hệ thống (System)",
-    name: "Xem Nhật ký Hoạt động (Activity Logs)",
+    module: "Hệ thống",
+    name: "Xem Nhật ký Hoạt động",
     defaultOwner: 1,
   },
   SYSTEM_SETTINGS_MANAGE: {
-    module: "Hệ thống (System)",
-    name: "Cấu hình Tham số Hệ thống (Settings)",
+    module: "Hệ thống",
+    name: "Cấu hình Tham số Hệ thống",
     defaultOwner: 1,
   },
   ORDER_MANAGE: {
-    module: "Đơn hàng (Orders)",
+    module: "Đơn hàng",
     name: "Tạo, sửa và tiếp nhận Đơn hàng",
     defaultOwner: 3,
   },
   ORDER_ASSIGN: {
-    module: "Đơn hàng (Orders)",
+    module: "Đơn hàng",
     name: "Điều phối & Lập Kế hoạch Chuyến xe",
     defaultOwner: 3,
   },
   TRIP_MONITOR: {
-    module: "Vận hành (Trips)",
-    name: "Giám sát Hành trình Chuyến xe (GPS/Trip)",
+    module: "Vận hành chuyến",
+    name: "Giám sát Hành trình Chuyến xe GPS",
     defaultOwner: 3,
   },
   CONTRACT_MANAGE: {
-    module: "Hợp đồng (Contracts)",
-    name: "Quản lý Hợp đồng Vận chuyển Khách/Vendor",
+    module: "Hợp đồng",
+    name: "Quản lý Hợp đồng Vận chuyển Khách hàng / Nhà xe",
     defaultOwner: 3,
   },
   FLEET_MANAGE: {
-    module: "Đội xe (Fleet)",
+    module: "Đội xe",
     name: "Quản lý Thông tin Xe & Hồ sơ Tài xế",
     defaultOwner: 2,
   },
   DRIVER_SHIFT_MANAGE: {
-    module: "Đội xe (Fleet)",
+    module: "Đội xe",
     name: "Quản lý & Phê duyệt Ca trực Tài xế",
     defaultOwner: 2,
   },
   VENDOR_MANAGE: {
-    module: "Đối tác (Vendors)",
+    module: "Đối tác vận chuyển",
     name: "Quản lý & Phê duyệt Nhà xe Đối tác",
     defaultOwner: 2,
   },
@@ -74,7 +74,7 @@ const PERMISSION_METADATA = {
     defaultOwner: 2,
   },
   NEWS_MANAGE: {
-    module: "Truyền thông (News)",
+    module: "Truyền thông",
     name: "Viết & Xuất bản Tin tức Website",
     defaultOwner: 2,
   },
@@ -293,7 +293,7 @@ export default function RolesPage() {
           <Tooltip
             title={
               isChecked
-                ? `Được cấp quyền xem chéo: ${r.name} có thể vào xem dữ liệu ở chế độ CHỈ XEM (Read-only), không được chỉnh sửa.`
+                ? `Được cấp quyền xem chéo: ${r.name} có thể vào xem dữ liệu ở chế độ CHỈ XEM, không được chỉnh sửa.`
                 : `Bị chặn: ${r.name} không được phép truy cập chức năng này.`
             }
           >
@@ -345,12 +345,12 @@ export default function RolesPage() {
               <Shield size={22} />
             </div>
             <h1 className="text-2xl font-bold text-slate-800 tracking-tight">
-              Ma Trận Phân Quyền Vai Trò (Roles & Permissions)
+              Ma Trận Phân Quyền Vai Trò
             </h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Thiết lập quyền truy cập chức năng theo nguyên tắc: Quyền chủ quản
-            mặc định (Full) & Quyền truy cập chéo (Chỉ xem - Read-Only).
+            mặc định (Toàn quyền) &amp; Quyền truy cập chéo (Chỉ xem).
           </p>
         </div>
 
@@ -388,7 +388,7 @@ export default function RolesPage() {
           <div className="flex items-center gap-2 font-bold text-blue-900 text-sm">
             <Info size={16} className="text-blue-600" />
             <span>
-              Quy tắc Phân quyền Vai trò Doanh nghiệp (Enterprise RBAC):
+              Quy tắc Phân quyền Vai trò Doanh nghiệp:
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2 pt-1 border-t border-blue-200/50">
@@ -397,13 +397,13 @@ export default function RolesPage() {
               <span>
                 <b>Toàn quyền (Mặc định):</b> Vai trò chủ quản luôn sở hữu toàn
                 bộ quyền hạn trên các trang thuộc cổng làm việc chính của mình.
-                Administrator không thể khóa các quyền này.
+                Quản trị viên không thể khóa các quyền này.
               </span>
             </div>
             <div className="flex items-start gap-1.5">
               <span className="w-2 h-2 rounded-full bg-blue-500 mt-1 shrink-0"></span>
               <span>
-                <b>Quyền chéo (Chỉ xem - Read-only):</b> Khi Admin cho phép một
+                <b>Quyền chéo (Chỉ xem):</b> Khi Quản trị viên cho phép một
                 vai trò truy cập vào trang của vai trò khác, vai trò đó chỉ được
                 phép xem dữ liệu. Mọi thao tác chỉnh sửa/duyệt/tạo mới sẽ tự
                 động bị khóa để chống xung đột nghiệp vụ.

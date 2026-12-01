@@ -143,7 +143,7 @@ const sendOrderPriceConfirmationEmail = async ({
           </div>
           
           <p style="font-size: 12px; color: #94a3b8; text-align: center; margin-top: 20px;">
-            Link xác nhận trực tiếp: <br/>
+            Đường dẫn xác nhận trực tiếp: <br/>
             <a href="${confirmUrl}" style="color: #6366f1; word-break: break-all;">${confirmUrl}</a>
           </p>
         </div>
@@ -236,7 +236,7 @@ const sendDocumentRejectionEmail = async ({
           </div>
 
           <p style="font-size: 12px; color: #94a3b8; text-align: center; margin-top: 16px;">
-            Link cập nhật chứng từ trực tiếp:<br/>
+            Đường dẫn cập nhật chứng từ trực tiếp:<br/>
             <a href="${reuploadUrl}" style="color: #dc2626; word-break: break-all;">${reuploadUrl}</a>
           </p>
         </div>
@@ -585,7 +585,7 @@ const sendConsultationReceivedEmail = async ({
   const mailTransporter = await getTransporter();
   const safe = (v) => escapeHtml(String(v ?? ''));
   const directionLabel =
-    shippingDirection === 'EXPORT' ? 'Hàng xuất (Export)' : 'Hàng nhập (Import)';
+    shippingDirection === 'EXPORT' ? 'Hàng xuất khẩu' : 'Hàng nhập khẩu';
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -629,7 +629,7 @@ const sendConsultationReceivedEmail = async ({
 
           <div class="note-box">
             Điều phối viên NEXLOG sẽ liên hệ Quý khách qua số điện thoại <b>${safe(customerPhone)}</b> để tư vấn lộ trình và báo giá cước.
-            Sau khi chốt giá, Quý khách sẽ nhận được email xác nhận kèm đường link bảo mật để theo dõi đơn hàng.
+            Sau khi chốt giá, Quý khách sẽ nhận được email xác nhận kèm đường dẫn bảo mật để theo dõi đơn hàng.
           </div>
 
           <p style="font-size: 12px; color: #94a3b8; margin-top: 18px;">

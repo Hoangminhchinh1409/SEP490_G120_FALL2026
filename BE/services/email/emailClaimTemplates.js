@@ -172,7 +172,7 @@ const sendIncidentCompensationApprovalEmail = async ({
   `;
 
   try {
-    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG Claims <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG - Bộ phận Bồi thường <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
     const info = await mailTransporter.sendMail({
       from: fromAddress,
       to: customerEmail || 'khachhang@example.com',
@@ -330,7 +330,7 @@ const sendIncidentCompensationRejectionEmail = async ({
   `;
 
   try {
-    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG Claims <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG - Bộ phận Bồi thường <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
     const info = await mailTransporter.sendMail({
       from: fromAddress,
       to: customerEmail || 'khachhang@example.com',
@@ -449,7 +449,7 @@ const sendClaimPaymentRecordedEmail = async ({
   `;
 
   try {
-    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG Claims <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG - Bộ phận Bồi thường <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
     const info = await mailTransporter.sendMail({
       from: fromAddress,
       to: customerEmail || 'khachhang@example.com',
@@ -483,6 +483,12 @@ const sendIncidentCargoAffectedEmail = async ({
   trackingUrl
 }) => {
   const mailTransporter = await getTransporter();
+  const claimTypeLabelMap = {
+    Damage: 'Hư hỏng hàng hóa',
+    Shortage: 'Thiếu hụt số lượng',
+    Loss: 'Thất lạc / Mất hàng'
+  };
+  const claimTypeDisplay = claimTypeLabelMap[claimType] || claimType || 'Hư hỏng hàng hóa';
   const htmlContent = `
     <!DOCTYPE html>
     <html lang="vi">
@@ -512,7 +518,7 @@ const sendIncidentCargoAffectedEmail = async ({
     <body>
       <div class="container">
         <div class="header">
-          <div class="header-brand">ALS · NEXLOG INCIDENT NOTICE</div>
+          <div class="header-brand">CÔNG TY CỔ PHẦN LOGISTICS HÀNG KHÔNG (ALS) — HỆ THỐNG NEXLOG</div>
           <h1>Thông Báo Sự Cố Ảnh Hưởng Hàng Hóa</h1>
           <p>Hồ sơ ${escapeHtml(claimCode || '')}${incidentCode ? ` · Sự cố ${escapeHtml(incidentCode)}` : ''} · Đơn #${escapeHtml(orderCode || '')}</p>
         </div>
@@ -523,11 +529,11 @@ const sendIncidentCargoAffectedEmail = async ({
           </p>
           <div class="detail-box">
             <table class="detail-table">
-              <tr><td class="td-label">Mã hồ sơ bồi thường:</td><td class="td-val">${escapeHtml(claimCode || 'N/A')}</td></tr>
+              <tr><td class="td-label">Mã hồ sơ bồi thường:</td><td class="td-val">${escapeHtml(claimCode || 'Chưa cập nhật')}</td></tr>
               ${incidentCode ? `<tr><td class="td-label">Mã sự cố:</td><td class="td-val">${escapeHtml(incidentCode)}</td></tr>` : ''}
               ${tripCode ? `<tr><td class="td-label">Chuyến xe:</td><td class="td-val">${escapeHtml(tripCode)}</td></tr>` : ''}
-              <tr><td class="td-label">Đơn hàng:</td><td class="td-val">#${escapeHtml(orderCode || 'N/A')}</td></tr>
-              <tr><td class="td-label">Loại thiệt hại:</td><td class="td-val">${escapeHtml(claimType || 'Damage')}</td></tr>
+              <tr><td class="td-label">Đơn hàng:</td><td class="td-val">#${escapeHtml(orderCode || 'Chưa cập nhật')}</td></tr>
+              <tr><td class="td-label">Loại thiệt hại:</td><td class="td-val">${escapeHtml(claimTypeDisplay)}</td></tr>
               <tr><td class="td-label">Mô tả sự cố / Thiệt hại:</td><td class="td-val">${escapeHtml(reason || '')}</td></tr>
             </table>
           </div>
@@ -550,7 +556,7 @@ const sendIncidentCargoAffectedEmail = async ({
   `;
 
   try {
-    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG Claims <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG - Bộ phận Bồi thường <${process.env.SMTP_USER || 'claims@nexlog.vn'}>`;
     const info = await mailTransporter.sendMail({
       from: fromAddress,
       to: customerEmail,

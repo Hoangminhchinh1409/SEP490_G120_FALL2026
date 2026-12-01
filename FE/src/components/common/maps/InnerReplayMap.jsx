@@ -380,7 +380,7 @@ export default function InnerReplayMap({
       <div className="absolute top-3 right-3 z-[1000] flex items-center gap-2 pointer-events-none">
         <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-white/95 text-indigo-900 border border-indigo-200 shadow-sm flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${isIncidentMode ? 'bg-red-500' : 'bg-emerald-500 animate-pulse'}`}></span>
-          {isIncidentMode ? 'Bản đồ: VietMap Vị trí sự cố' : 'Bản đồ: VietMap Tilemap Live'}
+          {isIncidentMode ? 'Bản đồ: VietMap Vị trí sự cố' : 'Bản đồ: VietMap trực tuyến'}
         </span>
       </div>
 

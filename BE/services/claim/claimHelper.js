@@ -395,17 +395,24 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
   }
 
   const cargosList = Array.isArray(order?.order_cargos)
-    ? order.order_cargos
+    ? order.order_cargos.filter(Boolean)
     : order?.order_cargos
       ? [order.order_cargos]
       : [];
-  const firstCargo = cargosList[0] || null;
-  const declaredValue =
-    firstCargo?.declared_value !== null && firstCargo?.declared_value !== undefined
-      ? Number(firstCargo.declared_value)
-      : null;
-  const cargoDescription = firstCargo?.cargo_name
-    ? `${firstCargo.cargo_name}${firstCargo.quantity ? ` - ${firstCargo.quantity} ${firstCargo.unit || 'kiện'}` : ''}${firstCargo.actual_weight_kg ? ` - ${firstCargo.actual_weight_kg} kg` : ''}`
+  const declaredValues = cargosList
+    .map((c) => c.declared_value)
+    .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+    .map(Number);
+  const declaredValue = declaredValues.length > 0
+    ? declaredValues.reduce((sum, v) => sum + v, 0)
+    : null;
+  const cargoDescription = cargosList.length > 0
+    ? cargosList
+        .map(
+          (c) =>
+            `${c.cargo_name || 'Hàng hóa'}${c.quantity ? ` - ${c.quantity} ${c.unit || 'kiện'}` : ''}${c.actual_weight_kg ? ` - ${c.actual_weight_kg} kg` : ''}`
+        )
+        .join('; ')
     : 'Hàng hóa theo đơn vận chuyển';
 
   const pickupLoc = order?.locations_orders_pickup_location_idTolocations || null;
@@ -424,12 +431,19 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
   const pickupPhotos = [];
   const sealPhotos = [];
   const deliveryPhotos = [];
+  const pushUnique = (list, url) => {
+    if (url && !list.includes(url)) list.push(url);
+  };
   (order?.delivery_evidences || []).forEach((ev) => {
     if (!ev?.file_link) return;
-    const t = String(ev.type || '').toUpperCase();
-    if (t === 'SEAL') sealPhotos.push(ev.file_link);
-    else if (t === 'PICKUP' || t === 'CHECKIN') pickupPhotos.push(ev.file_link);
-    else if (t === 'DELIVERY' || t === 'DAMAGE' || t === 'POD') deliveryPhotos.push(ev.file_link);
+    const t = String(ev.type || '').trim().toUpperCase();
+    if (['SEAL', 'TRANSITSEAL', 'TRANSIT_SEAL', 'CUTSEAL', 'CUT_SEAL'].includes(t)) {
+      pushUnique(sealPhotos, ev.file_link);
+    } else if (['PICKUP', 'CHECKIN', 'CARGOPHOTO', 'CARGO_PHOTO', 'LOADEDCARGO', 'LOADED_CARGO'].includes(t)) {
+      pushUnique(pickupPhotos, ev.file_link);
+    } else if (['DELIVERY', 'DAMAGE', 'POD', 'UNLOADED', 'RETURNWAREHOUSE', 'RETURN_WAREHOUSE'].includes(t)) {
+      pushUnique(deliveryPhotos, ev.file_link);
+    }
   });
 
   const tripObj = incident?.trips || null;
@@ -442,7 +456,7 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
 
   let sourceDisplay = 'Sự cố vận chuyển';
   if (base.source === 'CUSTOMER_CLAIM') {
-    sourceDisplay = 'Khách hàng khiếu nại (Tracking Page)';
+    sourceDisplay = 'Khách hàng khiếu nại (Trang tra cứu)';
   } else if (base.source === 'DISPATCHER_ESCALATED') {
     sourceDisplay = 'ĐPV chuyển tiếp sự cố nghiêm trọng';
   } else if (base.source === 'DRIVER_REPORTED') {

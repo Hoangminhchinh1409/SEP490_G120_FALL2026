@@ -322,21 +322,21 @@ const safeNotifyShift = async (payload) => {
 const buildBr34Warnings = async (driverId, dateStr, shiftDurationHours) => {
   const warnings = [];
   if (shiftDurationHours > 4) {
-    warnings.push(`Ca làm việc kéo dài ${shiftDurationHours}h liên tục (> 4 giờ cần bố trí nghỉ giữa ca theo BR-34)`);
+    warnings.push(`Ca làm việc kéo dài ${shiftDurationHours}h liên tục (> 4 giờ cần bố trí nghỉ giữa ca)`);
   }
   const [totalDailyHours, totalWeeklyHours] = await Promise.all([
     driverModel.calculateDriverDailyHours(driverId, dateStr),
     driverModel.calculateDriverWeeklyHours(driverId, dateStr)
   ]);
   if (totalDailyHours > 12) {
-    warnings.push(`MSG67: tổng giờ làm việc trong ngày đạt ${totalDailyHours}h (> 12 giờ/ngày)`);
+    warnings.push(`tổng giờ làm việc trong ngày đạt ${totalDailyHours}h (> 12 giờ/ngày)`);
   } else if (totalDailyHours > 10) {
     warnings.push(`tổng giờ trong ngày đạt ${totalDailyHours}h (> 10 giờ/ngày)`);
   }
   if (totalWeeklyHours > 48) {
     warnings.push(`tổng giờ trong tuần đạt ${totalWeeklyHours}h (> 48 giờ/tuần)`);
   }
-  return warnings.length > 0 ? `Cảnh báo BR-34: ${warnings.join('; ')}.` : null;
+  return warnings.length > 0 ? `Cảnh báo thời gian làm việc: ${warnings.join('; ')}.` : null;
 };
 
 const createShift = async ({ driver_id, date, start_time, end_time, note, creatorId }) => {

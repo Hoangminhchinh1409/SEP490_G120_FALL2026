@@ -256,7 +256,7 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
         <div className="flex items-center justify-between mb-2.5">
           <span className="text-xs font-extrabold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-secondary"></span>
-            Chỉ số Sẵn sàng Đội xe &amp; Nhịp độ Điều phối (Radial Gauges)
+            Chỉ số Sẵn sàng Đội xe &amp; Nhịp độ Điều phối
           </span>
         </div>
 
@@ -359,7 +359,7 @@ export default function DispatcherAnalyticsCharts({ computed, periodMode, displa
             <div className="flex items-center justify-between mb-2">
               <div>
                 <h4 className="text-sm font-extrabold text-primary">
-                  Phân bố Đơn hàng theo Trạng thái (Pipeline)
+                  Phân bố Đơn hàng theo Trạng thái
                 </h4>
                 <p className="text-[11px] text-on-surface-variant mt-0.5">
                   Số lượng đơn thực tế trên từng bước quy trình vận tải ALS.

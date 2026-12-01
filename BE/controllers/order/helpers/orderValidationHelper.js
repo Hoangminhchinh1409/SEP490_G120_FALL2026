@@ -464,7 +464,7 @@ const validateConsultationOrderInput = (body = {}) => {
 
   if (containsDangerousCargo(body)) {
     return {
-      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải (BR-01).",
+      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải.",
     };
   }
 
@@ -764,7 +764,7 @@ const validateDirectOrderInput = (body) => {
 
   if (containsDangerousCargo(body)) {
     return {
-      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải (BR-01).",
+      error: "Hệ thống không tiếp nhận hàng nguy hiểm theo quy định an toàn vận tải.",
     };
   }
 

@@ -408,13 +408,13 @@ const createTrip = async (payload, userId = 1) => {
       vendor_id || vendor_name,
     );
     if (!matchedVendor) {
-      const err = new Error("Không tìm thấy nhà xe đối tác hợp lệ (BR-19).");
+      const err = new Error("Không tìm thấy nhà xe đối tác hợp lệ.");
       err.statusCode = 400;
       throw err;
     }
     if (String(matchedVendor.approval_status || "").trim().toUpperCase() !== "APPROVED") {
       const err = new Error(
-        `Nhà xe "${matchedVendor.company_name}" chưa được Quản lý phê duyệt (status: ${matchedVendor.approval_status || "Pending"}). Chỉ được giao đơn cho nhà xe APPROVED (BR-19).`,
+        `Nhà xe "${matchedVendor.company_name}" chưa được Quản lý phê duyệt. Chỉ được giao đơn cho nhà xe đã được phê duyệt.`,
       );
       err.statusCode = 400;
       throw err;

@@ -10,16 +10,32 @@ const ORDER_TYPE_VI = {
 const ORDER_STATUS_VI = {
   DRAFT: 'Nháp',
   PENDING: 'Chờ duyệt',
+  PENDING_DOCUMENTS: 'Chờ bổ sung chứng từ',
+  READY_FOR_PLANNING: 'Sẵn sàng xếp xe',
   CONFIRMED: 'Đã xác nhận',
   ASSIGNED: 'Đã phân công xe',
   ACCEPTED: 'Tài xế đã nhận chuyến',
   IN_PROGRESS: 'Đang thực hiện',
+  AT_PICKUP: 'Đã đến điểm lấy hàng',
   PICKED_UP: 'Đã lấy hàng',
   IN_TRANSIT: 'Đang vận chuyển',
+  IN_DELIVERY: 'Đang giao hàng',
+  CUSTOMS_HOLD: 'Tắc thông quan / Lưu kho',
+  HOLD: 'Tạm giữ / Lưu kho',
   DELIVERED: 'Đã giao hàng',
+  DELIVERED_EXCEPTION: 'Đã giao (có ngoại lệ)',
+  RETURNING: 'Đang hoàn hàng',
+  RETURNED: 'Đã hoàn hàng về kho',
   COMPLETED: 'Hoàn thành',
+  CLOSED: 'Đã đóng',
   CANCELLED: 'Đã hủy',
   EXCEPTION: 'Gặp sự cố'
+};
+
+const formatOrderStatusVi = (status) => {
+  if (!status) return 'Chưa cập nhật';
+  const normalized = String(status).trim().toUpperCase().replace(/[\s()-]+/g, '_').replace(/^_+|_+$/g, '');
+  return ORDER_STATUS_VI[normalized] || status;
 };
 
 export default function IncidentEvidenceSection({
@@ -28,6 +44,7 @@ export default function IncidentEvidenceSection({
   orderStatus,
   customerName,
   receiverName,
+  receiverPhone,
   contactPhone,
   routeDisplay,
   agreedPrice,
@@ -49,17 +66,23 @@ export default function IncidentEvidenceSection({
   incidentTime,
   incidentLocation,
   incidentDescription,
-  tripEventsTimeline,
   pickupPhoto,
+  pickupPhotosList = [],
   sealPhoto,
+  sealPhotosList = [],
   podPhoto,
+  podPhotosList = [],
   incidentPhoto,
-  incidentPhotosList,
+  incidentPhotosList = [],
   cargoAffected,
   hasCoordinates = true,
   onOpenContractViewer,
   onOpenLocationMap
 }) {
+  const effectivePickupPhotos = pickupPhotosList.length > 0 ? pickupPhotosList : (pickupPhoto ? [pickupPhoto] : []);
+  const effectiveSealPhotos = sealPhotosList.length > 0 ? sealPhotosList : (sealPhoto ? [sealPhoto] : []);
+  const effectivePodPhotos = podPhotosList.length > 0 ? podPhotosList : (podPhoto ? [podPhoto] : []);
+  const displayReceiverPhone = receiverPhone || contactPhone;
   return (
     <>
       {/* MỤC 1 & 2: THÔNG TIN ĐƠN HÀNG & CHUYẾN XE */}
@@ -82,7 +105,7 @@ export default function IncidentEvidenceSection({
             <div className="flex items-center justify-between gap-2">
               <span className="text-on-surface-variant shrink-0">Trạng thái đơn:</span>
               <strong className="text-primary font-bold text-right">
-                {ORDER_STATUS_VI[String(orderStatus || '').toUpperCase()] || orderStatus}
+                {formatOrderStatusVi(orderStatus)}
               </strong>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -91,7 +114,7 @@ export default function IncidentEvidenceSection({
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-on-surface-variant shrink-0">Người nhận / Liên hệ:</span>
-              <strong className="text-primary font-semibold text-right">{receiverName} - {contactPhone}</strong>
+              <strong className="text-primary font-semibold text-right">{receiverName} - {displayReceiverPhone}</strong>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-on-surface-variant shrink-0">Tuyến:</span>
@@ -166,7 +189,7 @@ export default function IncidentEvidenceSection({
 
           <div className="border-l border-surface-container pl-6 space-y-0.5">
             <div className="text-xs text-on-surface-variant font-medium">
-              Mã yêu cầu: <b className="font-mono text-primary">{claimCode || 'Chưa tạo Claim'}</b>
+              Mã yêu cầu: <b className="font-mono text-primary">{claimCode || 'Chưa tạo hồ sơ bồi thường'}</b>
             </div>
             <div className="text-xs text-on-surface-variant font-medium">
               Nguồn gửi: <b className="text-primary">{incidentSource}</b>
@@ -255,16 +278,6 @@ export default function IncidentEvidenceSection({
           </div>
         </div>
 
-        {/* Mục 8: Các sự kiện của chuyến quanh thời điểm sự cố */}
-        <div className="space-y-1">
-          <span className="text-[11px] text-error font-semibold block">
-            Các sự kiện của chuyến quanh thời điểm sự cố:
-          </span>
-          <div className="p-2.5 bg-surface-container-low rounded-xl border border-surface-container text-xs text-primary font-mono leading-relaxed">
-            {tripEventsTimeline}
-          </div>
-        </div>
-
         {/* Mục 9: 4 Khung hình ảnh minh chứng */}
         <div className="space-y-1.5 pt-1">
           <span className="text-[11px] font-bold text-outline uppercase tracking-wider block">
@@ -273,39 +286,81 @@ export default function IncidentEvidenceSection({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Image.PreviewGroup>
               {/* 1. Ảnh hàng khi nhận */}
-              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5">
+              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5 relative">
+                {effectivePickupPhotos.length > 1 && (
+                  <span className="absolute top-3 right-3 z-10 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold pointer-events-none">
+                    +{effectivePickupPhotos.length - 1} ảnh
+                  </span>
+                )}
                 <div className="w-full h-20 rounded-lg overflow-hidden bg-black/5 shadow-inner flex items-center justify-center">
-                  {pickupPhoto ? (
-                    <Image src={pickupPhoto} alt="Ảnh hàng khi nhận" className="w-full h-20 object-cover" />
+                  {effectivePickupPhotos[0] ? (
+                    <Image src={effectivePickupPhotos[0]} alt="Ảnh hàng khi nhận" className="w-full h-20 object-cover" />
                   ) : (
                     <span className="text-[11px] text-outline italic">Chưa có ảnh</span>
                   )}
                 </div>
-                <span className="text-[11px] font-bold text-primary">Ảnh hàng khi nhận</span>
+                {effectivePickupPhotos.length > 1 && (
+                  <div style={{ display: 'none' }}>
+                    {effectivePickupPhotos.slice(1).map((imgUrl, idx) => (
+                      <Image key={idx} src={imgUrl} alt={`Ảnh hàng khi nhận ${idx + 2}`} />
+                    ))}
+                  </div>
+                )}
+                <span className="text-[11px] font-bold text-primary">
+                  Ảnh hàng khi nhận ({effectivePickupPhotos.length})
+                </span>
               </div>
 
               {/* 2. Ảnh seal chì & biển số */}
-              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5">
+              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5 relative">
+                {effectiveSealPhotos.length > 1 && (
+                  <span className="absolute top-3 right-3 z-10 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold pointer-events-none">
+                    +{effectiveSealPhotos.length - 1} ảnh
+                  </span>
+                )}
                 <div className="w-full h-20 rounded-lg overflow-hidden bg-black/5 shadow-inner flex items-center justify-center">
-                  {sealPhoto ? (
-                    <Image src={sealPhoto} alt="Ảnh seal chì & biển số" className="w-full h-20 object-cover" />
+                  {effectiveSealPhotos[0] ? (
+                    <Image src={effectiveSealPhotos[0]} alt="Ảnh seal chì & biển số" className="w-full h-20 object-cover" />
                   ) : (
                     <span className="text-[11px] text-outline italic">Chưa có ảnh</span>
                   )}
                 </div>
-                <span className="text-[11px] font-bold text-primary">Ảnh seal chì &amp; biển số</span>
+                {effectiveSealPhotos.length > 1 && (
+                  <div style={{ display: 'none' }}>
+                    {effectiveSealPhotos.slice(1).map((imgUrl, idx) => (
+                      <Image key={idx} src={imgUrl} alt={`Ảnh seal chì ${idx + 2}`} />
+                    ))}
+                  </div>
+                )}
+                <span className="text-[11px] font-bold text-primary">
+                  Ảnh seal chì &amp; biển số ({effectiveSealPhotos.length})
+                </span>
               </div>
 
               {/* 3. Biên bản / POD giao hàng */}
-              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5">
+              <div className="p-2 rounded-xl bg-surface-container-low border border-surface-container flex flex-col items-center justify-between text-center gap-1.5 relative">
+                {effectivePodPhotos.length > 1 && (
+                  <span className="absolute top-3 right-3 z-10 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold pointer-events-none">
+                    +{effectivePodPhotos.length - 1} ảnh
+                  </span>
+                )}
                 <div className="w-full h-20 rounded-lg overflow-hidden bg-black/5 shadow-inner flex items-center justify-center">
-                  {podPhoto ? (
-                    <Image src={podPhoto} alt="Biên bản / POD giao hàng" className="w-full h-20 object-cover" />
+                  {effectivePodPhotos[0] ? (
+                    <Image src={effectivePodPhotos[0]} alt="Biên bản / POD giao hàng" className="w-full h-20 object-cover" />
                   ) : (
                     <span className="text-[11px] text-outline italic">Chưa có ảnh</span>
                   )}
                 </div>
-                <span className="text-[11px] font-bold text-primary">Biên bản / POD giao hàng</span>
+                {effectivePodPhotos.length > 1 && (
+                  <div style={{ display: 'none' }}>
+                    {effectivePodPhotos.slice(1).map((imgUrl, idx) => (
+                      <Image key={idx} src={imgUrl} alt={`Biên bản / POD giao hàng ${idx + 2}`} />
+                    ))}
+                  </div>
+                )}
+                <span className="text-[11px] font-bold text-primary">
+                  Biên bản / POD giao hàng ({effectivePodPhotos.length})
+                </span>
               </div>
 
               {/* 4. Ảnh hiện trường */}

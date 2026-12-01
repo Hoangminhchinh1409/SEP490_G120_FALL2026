@@ -187,6 +187,7 @@ export function determineIncidentStatus(incident = {}) {
     (normStatus === 'APPROVED' || rawStatus === 'APPROVED' || claimStatus === 'APPROVED');
   const isDone = isClosedCompensated || isClosedRejected || (isRejected && !claimStatus);
   const isPending = !isDone && !isApproved && !isRejected && !isPaid;
+  const isNeedInfo = isPending && (claimStatus === 'NEED_INFO' || rawStatus === 'IN_PROGRESS');
 
   let badge = { color: 'orange', label: 'Chờ Quản lý xét duyệt' };
   if (isClosedRejected || (isRejected && isDone)) {
@@ -199,10 +200,13 @@ export function determineIncidentStatus(incident = {}) {
     badge = { color: 'blue', label: 'Đã duyệt (Chờ chi trả)' };
   } else if (isRejected) {
     badge = { color: 'red', label: 'Đã từ chối (Chờ ĐPV gọi khách)' };
+  } else if (isNeedInfo) {
+    badge = { color: 'gold', label: 'Chờ bổ sung hồ sơ' };
   }
 
   return {
     isPending,
+    isNeedInfo,
     isApproved,
     isPaid,
     isRejected,
