@@ -73,7 +73,7 @@ const consultationLimiter = rateLimit({
 
 const trackingViewLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
-  limit: 60,
+  limit: 300,
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }

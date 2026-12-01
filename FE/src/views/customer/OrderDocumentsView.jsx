@@ -90,10 +90,11 @@ export default function OrderDocumentsView() {
     };
     loadOrder();
 
-    // Polling mỗi 4 giây để tự động cập nhật khi Điều phối viên duyệt hoặc từ chối giấy tờ
+    // Polling mỗi 8 giây khi tab đang mở để tự động cập nhật khi Điều phối viên duyệt hoặc từ chối giấy tờ
     const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const latestData = await orderApi.getOrderByToken(token);
+        const latestData = await orderApi.getOrderByToken(token, 'portal', { silent: true });
         if (!latestData) return;
 
         setOrder(prev => {
@@ -148,7 +149,7 @@ export default function OrderDocumentsView() {
       } catch (e) {
         // ignore polling error
       }
-    }, 4000);
+    }, 8000);
 
     return () => clearInterval(interval);
   }, [token]);

@@ -203,12 +203,14 @@ export const orderApi = {
   },
 
   // 9. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail
-  getOrderByToken: async (token, view = 'portal') => {
+  getOrderByToken: async (token, view = 'portal', { silent = false } = {}) => {
     try {
       const data = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=${encodeURIComponent(view)}`);
       return data.order;
     } catch (error) {
-      console.error('orderApi.getOrderByToken Error:', error);
+      if (!silent) {
+        console.error('orderApi.getOrderByToken Error:', error);
+      }
       throw error;
     }
   },

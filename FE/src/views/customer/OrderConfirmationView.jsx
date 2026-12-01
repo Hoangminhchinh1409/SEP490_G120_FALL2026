@@ -53,10 +53,11 @@ export default function OrderConfirmationView() {
     };
     loadOrder();
 
-    // Polling tự động mỗi 3 giây để cập nhật ngay khi điều phối chốt lại giá / xe
+    // Polling tự động mỗi 8 giây khi tab đang mở để cập nhật khi điều phối chốt lại giá / xe
     const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const latestData = await orderApi.getOrderByToken(token);
+        const latestData = await orderApi.getOrderByToken(token, 'portal', { silent: true });
         if (latestData) {
           setOrder(prev => {
             if (!prev) return latestData;
@@ -79,7 +80,7 @@ export default function OrderConfirmationView() {
       } catch (e) {
         // bỏ qua lỗi polling ngầm
       }
-    }, 3000);
+    }, 8000);
 
     return () => clearInterval(interval);
   }, [token]);
