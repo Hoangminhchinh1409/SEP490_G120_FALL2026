@@ -1,7 +1,7 @@
 'use client';
 import React from 'react';
-import { Tag, Button, message } from 'antd';
-import { ArrowUpRight, ExternalLink } from 'lucide-react';
+import { Tag, Button } from 'antd';
+import { ArrowUpRight } from 'lucide-react';
 
 export function OrderDetailsModalTitle({ order, hasRejectedDocs, isDocsApprovedStage }) {
   return (
@@ -95,24 +95,6 @@ export function OrderDetailsModalTitle({ order, hasRejectedDocs, isDocsApprovedS
                                           ? 'CẦN XÁC NHẬN CHỨNG TỪ'
                                           : order.status}
         </Tag>
-        {(order.tracking_token || order.order_id || order.order_code) && (
-          <Button
-            size="small"
-            icon={<ExternalLink size={12} />}
-            onClick={() => {
-              const token = order.tracking_token || order.order_id || order.order_code;
-              const url = `${window.location.origin}/customer/order-confirmation/${token}`;
-              if (navigator.clipboard) {
-                navigator.clipboard.writeText(url);
-                message.success('Đã sao chép link xác nhận đơn của khách hàng!');
-              }
-              window.open(url, '_blank');
-            }}
-            className="text-xs font-medium border-indigo-200 text-indigo-600 hover:text-indigo-700 hover:border-indigo-400"
-          >
-            Mở trang khách
-          </Button>
-        )}
       </div>
     </div>
   );
