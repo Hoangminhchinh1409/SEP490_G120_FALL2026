@@ -44,7 +44,35 @@ const CLAIM_TYPES = [
 
 const normalizePhone = (v) => String(v || '').replace(/[\s.\-()]/g, '').replace(/^\+84/, '0');
 
-const Field = ({ label, required, hint, error, children, counter }) => (
+// Kiểm tra ảnh trước khi tải lên (BR-35: JPG/PNG, ≤ 10 MB)
+export const beforeClaimPhotoUpload = (file) => {
+  const okType = ['image/jpeg', 'image/png'].includes(file.type);
+  if (!okType) {
+    message.error('Chỉ nhận ảnh JPG hoặc PNG.');
+    return Upload.LIST_IGNORE;
+  }
+  if (file.size > CLAIM_RULES.maxPhotoMb * 1024 * 1024) {
+    message.error(`Ảnh vượt quá ${CLAIM_RULES.maxPhotoMb} MB.`);
+    return Upload.LIST_IGNORE;
+  }
+  return true;
+};
+
+// Tải ảnh minh chứng lên Cloudinary bằng tracking token (khách không đăng nhập)
+export const makeClaimPhotoUploader = (token) => async ({ file, onSuccess, onError }) => {
+  try {
+    const uploaded = await uploadApi.uploadToCloudinary(file, 'nexlog/claims', {
+      requireAuthCookie: false,
+      trackingToken: token,
+    });
+    onSuccess?.({ url: uploaded.url });
+  } catch (err) {
+    message.error(err?.message || 'Không tải được ảnh lên.');
+    onError?.(err);
+  }
+};
+
+export const Field = ({ label, required, hint, error, children, counter }) => (
   <div className="flex flex-col gap-1.5">
     <div className="flex items-baseline justify-between gap-2">
       <label className="text-sm font-semibold text-slate-800">
@@ -58,7 +86,7 @@ const Field = ({ label, required, hint, error, children, counter }) => (
   </div>
 );
 
-const SectionTitle = ({ step, children }) => (
+export const SectionTitle = ({ step, children }) => (
   <div className="flex items-center gap-2">
     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0056a0] text-xs font-bold text-white">{step}</span>
     <h3 className="m-0 text-sm font-bold uppercase tracking-wider text-slate-700">{children}</h3>
@@ -98,19 +126,6 @@ export default function ClaimRequestModal({ open, onClose, order, token, onSubmi
   };
   const hasErrors = Object.values(errors).some(Boolean);
   const showError = (key) => (touched ? errors[key] : null);
-
-  const beforeUpload = (file) => {
-    const okType = ['image/jpeg', 'image/png'].includes(file.type);
-    if (!okType) {
-      message.error('Chỉ nhận ảnh JPG hoặc PNG.');
-      return Upload.LIST_IGNORE;
-    }
-    if (file.size > CLAIM_RULES.maxPhotoMb * 1024 * 1024) {
-      message.error(`Ảnh vượt quá ${CLAIM_RULES.maxPhotoMb} MB.`);
-      return Upload.LIST_IGNORE;
-    }
-    return true;
-  };
 
   const handleSubmit = async () => {
     setTouched(true);
@@ -231,20 +246,9 @@ export default function ClaimRequestModal({ open, onClose, order, token, onSubmi
                 multiple
                 accept="image/jpeg,image/png"
                 fileList={fileList}
-                beforeUpload={beforeUpload}
+                beforeUpload={beforeClaimPhotoUpload}
                 onChange={({ fileList: next }) => setFileList(next)}
-                customRequest={async ({ file, onSuccess, onError }) => {
-                  try {
-                    const uploaded = await uploadApi.uploadToCloudinary(file, 'nexlog/claims', {
-                      requireAuthCookie: false,
-                      trackingToken: token,
-                    });
-                    onSuccess?.({ url: uploaded.url });
-                  } catch (err) {
-                    message.error(err?.message || 'Không tải được ảnh lên.');
-                    onError?.(err);
-                  }
-                }}
+                customRequest={makeClaimPhotoUploader(token)}
               >
                 {fileList.length >= CLAIM_RULES.maxPhotos ? null : (
                   <div className="flex flex-col items-center gap-1 text-slate-500">

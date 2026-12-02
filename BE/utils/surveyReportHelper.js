@@ -118,23 +118,6 @@ const validateSurveyReportForApproval = (payload = {}, existingRaw = null) => {
   const displayText = incoming.displayText || existing.survey_org_report;
   const fileUrl = incoming.fileUrl || existing.survey_report_file_url;
 
-  const sentSplitFields =
-    payload.survey_org_name !== undefined || payload.survey_report_number !== undefined;
-
-  if (sentSplitFields) {
-    if (!orgName) {
-      return { valid: false, message: 'Vui lòng nhập Đơn vị giám định trước khi chốt bồi thường.' };
-    }
-    if (!reportNumber) {
-      return { valid: false, message: 'Vui lòng nhập Số biên bản giám định trước khi chốt bồi thường.' };
-    }
-  } else if (!displayText) {
-    return {
-      valid: false,
-      message: 'Vui lòng nhập Đơn vị giám định và Số biên bản giám định trước khi chốt bồi thường.'
-    };
-  }
-
   if (!fileUrl) {
     return {
       valid: false,

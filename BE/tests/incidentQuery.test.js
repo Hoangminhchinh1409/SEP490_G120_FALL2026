@@ -168,7 +168,7 @@ describe('incidentQueryController.getIncidentById data accuracy', () => {
     assert.deepEqual(inc.pickup_photos, ['https://cdn.example/cargo.jpg', 'https://cdn.example/loaded.jpg']);
     assert.deepEqual(inc.seal_photos, ['https://cdn.example/seal.jpg', 'https://cdn.example/tseal.jpg']);
     assert.deepEqual(inc.delivery_photos, ['https://cdn.example/pod.jpg', 'https://cdn.example/unloaded.jpg']);
-    assert.equal(inc.source_display, 'Khách hàng khiếu nại (Trang tra cứu)');
+    assert.equal(inc.source_display, 'Khách hàng khiếu nại');
     assert.equal(inc.claim_review_comment, 'Cần bổ sung hóa đơn VAT');
     assert.equal(inc.contract.attachment_link, 'https://cdn.example/hd40.pdf');
   });

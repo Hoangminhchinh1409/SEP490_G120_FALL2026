@@ -13,7 +13,6 @@ import {
   validateRequestMoreInfo,
   determineIncidentStatus,
   parseSurveyReportField,
-  buildSurveyReportDisplay,
   buildApprovalPayload,
   buildRejectionPayload
 } from '../../../utils/incidentCompensationHelper';
@@ -21,6 +20,7 @@ import IncidentEvidenceSection from './IncidentEvidenceSection';
 import IncidentCompensationForm from './IncidentCompensationForm';
 import IncidentDecisionModals from './IncidentDecisionModals';
 import IncidentContractViewerModal from './IncidentContractViewerModal';
+import IncidentOrderDetailModal from './IncidentOrderDetailModal';
 
 export default function MajorIncidentDetailModal({
   open,
@@ -37,8 +37,6 @@ export default function MajorIncidentDetailModal({
   const [resolutionNote, setResolutionNote] = useState('');
   const [damagePercentage, setDamagePercentage] = useState(null);
   const [goodsHandlingMethod, setGoodsHandlingMethod] = useState(null);
-  const [surveyOrgName, setSurveyOrgName] = useState('');
-  const [surveyReportNumber, setSurveyReportNumber] = useState('');
   const [surveyReportFileUrl, setSurveyReportFileUrl] = useState('');
   const [uploadingSurveyReport, setUploadingSurveyReport] = useState(false);
   const [contractClauseRef, setContractClauseRef] = useState('');
@@ -50,6 +48,7 @@ export default function MajorIncidentDetailModal({
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [isRequestInfoModalOpen, setIsRequestInfoModalOpen] = useState(false);
   const [isContractViewerOpen, setIsContractViewerOpen] = useState(false);
+  const [isOrderDetailOpen, setIsOrderDetailOpen] = useState(false);
   const [contractViewerTab, setContractViewerTab] = useState('FRAMEWORK'); // 'FRAMEWORK' | 'ORDER_TRIP'
 
   // Rejection modal inputs (Mục 15)
@@ -72,8 +71,6 @@ export default function MajorIncidentDetailModal({
 
       const hydrateSurveyFromRecord = (rec) => {
         const parsed = parseSurveyReportField(rec?.survey_org_report || rec?.assessment_result || '');
-        setSurveyOrgName(rec?.survey_org_name || parsed.surveyOrgName || '');
-        setSurveyReportNumber(rec?.survey_report_number || parsed.surveyReportNumber || '');
         setSurveyReportFileUrl(rec?.survey_report_file_url || parsed.surveyReportFileUrl || '');
       };
 
@@ -107,8 +104,6 @@ export default function MajorIncidentDetailModal({
         if (initStatus.isNeedInfo) {
           hydrateSurveyFromRecord(incident);
         } else {
-          setSurveyOrgName('');
-          setSurveyReportNumber('');
           setSurveyReportFileUrl('');
         }
         setRejectionReason('');
@@ -162,8 +157,6 @@ export default function MajorIncidentDetailModal({
             if (dataStatus.isNeedInfo) {
               hydrateSurveyFromRecord(data);
             } else {
-              setSurveyOrgName('');
-              setSurveyReportNumber('');
               setSurveyReportFileUrl('');
             }
             setRejectionReason('');
@@ -266,34 +259,56 @@ export default function MajorIncidentDetailModal({
   // Thông tin sự cố phát sinh (Mục 5 & 6)
   const incidentCode = currentData.code || (currentData.id ? `INC-${String(currentData.id).padStart(3, '0')}` : '—');
   const incidentTitle = currentData.type_display || currentData.type || 'Sự cố vận chuyển';
+  const incidentSourceType =
+    currentData.source_type ||
+    (currentData.claim_source === 'CUSTOMER_CLAIM' ||
+    String(currentData.escalation_reason || '').toLowerCase().includes('khách hàng') ||
+    String(currentData.description || '').toLowerCase().includes('khiếu nại từ khách')
+      ? 'CUSTOMER_CLAIM'
+      : 'DISPATCHER_ESCALATED');
   const incidentSource =
     currentData.source_display ||
-    (currentData.claim_source === 'CUSTOMER_CLAIM'
-      ? 'Khách hàng khiếu nại (Trang tra cứu)'
-      : currentData.claim_source === 'DISPATCHER_ESCALATED'
-        ? 'ĐPV chuyển tiếp sự cố nghiêm trọng'
-        : currentData.reported_by
-          ? 'Tài xế báo cáo'
-          : 'Điều phối viên / Hệ thống');
+    (incidentSourceType === 'CUSTOMER_CLAIM'
+      ? 'Khách hàng khiếu nại'
+      : 'Điều phối viên chuyển lên');
   const incidentTime = currentData.reported_time ? new Date(currentData.reported_time).toLocaleString('vi-VN') : 'Chưa ghi nhận';
   const incidentLocation = currentData.incident_location || 'Chưa có thông tin vị trí';
   const hasCoordinates = currentData.incident_lat != null && currentData.incident_lng != null;
-  const incidentDescription = currentData.description || 'Chưa có mô tả chi tiết.';
+  // Hồ sơ khách gửi: hiện đầy đủ nội dung khách khai kèm các lần "[Bổ sung ...]"
+  const incidentDescription =
+    (currentData.claim_source === 'CUSTOMER_CLAIM' && currentData.claim_reason) ||
+    currentData.description ||
+    'Chưa có mô tả chi tiết.';
 
-  // 4 Khung hình ảnh minh chứng (Mục 9 — chỉ dùng ảnh thật từ DB, không fallback ảnh mẫu)
-  const pickupPhotosList = Array.isArray(currentData.pickup_photos) ? currentData.pickup_photos.filter(Boolean) : [];
-  const sealPhotosList = Array.isArray(currentData.seal_photos) ? currentData.seal_photos.filter(Boolean) : [];
-  const podPhotosList = Array.isArray(currentData.delivery_photos) ? currentData.delivery_photos.filter(Boolean) : [];
-  const pickupPhoto = pickupPhotosList[0] || null;
-  const sealPhoto = sealPhotosList[0] || null;
-  const podPhoto = podPhotosList[0] || null;
-  const incidentPhotosList =
-    Array.isArray(currentData.incident_photos) && currentData.incident_photos.length > 0
-      ? currentData.incident_photos
-      : Array.isArray(currentData.photos) && currentData.photos.length > 0
-        ? currentData.photos
+  // Toàn bộ hình ảnh minh chứng do khách hàng và/hoặc tài xế gửi lên để yêu cầu bồi thường
+  const compensationEvidencePhotos = (() => {
+    if (Array.isArray(currentData.compensation_evidence_photos) && currentData.compensation_evidence_photos.length > 0) {
+      return currentData.compensation_evidence_photos.filter((item) => item?.url);
+    }
+    const items = [];
+    const seen = new Set();
+    const pushUrl = (url, source, sourceLabel) => {
+      const clean = String(url || '').trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      items.push({ url: clean, source, source_label: sourceLabel });
+    };
+    const rawClaimPhotos = Array.isArray(currentData.claim_evidence_photos)
+      ? currentData.claim_evidence_photos
+      : Array.isArray(currentData.compensation_claim?.evidence_photos)
+        ? currentData.compensation_claim.evidence_photos
         : [];
-  const incidentPhoto = incidentPhotosList[0] || null;
+    rawClaimPhotos.forEach((u) => pushUrl(u, 'CUSTOMER', 'Khách hàng gửi'));
+
+    const rawDriverIncidentPhotos =
+      Array.isArray(currentData.incident_photos) && currentData.incident_photos.length > 0
+        ? currentData.incident_photos
+        : Array.isArray(currentData.photos) && currentData.photos.length > 0
+          ? currentData.photos
+          : [];
+    rawDriverIncidentPhotos.forEach((u) => pushUrl(u, 'DRIVER', 'Tài xế báo cáo'));
+    return items;
+  })();
 
   // Mức hệ thống gợi ý theo hợp đồng (Mục 11 & Mục 13) — cùng công thức với BE (decideClaim kiểm tra lại)
   const suggestFor = (pct, method) =>
@@ -337,8 +352,6 @@ export default function MajorIncidentDetailModal({
     }
   };
 
-  const surveyOrgReport = buildSurveyReportDisplay(surveyOrgName, surveyReportNumber);
-
   const handleUploadSurveyReportFile = async (file) => {
     const invalidReason = validateUploadFile(file);
     if (invalidReason) {
@@ -366,8 +379,6 @@ export default function MajorIncidentDetailModal({
     const validation = validateApprovalDecision({
       fault,
       damagePercentage,
-      surveyOrgName,
-      surveyReportNumber,
       surveyReportFileUrl,
       goodsHandlingMethod,
       resolutionNote,
@@ -391,9 +402,6 @@ export default function MajorIncidentDetailModal({
         damagePercentage,
         goodsHandlingMethod,
         contractClauseRef,
-        surveyOrgName,
-        surveyReportNumber,
-        surveyOrgReport,
         surveyReportFileUrl,
         resolutionNote
       });
@@ -426,9 +434,6 @@ export default function MajorIncidentDetailModal({
       const incId = currentData.id || currentData.raw_id;
       const payload = {
         action: 'REQUEST_MORE_INFO',
-        ...(surveyOrgName.trim() ? { survey_org_name: surveyOrgName.trim() } : {}),
-        ...(surveyReportNumber.trim() ? { survey_report_number: surveyReportNumber.trim() } : {}),
-        ...(surveyOrgReport ? { survey_org_report: surveyOrgReport } : {}),
         ...(surveyReportFileUrl.trim() ? { survey_report_file_url: surveyReportFileUrl.trim() } : {}),
         resolution_note: `Yêu cầu bổ sung hồ sơ: ${requestInfoNote.trim()}`
       };
@@ -461,9 +466,6 @@ export default function MajorIncidentDetailModal({
         rejectionReason,
         rejectionClause,
         contactHotline,
-        surveyOrgName,
-        surveyReportNumber,
-        surveyOrgReport,
         surveyReportFileUrl
       });
 
@@ -542,6 +544,7 @@ export default function MajorIncidentDetailModal({
               requestedClaimAmount={requestedClaimAmount}
               claimCode={claimCode}
               incidentSource={incidentSource}
+              sourceType={incidentSourceType}
               escalatedTimeDisplay={escalatedTimeDisplay}
               escalationReasonDisplay={escalationReasonDisplay}
               incidentCode={incidentCode}
@@ -549,17 +552,11 @@ export default function MajorIncidentDetailModal({
               incidentTime={incidentTime}
               incidentLocation={incidentLocation}
               incidentDescription={incidentDescription}
-              pickupPhoto={pickupPhoto}
-              pickupPhotosList={pickupPhotosList}
-              sealPhoto={sealPhoto}
-              sealPhotosList={sealPhotosList}
-              podPhoto={podPhoto}
-              podPhotosList={podPhotosList}
-              incidentPhoto={incidentPhoto}
-              incidentPhotosList={incidentPhotosList}
+              compensationEvidencePhotos={compensationEvidencePhotos}
               cargoAffected={currentData.cargo_affected}
               hasCoordinates={hasCoordinates}
               onOpenContractViewer={() => setIsContractViewerOpen(true)}
+              onOpenOrderDetail={() => setIsOrderDetailOpen(true)}
               onOpenLocationMap={() => setIsLocationMapOpen(true)}
             />
 
@@ -577,11 +574,6 @@ export default function MajorIncidentDetailModal({
               submitting={submitting}
               damagePercentage={damagePercentage}
               fault={fault}
-              surveyOrgName={surveyOrgName}
-              setSurveyOrgName={setSurveyOrgName}
-              surveyReportNumber={surveyReportNumber}
-              setSurveyReportNumber={setSurveyReportNumber}
-              surveyOrgReport={surveyOrgReport}
               surveyReportFileUrl={surveyReportFileUrl}
               setSurveyReportFileUrl={setSurveyReportFileUrl}
               uploadingSurveyReport={uploadingSurveyReport}
@@ -671,6 +663,13 @@ export default function MajorIncidentDetailModal({
         cargoDescription={cargoDescription}
         declaredValue={declaredValue}
         effectiveLiabilityCap={effectiveLiabilityCap}
+        currentData={currentData}
+      />
+
+      {/* MODAL CHI TIẾT ĐƠN HÀNG, HÀNH TRÌNH, SỰ CỐ VÀ TOÀN BỘ ẢNH TÀI XẾ */}
+      <IncidentOrderDetailModal
+        open={isOrderDetailOpen}
+        onClose={() => setIsOrderDetailOpen(false)}
         currentData={currentData}
       />
 

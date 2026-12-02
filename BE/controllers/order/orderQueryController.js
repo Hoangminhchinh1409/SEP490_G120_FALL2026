@@ -651,6 +651,24 @@ const submitGuestClaimByToken = async (req, res) => {
   }
 };
 
+// Khách bổ sung hồ sơ bồi thường (nội dung + ảnh) khi hồ sơ còn chờ thẩm định
+const supplementGuestClaim = async (req, res) => {
+  try {
+    const { token, claimId } = req.params;
+    const claim = await claimService.supplementGuestClaimByToken(token, claimId, req.body);
+    return res.json({
+      message: `Đã bổ sung hồ sơ ${claim.claim_code}. NEXLOG sẽ tiếp tục thẩm định và phản hồi sớm nhất.`,
+      claim,
+    });
+  } catch (err) {
+    console.error("supplementGuestClaim Error:", err);
+    return res.status(err.statusCode || 400).json({
+      message: err.message || "Không thể bổ sung hồ sơ bồi thường",
+      error: err.message,
+    });
+  }
+};
+
 const confirmGuestClaimPayment = async (req, res) => {
   try {
     const { token } = req.params;
@@ -675,5 +693,6 @@ module.exports = {
   sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
+  supplementGuestClaim,
   getPublicCaptcha,
 };

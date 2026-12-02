@@ -154,7 +154,7 @@ export default function ClaimDetailModal({
                 <b>Sự cố {selectedClaim.incident_code} ({selectedClaim.incident_type_display}):</b> {selectedClaim.incident_description}
               </div>
             )}
-            <div className="p-2.5 bg-surface-container-lowest rounded-lg border border-surface-container">
+            <div className="p-2.5 bg-surface-container-lowest rounded-lg border border-surface-container whitespace-pre-line">
               <b>Mô tả thiệt hại / Lý do khiếu nại:</b> {selectedClaim.reason}
             </div>
           </div>

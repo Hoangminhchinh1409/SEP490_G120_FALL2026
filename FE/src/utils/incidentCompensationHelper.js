@@ -154,8 +154,6 @@ export function buildSurveyReportDisplay(orgName, reportNumber) {
 export function validateApprovalDecision({
   fault,
   damagePercentage,
-  surveyOrgName,
-  surveyReportNumber,
   surveyReportFileUrl,
   goodsHandlingMethod,
   resolutionNote,
@@ -166,12 +164,6 @@ export function validateApprovalDecision({
   }
   if (damagePercentage === null || damagePercentage === undefined || damagePercentage === '' || Number(damagePercentage) < 0 || Number(damagePercentage) > 100) {
     return { isValid: false, error: 'Vui lòng nhập hoặc chọn tỷ lệ hàng hỏng (0 - 100%)!' };
-  }
-  if (!surveyOrgName || !String(surveyOrgName).trim()) {
-    return { isValid: false, error: 'Vui lòng nhập Đơn vị giám định trước khi chốt bồi thường!' };
-  }
-  if (!surveyReportNumber || !String(surveyReportNumber).trim()) {
-    return { isValid: false, error: 'Vui lòng nhập Số biên bản giám định trước khi chốt bồi thường!' };
   }
   if (!surveyReportFileUrl || !String(surveyReportFileUrl).trim()) {
     return { isValid: false, error: 'Vui lòng tải lên tệp hoặc ảnh Biên bản giám định trước khi chốt bồi thường!' };

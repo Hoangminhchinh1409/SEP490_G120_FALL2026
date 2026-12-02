@@ -301,6 +301,19 @@ export const orderApi = {
     }
   },
 
+  // Khách bổ sung hồ sơ bồi thường (nội dung + ảnh) khi hồ sơ còn chờ thẩm định
+  supplementGuestClaim: async (token, claimId, payload) => {
+    try {
+      return await fetchWithoutAuth(
+        `/orders/customer-claim/${encodeURIComponent(token)}/${encodeURIComponent(claimId)}/supplement`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+    } catch (error) {
+      console.error('orderApi.supplementGuestClaim Error:', error);
+      throw error;
+    }
+  },
+
   // 11b. Điều phối viên: Từ chối 1 chứng từ & tự động gửi email yêu cầu khách tải lại
   rejectOrderDocument: async (orderId, { doc_key, reject_reason, documents }) => {
     try {

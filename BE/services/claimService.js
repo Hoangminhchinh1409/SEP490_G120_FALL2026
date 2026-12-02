@@ -8,6 +8,7 @@ const {
   createDispatcherClaim,
   getOrderClaimsForTracking,
   createGuestClaimByToken,
+  supplementGuestClaimByToken,
   getAllClaimsForPortal,
   getClaimById
 } = require('./claim/claimQueryService');
@@ -34,6 +35,7 @@ module.exports = {
   createDispatcherClaim,
   getOrderClaimsForTracking,
   createGuestClaimByToken,
+  supplementGuestClaimByToken,
   getAllClaimsForPortal,
   getClaimById,
   decideClaim,

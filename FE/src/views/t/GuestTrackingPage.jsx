@@ -10,6 +10,7 @@ import TrackingNotices from './tracking/TrackingNotices';
 import TrackingInfoCards from './tracking/TrackingInfoCards';
 import TrackingClaimsSection from './tracking/TrackingClaimsSection';
 import ClaimRequestModal from './tracking/ClaimRequestModal';
+import ClaimSupplementModal from './tracking/ClaimSupplementModal';
 
 function mapOrderStatusToStep(rawStatus) {
   if (typeof rawStatus === 'number' && Number.isFinite(rawStatus)) {
@@ -56,6 +57,9 @@ function mapApiOrderToViewModel(apiOrder) {
     claimWindowDays: Number(apiOrder.claim_window_days || 14),
     claimWindowDeadline: apiOrder.claim_window_deadline || null,
     claimWindowExpired: Boolean(apiOrder.claim_window_expired),
+    activeClaimId: apiOrder.active_claim_id ?? null,
+    hasOpenClaim: Boolean(apiOrder.has_open_claim),
+    claimBlockReason: apiOrder.claim_block_reason || null,
     claimDeclaredValue: Number(apiOrder.claim_declared_value) > 0 ? Number(apiOrder.claim_declared_value) : null,
   };
 }
@@ -68,6 +72,7 @@ export default function GuestTrackingPage() {
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState(null);
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
+  const [supplementClaim, setSupplementClaim] = useState(null);
   const [confirmingClaimId, setConfirmingClaimId] = useState(null);
 
   const loadOrder = useCallback(async () => {
@@ -168,8 +173,19 @@ export default function GuestTrackingPage() {
         token={token}
         confirmingClaimId={confirmingClaimId}
         onOpenClaimModal={handleOpenClaimModal}
+        onOpenSupplement={setSupplementClaim}
         onConfirmMoneyReceived={handleConfirmMoneyReceived}
       />
+
+      {supplementClaim && (
+        <ClaimSupplementModal
+          open
+          onClose={() => setSupplementClaim(null)}
+          claim={supplementClaim}
+          token={token}
+          onSubmitted={loadOrder}
+        />
+      )}
 
       {isClaimModalOpen && (
         <ClaimRequestModal

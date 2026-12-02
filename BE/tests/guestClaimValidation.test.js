@@ -42,6 +42,7 @@ const stubDeliveredOrder = () => {
   stub(prisma.system_settings, 'findUnique', async () => null);
   stub(prisma.order_status_history, 'findFirst', async () => ({ changed_at: new Date(Date.now() - 86400000) }));
   stub(prisma.trip_stops, 'findMany', async () => []);
+  stub(prisma.compensation_claims, 'findFirst', async () => null); // đơn chưa có hồ sơ nào
   stub(prisma.compensation_claims, 'create', async ({ data }) => {
     created.push(data);
     return { id: 9901n, ...data };

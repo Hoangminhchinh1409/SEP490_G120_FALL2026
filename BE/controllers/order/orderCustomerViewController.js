@@ -397,7 +397,7 @@ const getOrderByToken = async (req, res) => {
     const isDocumentsScope =
       String(req.query?.scope || "").trim().toLowerCase() === "documents";
     const [{ incident }, claimTracking] = isDocumentsScope
-      ? [{ incident: null }, { claims: [], can_submit_claim: false, claim_window_days: null, claim_window_deadline: null, claim_window_expired: false }]
+      ? [{ incident: null }, { claims: [], active_claim_id: null, has_open_claim: false, claim_block_reason: null, can_submit_claim: false, claim_window_days: null, claim_window_deadline: null, claim_window_expired: false }]
       : await Promise.all([
           resolveOrderIncidentAndEvidences(order, extraMeta),
           claimService.getOrderClaimsForTracking(order),
@@ -545,6 +545,9 @@ const getOrderByToken = async (req, res) => {
       // Không trả ETA cho trang công khai (Report 1 FE-14; SRS 5.1 không có trường ETA)
       incident,
       claims: claimTracking.claims,
+      active_claim_id: claimTracking.active_claim_id,
+      has_open_claim: claimTracking.has_open_claim,
+      claim_block_reason: claimTracking.claim_block_reason,
       can_submit_claim: claimTracking.can_submit_claim,
       claim_window_days: claimTracking.claim_window_days,
       claim_window_deadline: claimTracking.claim_window_deadline,
@@ -708,7 +711,8 @@ const publicQuickLookupOrder = async (req, res) => {
     const claimWindow = looksDelivered
       ? await claimService.getOrderClaimsForTracking(rawOrder)
       : { can_submit_claim: false };
-    if (claimWindow.can_submit_claim) {
+    // Còn được gửi khiếu nại, hoặc đang có hồ sơ mở (để bổ sung / xác nhận nhận tiền)
+    if (claimWindow.can_submit_claim || claimWindow.has_open_claim) {
       const registeredEmail = getRegisteredOrderEmail(rawOrder, meta);
       claimLink = registeredEmail
         ? {
@@ -787,7 +791,7 @@ const sendTrackingLinkFromLookup = async (req, res) => {
     }
 
     const claimWindow = await claimService.getOrderClaimsForTracking(order);
-    if (!claimWindow.can_submit_claim) {
+    if (!claimWindow.can_submit_claim && !claimWindow.has_open_claim) {
       return res.status(400).json({
         message: "Đơn hàng không còn trong thời hạn gửi yêu cầu bồi thường.",
       });

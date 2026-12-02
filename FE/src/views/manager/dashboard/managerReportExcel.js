@@ -1,5 +1,5 @@
 // Báo cáo Excel của Dashboard Quản lý (Screen 16 + Screen 41).
-// Một file .xlsx gồm 4 sheet: Tổng quan · Doanh thu theo ngày · Sự cố theo loại · Hiệu suất tài xế.
+// Một file .xlsx gồm 4 sheet: Tổng quan · Doanh thu theo ngày · Sự cố theo loại · Bảng công chuyến.
 // Số liệu ghi dạng SỐ (kèm định dạng tiền / %) để người dùng vẫn cộng, lọc, vẽ biểu đồ trong Excel.
 // buildManagerReportWorkbook nhận ExcelJS làm tham số để trang chỉ tải thư viện khi bấm "Xuất báo cáo".
 
@@ -382,7 +382,7 @@ const buildOverviewSheet = (wb, ctx) => {
   addNotes(ws, r, [
     `Cột "Thay đổi" so sánh với ${prevLabel}: chỉ số tiền / số đơn / thời gian tính theo % chênh lệch; tỷ lệ đơn hoàn hảo tính theo điểm %.`,
     'Chỉ so sánh khi kỳ trước có phát sinh số liệu. "Tốt" / "Cần chú ý" đã tính chiều có lợi của từng chỉ số (VD: SLA, thời gian giao giảm là tốt).',
-    'Chi tiết theo ngày, theo loại sự cố và theo tài xế ở các sheet bên cạnh.'
+    'Chi tiết theo ngày, theo loại sự cố và bảng công chuyến tài xế ở các sheet bên cạnh.'
   ], LAST);
 
   setupPrint(ws, { landscape: true });
@@ -516,35 +516,47 @@ const buildIncidentSheet = (wb, ctx) => {
 };
 
 // ---------------------------------------------------------------------------
-// Sheet 4 — Hiệu suất tài xế
+// Sheet 4 — Bảng công chuyến (đầu vào lương cho kế toán — LI-03: không tính tiền lương)
 // ---------------------------------------------------------------------------
+const DRIVER_SHEET = 'Bảng công chuyến';
 const buildDriverSheet = (wb, ctx) => {
-  const drivers = Array.isArray(ctx.drivers) ? ctx.drivers : [];
-  const ws = wb.addWorksheet('Hiệu suất tài xế', { properties: { tabColor: { argb: 'FF047857' } }, views: [{ showGridLines: false }] });
-  ws.columns = [
-    { width: 6 }, // STT
-    { width: 26 }, // Tài xế
-    { width: 14 }, // SĐT
-    { width: 16 }, // GPLX
-    { width: 8 }, // Hạng
-    { width: 11 }, // Số chuyến
-    { width: 14 }, // Km
-    { width: 18 }, // Công
-    { width: 11 }, // Đúng giờ
-    { width: 13 }, // Giờ chạy
-    { width: 13 }, // Đo được
-    { width: 12 }, // Ngoài bán kính
-    { width: 14 } // Sự cố · khiếu nại
+  // Chỉ tài xế có chuyến trong kỳ (dữ liệu cũ chưa có has_activity thì vẫn giữ)
+  const drivers = (Array.isArray(ctx.drivers) ? ctx.drivers : []).filter((d) => d.has_activity !== false);
+  const summary = ctx.driverSummary || {};
+  const tolerance = summary.on_time_tolerance_minutes || 30;
+  const waitLimit = summary.wait_limit_minutes || 60;
+  const ws = wb.addWorksheet(DRIVER_SHEET, { properties: { tabColor: { argb: 'FF047857' } }, views: [{ showGridLines: false }] });
+  // [tiêu đề, độ rộng, khoá dữ liệu, định dạng, cộng tổng?]
+  const COLS = [
+    ['STT', 6],
+    ['Tài xế', 26],
+    ['SĐT', 13],
+    ['Số GPLX', 15],
+    ['Hạng', 7],
+    ['Chuyến HT', 10, 'completed_trips', NUM_FMT.int, true],
+    ['Lái chính', 10, 'completed_as_primary', NUM_FMT.int, true],
+    ['Lái phụ', 9, 'completed_as_secondary', NUM_FMT.int, true],
+    ['Chạy 1 phần', 11, 'partial_trips', NUM_FMT.int, true],
+    ['Km kế hoạch', 13, 'total_distance_km', NUM_FMT.km, true],
+    ['Ngày có chạy', 11, 'working_days', NUM_FMT.int, true],
+    ['Đêm qua đêm', 11, 'overnight_count', NUM_FMT.int, true],
+    ['Giờ chạy chuyến', 13, 'trip_run_hours', NUM_FMT.hours, true],
+    ['Đúng giờ', 10],
+    ['Điểm đúng giờ / đo được', 13],
+    [`Chờ > ${waitLimit} phút`, 11, 'wait_over_limit', NUM_FMT.int, true],
+    ['Chạm 4h (MSG44)', 12, 'continuous_driving_alerts', NUM_FMT.int, true],
+    ['Sự cố lỗi công ty', 12, 'incidents_company_fault', NUM_FMT.int, true],
+    ['Khiếu nại đã duyệt', 12, 'claims_approved', NUM_FMT.int, true]
   ];
-  const LAST = 13;
-  let r = addBanner(ws, { title: 'HIỆU SUẤT TÀI XẾ', subtitle: `Kỳ báo cáo: ${ctx.periodLabel} · ${drivers.length} tài xế`, meta: ctx.metaText, lastCol: LAST });
+  const LAST = COLS.length;
+  const ON_TIME_COL = 14;
+  ws.columns = COLS.map(([, width]) => ({ width }));
+  let r = addBanner(ws, { title: 'BẢNG CÔNG CHUYẾN TÀI XẾ', subtitle: `Kỳ báo cáo: ${ctx.periodLabel} · ${drivers.length} tài xế có chạy`, meta: ctx.metaText, lastCol: LAST });
 
   const headerRowNum = r;
-  ws.getRow(r).values = [
-    'STT', 'Tài xế', 'SĐT', 'Số GPLX', 'Hạng', 'Số chuyến', 'Km kế hoạch', 'Ước tính công',
-    'Đúng giờ', 'Giờ chạy chuyến', 'Chuyến đo được giờ', 'Ngoài bán kính', 'Sự cố · khiếu nại'
-  ];
+  ws.getRow(r).values = COLS.map(([title]) => title);
   styleHeaderRow(ws.getRow(r));
+  ws.getRow(r).alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' };
   r += 1;
 
   if (drivers.length === 0) {
@@ -558,8 +570,6 @@ const buildDriverSheet = (wb, ctx) => {
   const firstData = r;
   drivers.forEach((d, i) => {
     const row = ws.getRow(r);
-    const trips = toNumber(d.completed_trips);
-    const measured = toNumber(d.trip_run_measured);
     row.getCell(1).value = i + 1;
     row.getCell(1).alignment = { horizontal: 'center' };
     row.getCell(2).value = d.name || '';
@@ -568,56 +578,50 @@ const buildDriverSheet = (wb, ctx) => {
     row.getCell(4).value = d.license_number || '';
     row.getCell(5).value = d.license_class || '';
     row.getCell(5).alignment = { horizontal: 'center' };
-    row.getCell(6).value = trips;
-    row.getCell(6).numFmt = NUM_FMT.int;
-    row.getCell(6).alignment = { horizontal: 'center' };
-    row.getCell(7).value = toNumber(d.total_distance_km);
-    row.getCell(7).numFmt = NUM_FMT.km;
-    row.getCell(8).value = toNumber(d.estimated_trip_pay);
-    row.getCell(8).numFmt = NUM_FMT.vnd;
-    if (d.on_time_rate != null && Number.isFinite(Number(d.on_time_rate))) {
-      row.getCell(9).value = Number(d.on_time_rate) / 100;
-      row.getCell(9).numFmt = NUM_FMT.percent;
-    } else {
-      row.getCell(9).value = '—';
-    }
-    row.getCell(9).alignment = { horizontal: 'center' };
-    row.getCell(10).value = toNumber(d.trip_run_hours);
-    row.getCell(10).numFmt = NUM_FMT.hours;
-    row.getCell(11).value = `${measured}/${trips}`;
-    row.getCell(11).alignment = { horizontal: 'center' };
-    row.getCell(12).value = toNumber(d.outside_radius_count);
-    row.getCell(12).numFmt = NUM_FMT.int;
-    row.getCell(12).alignment = { horizontal: 'center' };
-    row.getCell(13).value = d.incident_claim_text || '0 · 0';
-    row.getCell(13).alignment = { horizontal: 'center' };
+    COLS.forEach(([, , key, fmt], idx) => {
+      if (!key) return;
+      const cell = row.getCell(idx + 1);
+      cell.value = toNumber(d[key]);
+      cell.numFmt = fmt;
+      if (fmt === NUM_FMT.int) cell.alignment = { horizontal: 'center' };
+    });
+    const onTime = row.getCell(ON_TIME_COL);
+    onTime.value = d.on_time_rate != null && Number.isFinite(Number(d.on_time_rate)) ? Number(d.on_time_rate) / 100 : '—';
+    onTime.alignment = { horizontal: 'center' };
+    row.getCell(ON_TIME_COL + 1).value = `${toNumber(d.on_time_stops)}/${toNumber(d.on_time_measured)}`;
+    row.getCell(ON_TIME_COL + 1).alignment = { horizontal: 'center' };
     styleBodyRow(row, i, LAST);
 
-    // Tô màu các ô cần chú ý
-    if (toNumber(d.outside_radius_count) > 0) applyStatus(row.getCell(12), 'warn');
-    if ((d.incident_claim_text || '0 · 0') !== '0 · 0') applyStatus(row.getCell(13), 'bad');
-    if (d.on_time_rate != null && Number.isFinite(Number(d.on_time_rate))) {
+    // Tô màu các ô cần chú ý (sau styleBodyRow để không bị ghi đè)
+    if (typeof onTime.value === 'number') {
       const rate = Number(d.on_time_rate);
-      if (rate >= 90) applyStatus(row.getCell(9), 'good');
-      else if (rate < 70) applyStatus(row.getCell(9), 'bad');
-      row.getCell(9).numFmt = NUM_FMT.percent;
+      if (rate >= 90) applyStatus(onTime, 'good');
+      else if (rate < 70) applyStatus(onTime, 'bad');
+      onTime.numFmt = NUM_FMT.percent;
     }
+    [['wait_over_limit', 'warn'], ['continuous_driving_alerts', 'bad'], ['incidents_company_fault', 'bad'], ['claims_approved', 'bad']]
+      .forEach(([key, level]) => {
+        if (toNumber(d[key]) > 0) applyStatus(row.getCell(COLS.findIndex((c) => c[2] === key) + 1), level);
+      });
     r += 1;
   });
   const lastData = r - 1;
 
-  const sum = (key) => drivers.reduce((s, d) => s + toNumber(d[key]), 0);
   const total = ws.getRow(r);
   ws.mergeCells(r, 1, r, 5);
   total.getCell(1).value = `Tổng cộng (${drivers.length} tài xế)`;
   total.getCell(1).alignment = { horizontal: 'right' };
-  [[6, 'completed_trips', NUM_FMT.int], [7, 'total_distance_km', NUM_FMT.km], [8, 'estimated_trip_pay', NUM_FMT.vnd], [10, 'trip_run_hours', NUM_FMT.hours], [12, 'outside_radius_count', NUM_FMT.int]]
-    .forEach(([col, key, fmt]) => {
-      const letter = ws.getColumn(col).letter;
-      total.getCell(col).value = { formula: `SUM(${letter}${firstData}:${letter}${lastData})`, result: sum(key) };
-      total.getCell(col).numFmt = fmt;
-    });
-  [6, 9, 11, 12, 13].forEach((col) => { total.getCell(col).alignment = { horizontal: 'center' }; });
+  COLS.forEach(([, , key, fmt, summable], idx) => {
+    if (!summable) return;
+    const col = idx + 1;
+    const letter = ws.getColumn(col).letter;
+    total.getCell(col).value = {
+      formula: `SUM(${letter}${firstData}:${letter}${lastData})`,
+      result: drivers.reduce((s, d) => s + toNumber(d[key]), 0)
+    };
+    total.getCell(col).numFmt = fmt;
+    if (fmt === NUM_FMT.int) total.getCell(col).alignment = { horizontal: 'center' };
+  });
   styleTotalRow(total, LAST);
 
   ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: lastData, column: LAST } };
@@ -625,9 +629,11 @@ const buildDriverSheet = (wb, ctx) => {
 
   r += 2;
   addNotes(ws, r, [
-    'Đúng giờ: xanh ≥ 90% · đỏ < 70%. Ngoài bán kính: số lần bấm Đến / Rời / Giao khi điện thoại ở ngoài bán kính điểm dừng.',
-    'Giờ chạy chuyến: từ lúc rời điểm lấy hàng đến lúc tới điểm giao cuối, chỉ tính các chuyến đo được ("Chuyến đo được giờ").',
-    'Ước tính công là số tham khảo theo km kế hoạch, không phải bảng lương.'
+    'Bảng công là số liệu đầu vào để kế toán tính lương; hệ thống không tính tiền lương (SRS LI-03).',
+    'Chuyến HT tính theo ngày hoàn thành trong kỳ. Km theo kế hoạch tuyến: lái chính và lái phụ cùng xe đều nhận đủ km; thay tài xế giữa chuyến thì chia theo chặng ("Chạy 1 phần").',
+    'Ngày có chạy: số ngày (giờ VN) tài xế có thao tác chạy chuyến. Đêm qua đêm: số lần chuyến kéo sang ngày hôm sau.',
+    'Giờ chạy chuyến: từ lúc rời điểm lấy hàng đến lúc tới điểm giao cuối (theo thao tác tài xế, chưa phải giờ lái GPS). Chuyến có thao tác trải dài bất thường (> 72 giờ) không tính giờ chạy / số đêm — xem trên màn Hiệu suất tài xế.',
+    `Đúng giờ: đến điểm giao không quá ${tolerance} phút sau giờ kế hoạch; xanh ≥ 90%, đỏ < 70%. Sự cố: chỉ tính sự cố kết luận lỗi công ty. Khiếu nại: chỉ tính khiếu nại đã duyệt bồi thường.`
   ], LAST);
   setupPrint(ws, { landscape: true, repeatRow: headerRowNum });
   return ws;
@@ -641,10 +647,11 @@ const buildDriverSheet = (wb, ctx) => {
  * @param {object} params
  * @param {object} params.dashboardData - dữ liệu tab Tổng quan (kpiCards, fleetGauges, previous*, charts)
  * @param {Array}  params.drivers       - danh sách hiệu suất tài xế
+ * @param {object} [params.driverSummary] - summary của API hiệu suất tài xế (ngưỡng đúng giờ / chờ tại điểm)
  * @param {string} params.period        - "YYYY-MM"
  * @param {Date}   [params.exportedAt]
  */
-export const buildManagerReportWorkbook = (ExcelJS, { dashboardData, drivers = [], period, exportedAt = new Date() }) => {
+export const buildManagerReportWorkbook = (ExcelJS, { dashboardData, drivers = [], driverSummary = null, period, exportedAt = new Date() }) => {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'NEXLOG';
   wb.company = 'NEXLOG';
@@ -660,7 +667,7 @@ export const buildManagerReportWorkbook = (ExcelJS, { dashboardData, drivers = [
     'Nguồn: Hệ thống NEXLOG'
   ].filter(Boolean).join('   ·   ');
 
-  const ctx = { dashboardData: dashboardData || {}, drivers, periodLabel: formatPeriodLabel(period), metaText };
+  const ctx = { dashboardData: dashboardData || {}, drivers, driverSummary, periodLabel: formatPeriodLabel(period), metaText };
   buildOverviewSheet(wb, ctx);
   buildRevenueSheet(wb, ctx);
   buildIncidentSheet(wb, ctx);

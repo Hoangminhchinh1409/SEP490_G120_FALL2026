@@ -37,38 +37,35 @@ describe('Survey report helper & Option B mandatory validation', () => {
     assert.equal(parsed.survey_report_file_url, 'https://res.cloudinary.com/demo/raw/upload/bb-118.pdf');
   });
 
-  it('rejects APPROVE when org name, report number, or file URL is missing', () => {
-    const missingAll = validateSurveyReportForApproval({
+  it('requires only a valid survey report file URL for APPROVE (org name and report number optional)', () => {
+    const missingFile = validateSurveyReportForApproval({
       survey_org_name: '',
       survey_report_number: '',
-      survey_report_file_url: ''
-    });
-    assert.equal(missingAll.valid, false);
-    assert.match(missingAll.message, /Đơn vị giám định/i);
-
-    const missingNum = validateSurveyReportForApproval({
-      survey_org_name: 'Nội bộ ALS',
-      survey_report_number: '',
-      survey_report_file_url: 'https://res.cloudinary.com/demo/raw/upload/bb.pdf'
-    });
-    assert.equal(missingNum.valid, false);
-    assert.match(missingNum.message, /Số biên bản/i);
-
-    const missingFile = validateSurveyReportForApproval({
-      survey_org_name: 'Nội bộ ALS',
-      survey_report_number: 'BB-2026-200',
       survey_report_file_url: ''
     });
     assert.equal(missingFile.valid, false);
     assert.match(missingFile.message, /tệp hoặc ảnh Biên bản giám định/i);
 
-    const valid = validateSurveyReportForApproval({
+    const invalidFile = validateSurveyReportForApproval({
+      survey_report_file_url: 'not-a-url'
+    });
+    assert.equal(invalidFile.valid, false);
+    assert.match(invalidFile.message, /không hợp lệ/i);
+
+    const fileOnlyValid = validateSurveyReportForApproval({
+      survey_report_file_url: 'https://res.cloudinary.com/demo/raw/upload/bb-file-only.pdf'
+    });
+    assert.equal(fileOnlyValid.valid, true);
+    assert.equal(fileOnlyValid.fileUrl, 'https://res.cloudinary.com/demo/raw/upload/bb-file-only.pdf');
+    assert.equal(fileOnlyValid.displayText, null);
+
+    const withOptionalMeta = validateSurveyReportForApproval({
       survey_org_name: 'SGS Việt Nam',
       survey_report_number: 'BB-2026-201',
       survey_report_file_url: 'https://res.cloudinary.com/demo/raw/upload/bb-201.pdf'
     });
-    assert.equal(valid.valid, true);
-    assert.equal(valid.displayText, 'SGS Việt Nam - BB-2026-201');
+    assert.equal(withOptionalMeta.valid, true);
+    assert.equal(withOptionalMeta.displayText, 'SGS Việt Nam - BB-2026-201');
   });
 
   it('claimWorkflowService.decideClaim blocks APPROVE without survey report and preserves existing survey on REJECT', async () => {

@@ -21,6 +21,7 @@ const {
   sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
+  supplementGuestClaim,
   getPublicCaptcha
 } = require('./orderQueryController');
 
@@ -73,6 +74,7 @@ module.exports = {
   sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
+  supplementGuestClaim,
   getPublicCaptcha,
 
   // Creation

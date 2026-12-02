@@ -2,8 +2,6 @@
 import React, { useRef } from 'react';
 import { Input, Select, InputNumber, Space, Alert, Spin } from 'antd';
 
-const SURVEY_ORG_PRESETS = ['Nội bộ ALS', 'Vinacontrol', 'SGS Việt Nam', 'Bảo Việt'];
-
 export default function IncidentCompensationForm({
   currentData,
   isPending,
@@ -18,11 +16,6 @@ export default function IncidentCompensationForm({
   submitting,
   damagePercentage,
   fault,
-  surveyOrgName,
-  setSurveyOrgName,
-  surveyReportNumber,
-  setSurveyReportNumber,
-  surveyOrgReport,
   surveyReportFileUrl,
   setSurveyReportFileUrl,
   uploadingSurveyReport = false,
@@ -49,7 +42,6 @@ export default function IncidentCompensationForm({
 }) {
   const isFormLocked = isFormLockedProp !== undefined ? isFormLockedProp : (!isPending || isReadOnly);
   const surveyFileInputRef = useRef(null);
-  const resolvedSurveyDisplay = currentData?.survey_org_report || surveyOrgReport || '';
   const resolvedSurveyFileUrl = currentData?.survey_report_file_url || surveyReportFileUrl || '';
   const formatVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} đ`;
   const hasApprovedAmount = compensationAmount !== null && compensationAmount !== undefined && compensationAmount !== '';
@@ -80,7 +72,7 @@ export default function IncidentCompensationForm({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {/* Cột 1: Tỷ lệ hàng hỏng (%) */}
           <div className="space-y-1.5">
             <label className="block font-bold text-primary text-xs">
@@ -152,59 +144,8 @@ export default function IncidentCompensationForm({
               </p>
             )}
           </div>
-        </div>
 
-        {/* Hàng 2: Đơn vị giám định + Số biên bản + Tệp/Ảnh Biên bản giám định */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-surface-container/60">
-          {/* Đơn vị giám định */}
-          <div className="space-y-1.5">
-            <label className="block font-bold text-primary text-xs">
-              Đơn vị giám định * :
-            </label>
-            <Input
-              value={surveyOrgName}
-              onChange={(e) => setSurveyOrgName(e.target.value)}
-              disabled={isFormLocked}
-              maxLength={120}
-              placeholder="VD: Vinacontrol, SGS Việt Nam, Nội bộ ALS..."
-              className="h-9 rounded-xl text-xs font-medium"
-            />
-            {!isFormLocked && (
-              <div className="flex flex-wrap gap-1 pt-0.5">
-                {SURVEY_ORG_PRESETS.map((org) => (
-                  <button
-                    key={org}
-                    type="button"
-                    onClick={() => setSurveyOrgName(org)}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
-                      surveyOrgName === org
-                        ? 'bg-secondary text-white border-secondary'
-                        : 'bg-surface-container-lowest text-on-surface-variant border-surface-container hover:border-secondary hover:text-primary'
-                    }`}
-                  >
-                    {org}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Số biên bản giám định */}
-          <div className="space-y-1.5">
-            <label className="block font-bold text-primary text-xs">
-              Số biên bản giám định * :
-            </label>
-            <Input
-              value={surveyReportNumber}
-              onChange={(e) => setSurveyReportNumber(e.target.value)}
-              disabled={isFormLocked}
-              maxLength={80}
-              placeholder="VD: BB-2026-118"
-              className="h-9 rounded-xl text-xs font-mono font-semibold"
-            />
-          </div>
-
-          {/* Tệp / Ảnh biên bản giám định */}
+          {/* Cột 3: Tệp / Ảnh biên bản giám định */}
           <div className="space-y-1.5">
             <label className="block font-bold text-primary text-xs">
               Tệp / Ảnh biên bản giám định * :
@@ -284,7 +225,7 @@ export default function IncidentCompensationForm({
         </div>
 
         <p className="text-[11px] text-on-surface-variant italic pt-0.5">
-          * Nhập từ biên bản giám định của ALS hoặc đơn vị giám định độc lập (hỗ trợ PDF, JPG, PNG, Word tối đa 10 MB). Bắt buộc có đủ Đơn vị, Số biên bản và tệp đính kèm trước khi chốt bồi thường.
+          * Tải lên biên bản giám định (PDF, JPG, PNG, Word tối đa 10 MB). Bắt buộc đính kèm trước khi chốt bồi thường.
         </p>
       </div>
 
@@ -530,17 +471,12 @@ export default function IncidentCompensationForm({
                 <div className="text-xs mt-1 space-y-1 leading-relaxed">
                   <p>• Điều khoản viện dẫn: <b>{currentData.contract_clause_ref || contractClauseRef}</b></p>
                   <p>• Lý do từ chối: {currentData.rejection_reason || resolutionNote}</p>
-                  {(resolvedSurveyDisplay || resolvedSurveyFileUrl) && (
+                  {resolvedSurveyFileUrl && (
                     <p>
-                      • Biên bản giám định: <b>{resolvedSurveyDisplay || 'Đã đính kèm'}</b>
-                      {resolvedSurveyFileUrl && (
-                        <>
-                          {' · '}
-                          <a href={resolvedSurveyFileUrl} target="_blank" rel="noopener noreferrer" className="text-error font-bold underline">
-                            Xem tệp biên bản
-                          </a>
-                        </>
-                      )}
+                      • Biên bản giám định:{' '}
+                      <a href={resolvedSurveyFileUrl} target="_blank" rel="noopener noreferrer" className="text-error font-bold underline">
+                        Xem tệp biên bản đính kèm
+                      </a>
                     </p>
                   )}
                   <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 1234'}</b></p>
@@ -592,27 +528,20 @@ export default function IncidentCompensationForm({
                 </div>
               )}
 
-              {(resolvedSurveyDisplay || resolvedSurveyFileUrl) && (
+              {resolvedSurveyFileUrl && (
                 <div className="p-3 bg-white rounded-xl border border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block">
-                      Đơn vị &amp; Số biên bản giám định:
-                    </span>
-                    <span className="text-xs font-bold text-primary">
-                      {resolvedSurveyDisplay || 'Đã đính kèm biên bản giám định'}
-                    </span>
-                  </div>
-                  {resolvedSurveyFileUrl && (
-                    <a
-                      href={resolvedSurveyFileUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs hover:bg-emerald-100 transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">description</span>
-                      <span>Xem tệp biên bản</span>
-                    </a>
-                  )}
+                  <span className="text-xs font-bold text-primary">
+                    Biên bản giám định đính kèm
+                  </span>
+                  <a
+                    href={resolvedSurveyFileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs hover:bg-emerald-100 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">description</span>
+                    <span>Xem tệp biên bản</span>
+                  </a>
                 </div>
               )}
 

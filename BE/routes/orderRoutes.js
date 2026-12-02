@@ -21,6 +21,7 @@ const {
   sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
+  supplementGuestClaim,
   getPublicCaptcha,
   customerAgreeOrderPrice,
   customerUploadDocuments,
@@ -128,6 +129,9 @@ router.post('/customer-claim/:token', claimSubmitLimiter, submitGuestClaimByToke
 
 // 5b. Khách hàng: Xác nhận đã nhận tiền bồi thường trên Tracking Page (Public - BF-04)
 router.post('/customer-confirm-claim/:token', claimSubmitLimiter, confirmGuestClaimPayment);
+
+// 5c. Khách hàng: Bổ sung hồ sơ bồi thường đang chờ thẩm định (Public - BF-04)
+router.post('/customer-claim/:token/:claimId/supplement', claimSubmitLimiter, supplementGuestClaim);
 
 // 5b. Điều phối viên: Từ chối 1 chứng từ & tự động gửi email yêu cầu khách tải lại
 router.post('/:id/reject-document', ...requireDispatcherOrAdmin, rejectOrderDocument);
