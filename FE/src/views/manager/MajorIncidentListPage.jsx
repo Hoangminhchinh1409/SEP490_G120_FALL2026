@@ -29,7 +29,7 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
   const [summary, setSummary] = useState({ total: 0, pending: 0, escalated: 0, approved: 0, paid: 0, rejected: 0, resolved: 0 });
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState(() => pickFilter(initialStatus, VALID_STATUS_FILTERS, 'ESCALATED')); // mặc định: chờ xét duyệt
+  const [statusFilter, setStatusFilter] = useState(() => pickFilter(initialStatus, VALID_STATUS_FILTERS, 'ALL')); // mặc định: tất cả sự cố
   const [typeFilter, setTypeFilter] = useState(() => pickFilter(initialType, VALID_TYPE_FILTERS, 'ALL'));
   const [periodFilter, setPeriodFilter] = useState(() => pickPeriod(initialPeriod)); // null = mọi kỳ
   const [searchQuery, setSearchQuery] = useState('');
@@ -304,12 +304,12 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="h-9 px-3 bg-surface-container-low border border-surface-container rounded-xl text-xs font-bold text-primary focus:outline-none cursor-pointer"
               >
+                <option value="ALL">Tất cả ({summary.total || 0})</option>
                 <option value="ESCALATED">Chờ xét duyệt ({summary.escalated || 0})</option>
                 <option value="APPROVED">Đã duyệt - chờ thanh toán ({summary.approved || 0})</option>
                 <option value="PAID">Đã chi trả - chờ khách xác nhận ({summary.paid || 0})</option>
                 <option value="REJECTED">Đã từ chối - chờ gọi khách ({summary.rejected || 0})</option>
                 <option value="RESOLVED">Đã hoàn tất (Đóng) ({summary.resolved || 0})</option>
-                <option value="ALL">Tất cả ({summary.total || 0})</option>
               </select>
             </div>
 

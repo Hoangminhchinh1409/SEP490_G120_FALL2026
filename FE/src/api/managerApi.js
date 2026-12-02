@@ -241,19 +241,6 @@ export const managerApi = {
     }
   },
 
-  sendIncidentEmail: async (id, payload) => {
-    try {
-      const data = await fetchWithAuth(`/manager/incidents/${id}/send-email`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.sendIncidentEmail Error:', error);
-      throw error;
-    }
-  },
-
   closeIncidentCase: async (id, payload) => {
     try {
       const data = await fetchWithAuth(`/manager/incidents/${id}/close`, {

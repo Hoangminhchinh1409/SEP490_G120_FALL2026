@@ -26,6 +26,13 @@ const {
   parseClaimIdParam
 } = require('./claimHelper');
 
+// Quy tắc form khiếu nại của khách — khớp FE/src/views/t/tracking/ClaimRequestModal.jsx (CLAIM_RULES)
+const GUEST_CLAIM_RULES = {
+  reasonMin: 20,
+  reasonMax: 1000,
+  phoneRegex: /^0\d{9}$/
+};
+
 const createDispatcherClaim = async (payload = {}, userId = 1) => {
   const reason = String(payload.reason || '').trim();
   if (!reason) {
@@ -327,6 +334,20 @@ const createGuestClaimByToken = async (token, payload = {}) => {
   if (!reason) {
     throw createHttpError('Vui lòng nhập mô tả chi tiết thiệt hại / lý do khiếu nại.', 400);
   }
+  if (reason.length < GUEST_CLAIM_RULES.reasonMin || reason.length > GUEST_CLAIM_RULES.reasonMax) {
+    throw createHttpError(
+      `Mô tả thiệt hại cần từ ${GUEST_CLAIM_RULES.reasonMin} đến ${GUEST_CLAIM_RULES.reasonMax} ký tự.`,
+      400
+    );
+  }
+
+  // Điều phối viên phải gọi được khách để xác minh / báo kết quả (BR-28) → SĐT bắt buộc, đúng định dạng VN
+  const submittedByPhone = String(payload.submitted_by_phone || '')
+    .replace(/[\s.\-()]/g, '')
+    .replace(/^\+84/, '0');
+  if (!GUEST_CLAIM_RULES.phoneRegex.test(submittedByPhone)) {
+    throw createHttpError('Vui lòng nhập số điện thoại liên hệ hợp lệ (10 chữ số, bắt đầu bằng 0).', 400);
+  }
 
   const amountNum = payload.amount !== undefined && payload.amount !== null && payload.amount !== ''
     ? Number(payload.amount)
@@ -336,13 +357,16 @@ const createGuestClaimByToken = async (token, payload = {}) => {
   }
 
   const claimType = normalizeClaimType(payload.claim_type);
-  const uploadedUrls = await uploadEvidencePhotos(payload.evidence_photos || payload.photos);
+  const rawPhotos = payload.evidence_photos || payload.photos;
+  const photoCount = Array.isArray(rawPhotos) ? rawPhotos.filter(Boolean).length : rawPhotos ? 1 : 0;
+  // Hàng hư hỏng phải có ảnh minh chứng (tài liệu luồng khiếu nại: "nên bắt buộc với hàng hư hỏng")
+  if (claimType === 'Damage' && photoCount === 0) {
+    throw createHttpError('Khiếu nại hàng hư hỏng cần ít nhất 1 ảnh minh chứng.', 400);
+  }
+  const uploadedUrls = await uploadEvidencePhotos(rawPhotos);
   const submittedByName = payload.submitted_by_name
     ? String(payload.submitted_by_name).trim().slice(0, 150)
     : (order.receiver_name || null);
-  const submittedByPhone = payload.submitted_by_phone
-    ? String(payload.submitted_by_phone).trim().slice(0, 30)
-    : (order.receiver_phone || null);
 
   const now = new Date();
   let linkedIncidentId = null;

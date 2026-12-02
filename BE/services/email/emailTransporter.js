@@ -79,8 +79,24 @@ const getTransporter = async () => {
  * Gửi email xác nhận tiếp nhận đơn & gửi link chốt giá cước tới khách hàng
  */
 
+const DEFAULT_SYSTEM_EMAIL = 'nexlogcustomerservice@gmail.com';
+
+const getSystemEmail = () => {
+  const rawFrom = String(process.env.SMTP_FROM || '').trim();
+  const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(rawFrom);
+  if (angleMatch) return angleMatch[1].trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawFrom)) return rawFrom;
+  return DEFAULT_SYSTEM_EMAIL;
+};
+
+const getFromAddress = (displayName = 'NEXLOG Logistics') =>
+  process.env.SMTP_FROM || `${displayName} <${getSystemEmail()}>`;
+
 module.exports = {
   nodemailer,
   escapeHtml,
-  getTransporter
+  getTransporter,
+  DEFAULT_SYSTEM_EMAIL,
+  getSystemEmail,
+  getFromAddress
 };

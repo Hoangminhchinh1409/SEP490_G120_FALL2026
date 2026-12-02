@@ -1,16 +1,15 @@
 "use client";
 import React, { useState, useEffect, useCallback } from 'react';
-import { Upload, Button, Alert, Modal, Result, Spin, message, Input, InputNumber, Select } from 'antd';
-import { Upload as LucideUpload } from 'lucide-react';
+import { Button, Modal, Result, Spin, message } from 'antd';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { fetchWithoutAuth } from '../../api/apiClient';
 import { orderApi } from '../../api/orderApi';
-import { uploadApi } from '../../api/uploadApi';
 import TrackingHeader from './tracking/TrackingHeader';
 import TrackingNotices from './tracking/TrackingNotices';
 import TrackingInfoCards from './tracking/TrackingInfoCards';
 import TrackingClaimsSection from './tracking/TrackingClaimsSection';
+import ClaimRequestModal from './tracking/ClaimRequestModal';
 
 function mapOrderStatusToStep(rawStatus) {
   if (typeof rawStatus === 'number' && Number.isFinite(rawStatus)) {
@@ -69,13 +68,6 @@ export default function GuestTrackingPage() {
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState(null);
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
-  const [claimType, setClaimType] = useState('Damage');
-  const [claimAmount, setClaimAmount] = useState(null);
-  const [claimReason, setClaimReason] = useState('');
-  const [claimContactName, setClaimContactName] = useState('');
-  const [claimContactPhone, setClaimContactPhone] = useState('');
-  const [claimFileList, setClaimFileList] = useState([]);
-  const [submittingClaim, setSubmittingClaim] = useState(false);
   const [confirmingClaimId, setConfirmingClaimId] = useState(null);
 
   const loadOrder = useCallback(async () => {
@@ -112,43 +104,7 @@ export default function GuestTrackingPage() {
     return () => clearTimeout(timer);
   }, [loadOrder]);
 
-  const handleOpenClaimModal = () => {
-    setClaimType('Damage');
-    setClaimAmount(null);
-    setClaimReason('');
-    setClaimContactName(order?.customer || '');
-    setClaimContactPhone('');
-    setClaimFileList([]);
-    setIsClaimModalOpen(true);
-  };
-
-  const handleSubmitGuestClaim = async () => {
-    if (!claimReason.trim()) {
-      message.warning('Vui lòng nhập mô tả thiệt hại / lý do khiếu nại.');
-      return;
-    }
-    try {
-      setSubmittingClaim(true);
-      const evidencePhotos = claimFileList
-        .map((f) => f.url || f.response?.url)
-        .filter(Boolean);
-      const res = await orderApi.submitGuestClaim(token, {
-        claim_type: claimType,
-        amount: claimAmount !== null && claimAmount !== undefined ? Number(claimAmount) : 0,
-        reason: claimReason.trim(),
-        submitted_by_name: claimContactName.trim() || undefined,
-        submitted_by_phone: claimContactPhone.trim() || undefined,
-        evidence_photos: evidencePhotos,
-      });
-      message.success(res?.message || 'Đã gửi yêu cầu bồi thường thành công!');
-      setIsClaimModalOpen(false);
-      await loadOrder();
-    } catch (err) {
-      message.error(err?.message || 'Không thể gửi yêu cầu bồi thường');
-    } finally {
-      setSubmittingClaim(false);
-    }
-  };
+  const handleOpenClaimModal = () => setIsClaimModalOpen(true);
 
   const handleConfirmMoneyReceived = (claim) => {
     if (!token || !claim?.id) return;
@@ -215,121 +171,15 @@ export default function GuestTrackingPage() {
         onConfirmMoneyReceived={handleConfirmMoneyReceived}
       />
 
-      <Modal
-        open={isClaimModalOpen}
-        onCancel={() => setIsClaimModalOpen(false)}
-        onOk={handleSubmitGuestClaim}
-        confirmLoading={submittingClaim}
-        okText="Gửi yêu cầu bồi thường"
-        cancelText="Hủy"
-        title={`Gửi yêu cầu bồi thường — Đơn ${order.id}`}
-        width={600}
-      >
-        <div className="space-y-3 py-2 text-xs">
-          <div>
-            <label className="font-bold text-gray-700 block mb-1">Loại khiếu nại *</label>
-            <Select className="w-full" value={claimType} onChange={setClaimType}>
-              <Select.Option value="Damage">Hư hỏng hàng hóa</Select.Option>
-              <Select.Option value="Shortage">Thiếu hụt số lượng</Select.Option>
-              <Select.Option value="Loss">Thất lạc / Mất hàng</Select.Option>
-            </Select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="font-bold text-gray-700 block mb-1">Người liên hệ</label>
-              <Input
-                value={claimContactName}
-                onChange={(e) => setClaimContactName(e.target.value)}
-                placeholder="Họ tên người gửi khiếu nại"
-              />
-            </div>
-            <div>
-              <label className="font-bold text-gray-700 block mb-1">Số điện thoại liên hệ</label>
-              <Input
-                value={claimContactPhone}
-                onChange={(e) => setClaimContactPhone(e.target.value)}
-                placeholder="Số điện thoại nhận thông báo"
-              />
-            </div>
-          </div>
-          <Alert
-            type="info"
-            showIcon
-            className="rounded-lg text-xs"
-            title="Mức bồi thường tối đa theo chính sách"
-            description={
-              <div className="text-xs space-y-0.5">
-                {order.claimDeclaredValue ? (
-                  <p className="m-0">
-                    Không vượt quá giá trị hàng Quý khách đã khai báo cho đơn này:{' '}
-                    <b className="font-mono">{order.claimDeclaredValue.toLocaleString('vi-VN')} đ</b>.
-                  </p>
-                ) : (
-                  <p className="m-0">Đơn này chưa khai báo giá trị hàng; mức bồi thường xác định theo thiệt hại thực tế được giám định.</p>
-                )}
-                <p className="m-0">
-                  Đồng thời không vượt hạn mức trách nhiệm theo hợp đồng vận chuyển (tối đa 500.000.000 đ/khiếu nại nếu không có hợp đồng).
-                  Số tiền Quý khách đề nghị dùng để tham khảo; mức bồi thường cuối cùng do NEXLOG xác định sau giám định.
-                </p>
-              </div>
-            }
-          />
-          <div>
-            <label className="font-bold text-gray-700 block mb-1">Số tiền đề nghị bồi thường (VNĐ)</label>
-            <InputNumber
-              className="w-full"
-              style={{ width: '100%' }}
-              min={0}
-              step={100000}
-              value={claimAmount}
-              onChange={setClaimAmount}
-              formatter={(v) => (v ? `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '')}
-              parser={(v) => (v ? v.replace(/,/g, '') : '')}
-              placeholder="Nhập số tiền ước tính (nếu có)"
-            />
-            {order.claimDeclaredValue && Number(claimAmount) > order.claimDeclaredValue && (
-              <p className="text-amber-700 mt-1 mb-0">
-                Số tiền đề nghị cao hơn giá trị hàng đã khai báo ({order.claimDeclaredValue.toLocaleString('vi-VN')} đ); phần vượt sẽ không được bồi thường.
-              </p>
-            )}
-          </div>
-          <div>
-            <label className="font-bold text-gray-700 block mb-1">Mô tả thiệt hại &amp; Lý do *</label>
-            <Input.TextArea
-              rows={3}
-              value={claimReason}
-              onChange={(e) => setClaimReason(e.target.value)}
-              placeholder="Mô tả chi tiết tình trạng hàng hóa bị hư hỏng, thiếu hụt hoặc thất lạc..."
-            />
-          </div>
-          <div>
-            <label className="font-bold text-gray-700 block mb-1">Ảnh minh chứng (Tối đa 5 ảnh)</label>
-            <Upload
-              listType="picture-card"
-              maxCount={5}
-              multiple
-              accept="image/*"
-              fileList={claimFileList}
-              onChange={({ fileList }) => setClaimFileList(fileList)}
-              customRequest={async ({ file, onSuccess, onError }) => {
-                try {
-                  const uploaded = await uploadApi.uploadToCloudinary(file, 'nexlog/claims', { requireAuthCookie: false, trackingToken: token });
-                  onSuccess?.({ url: uploaded.url });
-                  message.success('Đã tải ảnh minh chứng lên thành công.');
-                } catch (err) {
-                  message.error(err?.message || 'Lỗi tải ảnh minh chứng');
-                  onError?.(err);
-                }
-              }}
-            >
-              <div className="flex flex-col items-center text-gray-500">
-                <LucideUpload size={16} />
-                <span className="text-[11px] mt-1">Tải ảnh</span>
-              </div>
-            </Upload>
-          </div>
-        </div>
-      </Modal>
+      {isClaimModalOpen && (
+        <ClaimRequestModal
+          open
+          onClose={() => setIsClaimModalOpen(false)}
+          order={order}
+          token={token}
+          onSubmitted={loadOrder}
+        />
+      )}
     </div>
   );
 }
