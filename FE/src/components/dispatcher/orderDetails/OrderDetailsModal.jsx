@@ -514,7 +514,7 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       )
     });
 
-    if (['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'IN_TRANSIT', 'CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE', 'DELIVERED_EXCEPTION'].includes(order.status)) {
+    if (['CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE', 'DELIVERED_EXCEPTION'].includes(order.status)) {
       tabItems.push({
         key: '6',
         label: <span className="font-semibold text-xs">Thông quan / Lưu kho &amp; Giao lại</span>,

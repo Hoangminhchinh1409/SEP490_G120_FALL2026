@@ -456,6 +456,22 @@ const OrderManagement = () => {
           record.raw_status === 'DELIVERED_EXCEPTION' ||
           Boolean(record.refusal_reason);
 
+        if (status === 'CUSTOMS_HOLD') {
+          return (
+            <Tag color="gold" className="font-bold text-[11px] rounded-md px-2 py-0.5 whitespace-nowrap">
+              Chờ thông quan
+            </Tag>
+          );
+        }
+
+        if (status === 'STORED_IN_WAREHOUSE') {
+          return (
+            <Tag color="orange" className="font-bold text-[11px] rounded-md px-2 py-0.5 whitespace-nowrap">
+              Đang lưu kho ALS
+            </Tag>
+          );
+        }
+
         if (isRefused) {
           if (record.is_closed || status === 'CLOSED') {
             return (
@@ -640,9 +656,46 @@ const OrderManagement = () => {
                 </Button>
               </Tooltip>
             </>
-          ): record.status === 'DELIVERED_EXCEPTION' && !record.is_closed ? (
+          ): record.status === 'CUSTOMS_HOLD' ? (
             <>
-              <Tooltip title="Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn">
+              <Tooltip title="Mở tab Thông quan / Lưu kho để mở khóa tài xế hoặc rút xe về bãi">
+                <Button
+                  size="small"
+                  type="primary"
+                  className="bg-amber-600 hover:bg-amber-700 border-none text-xs font-bold"
+                  onClick={() => setSelectedOrderForDetails({ ...record, targetTab: '6' })}
+                >
+                  Xử lý thông quan
+                </Button>
+              </Tooltip>
+            </>
+          ): record.status === 'STORED_IN_WAREHOUSE' ? (
+            <>
+              <Tooltip title="Mở tab Lưu kho & Giao lại để xếp lịch giao lại (xe mới, tài xế mới)">
+                <Button
+                  size="small"
+                  type="primary"
+                  className="bg-emerald-600 hover:bg-emerald-700 border-none text-xs font-bold"
+                  onClick={() => setSelectedOrderForDetails({ ...record, targetTab: '6' })}
+                >
+                  Lên lịch giao lại
+                </Button>
+              </Tooltip>
+            </>
+          ): record.status === 'DELIVERED_EXCEPTION' && !record.is_closed ? (
+            record.redirected_to_warehouse ? (
+              <Tooltip title="Đã chỉ định Kho ALS — đang chờ tài xế chạy về kho hạ hàng và chụp ảnh minh chứng">
+                <Button
+                  size="small"
+                  icon={<Eye size={14} />}
+                  className="border-amber-400 text-amber-700 hover:text-amber-800 text-xs font-semibold"
+                  onClick={() => setSelectedOrderForDetails({ ...record, targetTab: '1' })}
+                >
+                  Chờ tài xế hạ kho
+                </Button>
+              </Tooltip>
+            ) : (
+              <Tooltip title="Điều tài xế chở hàng bị từ chối về Kho ALS">
                 <Button
                   size="small"
                   type="primary"
@@ -653,7 +706,7 @@ const OrderManagement = () => {
                   Điều về kho ALS
                 </Button>
               </Tooltip>
-            </>
+            )
           ): (record.status === 'CANCELLED' || record.status === 'DELIVERED' || record.status === 'DELIVERED_EXCEPTION' || record.status === 'CLOSED') ? (
             <>
               <Tooltip title="Xem chi tiết hồ sơ">

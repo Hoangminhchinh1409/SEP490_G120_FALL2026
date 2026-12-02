@@ -665,6 +665,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       warehouse_name = '',
       warehouse_address = '',
       scheduled_redelivery_date = '',
+      waiting_fee = 0,
       storage_fee = 0,
       new_seal_fee = 0,
       redelivery_fee = 0,
@@ -686,6 +687,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
     const actorId = BigInt(Number(req.user?.id || 3));
 
     const addedFees = [];
+    const pWaiting = Math.round(Number(waiting_fee || 0));
     const pStorage = Math.round(Number(storage_fee || 0));
     const pSeal = Math.round(Number(new_seal_fee || 0));
     const pRedelivery = Math.round(Number(redelivery_fee || 0));
@@ -736,6 +738,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       });
 
       const feeEntries = [
+        { amount: pWaiting, type: 'Waiting', label: 'Phí chờ xe', reason: note || 'Phí chờ xe tại điểm lấy/giao hàng' },
         { amount: pStorage, type: 'Storage', label: 'Phí lưu kho ALS', reason: note || 'Phí lưu kho chờ giao lại / thông quan' },
         { amount: pSeal, type: 'Seal', label: 'Phí kẹp niêm phong chì mới', reason: note || 'Cấp kẹp chì mới cho chuyến giao lại' },
         { amount: pRedelivery, type: 'Redelivery', label: 'Phí điều xe & công tài xế giao lại', reason: note || 'Chi phí điều xe mới và tài xế giao lại từ kho ALS' }
@@ -818,7 +821,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
         const { sendExtraFeeNotificationEmail } = require('../../services/emailService');
         const totalConfirmed = (currentOrder.extra_fees || [])
           .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
-          .reduce((s, f) => s + Number(f.amount || 0), 0) + pStorage + pSeal + pRedelivery;
+          .reduce((s, f) => s + Number(f.amount || 0), 0) + pWaiting + pStorage + pSeal + pRedelivery;
         const mailRes = await sendExtraFeeNotificationEmail({
           customerEmail,
           customerName: currentOrder.customers?.company_name || currentOrder.receiver_name || 'Quý khách',

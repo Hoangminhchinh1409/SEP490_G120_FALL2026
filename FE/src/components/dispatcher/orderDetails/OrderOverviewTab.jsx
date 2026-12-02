@@ -291,42 +291,55 @@ export default function OrderOverviewTab({
               )}
 
               {!(order.is_closed || order.status === 'CLOSED') ? (
-                !readOnly ? (
-                  <div className="pt-2 border-t border-red-100 space-y-2">
+                order.status === 'STORED_IN_WAREHOUSE' ? (
+                  <div className="pt-2 border-t border-emerald-200 space-y-2">
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
+                      ✓ Tài xế đã hạ hàng lưu giữ an toàn tại <b>{order.warehouse_name || 'Kho ALS'}</b>. Vui lòng chuyển sang tab <b>Thông quan / Lưu kho &amp; Giao lại</b> để lên lịch giao lại (xe mới, tài xế mới).
+                    </div>
+                    {!readOnly && (
+                      <Button
+                        size="small"
+                        danger
+                        loading={redirectLoading}
+                        onClick={() => handleRedirectOrCloseRefusedOrder(true)}
+                        className="text-xs font-semibold"
+                      >
+                        Đóng đơn (Khách không giao lại)
+                      </Button>
+                    )}
+                  </div>
+                ) : order.redirected_to_warehouse ? (
+                  <div className="pt-2 border-t border-amber-200">
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                      ✓ Đã phát lệnh điều tài xế chở hàng về <b>{order.warehouse_name || 'Kho ALS'}</b>. Đang chờ tài xế đến kho dỡ hàng và chụp ảnh minh chứng để chuyển sang bước lên lịch giao lại.
+                    </div>
+                  </div>
+                ) : !readOnly ? (
+                  <div className="pt-2 border-t border-red-100 space-y-2.5">
                     <label className="font-bold text-gray-800 block">
                       Chọn Kho ALS nhận hàng hoàn trả / lưu giữ:
                     </label>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <Select
-                        value={selectedAlsWarehouse}
-                        onChange={setSelectedAlsWarehouse}
-                        className="flex-1"
-                        options={alsWarehouses.map((w) => ({
-                          value: w.name,
-                          label: `${w.name}${w.address ? ` — ${w.address}` : ''}`
-                        }))}
-                      />
+                    <Select
+                      value={selectedAlsWarehouse}
+                      onChange={setSelectedAlsWarehouse}
+                      className="w-full"
+                      options={alsWarehouses.map((w) => ({
+                        value: w.name,
+                        label: `${w.name}${w.address ? ` — ${w.address}` : ''}`
+                      }))}
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="primary"
                         loading={redirectLoading}
                         onClick={() => handleRedirectOrCloseRefusedOrder(false)}
                         className="bg-amber-600 hover:bg-amber-700 border-none font-bold text-xs"
                       >
-                        {order.redirected_to_warehouse
-                          ? 'Cập nhật Kho ALS điều về'
-                          : 'Điều tài xế về Kho ALS'}
-                      </Button>
-                      <Button
-                        type="primary"
-                        loading={redirectLoading}
-                        onClick={() => handleRedirectOrCloseRefusedOrder(true)}
-                        className="bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs"
-                      >
-                        Đã hạ hàng tại Kho ALS &amp; Đóng đơn
+                        Điều tài xế về Kho ALS
                       </Button>
                     </div>
                     <p className="text-[11px] text-gray-500 italic m-0">
-                      * Bấm <b>&quot;Điều tài xế về Kho ALS&quot;</b> để tự động chèn thêm điểm dừng Kho ALS vào lộ trình của tài xế. Hoặc bấm <b>&quot;Đã hạ hàng tại Kho ALS &amp; Đóng đơn&quot;</b> nếu xe đã hoàn tất hạ hàng tại kho lưu giữ.
+                      * Bấm <b>&quot;Điều tài xế về Kho ALS&quot;</b> để tự động gửi lệnh và chèn điểm dừng trả hàng về kho xuống ứng dụng Tài xế. Sau khi tài xế chạy về kho, dỡ hàng và chụp ảnh minh chứng, đơn sẽ chuyển sang trạng thái <b>Đang lưu kho ALS</b> để lên lịch giao lại.
                     </p>
                   </div>
                 ) : (

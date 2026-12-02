@@ -212,6 +212,23 @@ export default function DriverDashboard() {
   const stops = trip?.stops || [];
   const truck = trip?.truck;
 
+  // Tự động đồng bộ mỗi 6 giây khi tài xế đang chờ Điều phối mở khóa thông quan hoặc chỉ định Kho ALS trả hàng
+  const isWaitingForDispatcherAction =
+    Boolean(trip && trip.status !== "Completed") &&
+    (currentStop?.status === "Done" ||
+      ["CUSTOMS_HOLD", "DELIVERED_EXCEPTION"].includes(
+        String(currentStop?.order?.status || "").trim().toUpperCase(),
+      ));
+
+  useEffect(() => {
+    if (!isWaitingForDispatcherAction || isOffline) return;
+    const pollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchDashboardData();
+    }, 6000);
+    return () => clearInterval(pollTimer);
+  }, [isWaitingForDispatcherAction, isOffline, fetchDashboardData]);
+
   const loadPlanTripData = useMemo(() => {
     if (!trip) return null;
     const orderMap = new Map();

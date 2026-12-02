@@ -589,28 +589,30 @@ export default function DriverDashboardModals({
         title={<span className="font-bold text-red-600 flex items-center gap-1.5"><Ban size={18}/> Khách không nhận hàng</span>}
         styles={lightModalStyles}
         okText="Gửi báo cáo từ chối"
+        cancelText="Đóng"
         confirmLoading={actionLoading}
-        okButtonProps={{ danger: true, className: "!rounded-xl !font-bold" }}
-        cancelButtonProps={{ className: "!rounded-xl" }}
+        okButtonProps={{ danger: true, type: "primary", className: "!rounded-xl !font-bold !text-white" }}
+        cancelButtonProps={{ className: "!rounded-xl !bg-white !text-slate-700 !border-slate-300" }}
         onOk={handleSubmitRefusal}
       >
         <div className="space-y-3 py-2 text-xs text-slate-800">
           <p className="text-slate-600">
-            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng giữ nguyên trạng thái <b>Đang vận chuyển</b> và gửi cảnh báo để Điều phối viên điều xe về Kho ALS.
+            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng sẽ gửi cảnh báo để Điều phối viên điều xe về Kho ALS.
           </p>
 
           <div>
-            <label className="font-bold text-slate-800 block mb-1">Lý do từ chối (*) (Bắt buộc)</label>
+            <label className="font-bold text-slate-900 block mb-1">Lý do từ chối (*) (Bắt buộc)</label>
             <Input 
               value={refusalReason} 
               onChange={(e) => setRefusalReason(e.target.value)} 
-              placeholder="VD: Hàng móp méo, khách không nhận; sai địa chỉ..." 
+              placeholder="VD: Hàng móp méo, khách không nhận; chờ quá 60 phút..." 
               className="py-1.5"
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", borderColor: "#cbd5e1" }}
             />
           </div>
 
           <div>
-            <label className="font-bold text-slate-800 block mb-1">Ảnh hiện trường hàng hóa (*) (Bắt buộc)</label>
+            <label className="font-bold text-slate-900 block mb-1">Ảnh hiện trường hàng hóa (*) (Bắt buộc)</label>
             <Upload
               {...buildPhotoUploadProps({
                 value: refusalCargoPhoto,
@@ -622,7 +624,7 @@ export default function DriverDashboardModals({
               })}
             >
               {!refusalCargoPhoto && (
-                <div className="flex flex-col items-center text-slate-500">
+                <div className="flex flex-col items-center text-slate-600">
                   <Camera size={16}/>
                   <span className="text-[10px]">Ảnh hàng</span>
                 </div>
@@ -631,12 +633,13 @@ export default function DriverDashboardModals({
           </div>
 
           <div>
-            <label className="font-bold text-slate-800 block mb-1">Ghi chú bổ sung (Tùy chọn)</label>
+            <label className="font-bold text-slate-900 block mb-1">Ghi chú bổ sung (Tùy chọn)</label>
             <Input.TextArea 
               rows={2}
               value={refusalNote} 
               onChange={(e) => setRefusalNote(e.target.value)} 
               placeholder="Ý kiến của khách, thời gian chờ..." 
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", borderColor: "#cbd5e1" }}
             />
           </div>
         </div>

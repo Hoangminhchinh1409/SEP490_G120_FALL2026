@@ -436,7 +436,7 @@ export default function DriverActiveStopSection({
               </Button>
             )}
 
-          {/* Step 3: If Loading Started & Drop-off -> Giao hàng & POD Modal */}
+          {/* Step 3: If Loading Started & Drop-off -> Giao hàng & POD Modal (hoặc Hạ hàng lưu kho ALS) */}
           {currentStop.status === "Loading Started" &&
             isDropoffStop(currentStop) && (
               <Button
@@ -447,14 +447,32 @@ export default function DriverActiveStopSection({
               >
                 <div className="flex flex-col items-center justify-center w-full leading-tight">
                   <span className="text-xs font-black flex items-center gap-1.5">
-                    <Camera size={15} /> BƯỚC 3: GIAO HÀNG & POD
+                    <Camera size={15} />{" "}
+                    {isReturnStop
+                      ? "BƯỚC 3: HẠ HÀNG & CHỤP ẢNH LƯU KHO ALS"
+                      : "BƯỚC 3: GIAO HÀNG & POD"}
                   </span>
                   <span className="text-[10px] font-normal opacity-85">
-                    Chụp ảnh biên bản giao nhận & bàn giao
+                    {isReturnStop
+                      ? "Chụp ảnh hàng đã dỡ xuống kho lưu giữ để hoàn tất chuyến"
+                      : "Chụp ảnh biên bản giao nhận & bàn giao"}
                   </span>
                 </div>
               </Button>
             )}
+
+          {/* Khi điểm giao đã báo từ chối (Done) nhưng chuyến chưa xong -> chờ Điều phối chỉ định Kho ALS */}
+          {currentStop.status === "Done" && trip.status !== "Completed" && (
+            <div className="p-3.5 rounded-2xl bg-amber-600 border border-amber-700 text-white space-y-1.5 text-xs shadow-md">
+              <div className="font-black text-white flex items-center gap-1.5">
+                <AlertTriangle size={15} className="shrink-0 text-amber-100" />
+                <span>ĐANG CHỜ ĐIỀU PHỐI CHỈ ĐỊNH KHO ALS TRẢ HÀNG</span>
+              </div>
+              <p className="text-[11px] text-amber-50 leading-relaxed m-0">
+                Báo cáo từ chối nhận hàng đã được gửi. Ngay khi Điều phối viên chọn Kho ALS, chặng <b>Trả hàng về Kho ALS</b> sẽ tự động xuất hiện để bạn di chuyển về kho dỡ hàng và chụp ảnh minh chứng.
+              </p>
+            </div>
+          )}
 
           {/* Step 4: If Loading Done -> Rời khỏi điểm dừng (Left) */}
           {currentStop.status === "Loading Done" && (

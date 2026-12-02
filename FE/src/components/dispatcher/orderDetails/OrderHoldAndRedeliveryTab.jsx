@@ -1,281 +1,297 @@
 'use client';
 import React, { useState } from 'react';
-import { Button, Input, InputNumber, Checkbox, Select, Tag, Divider, message } from 'antd';
+import { Button, Input, InputNumber, Select, Tag, DatePicker, message } from 'antd';
+import dayjs from 'dayjs';
 import { orderApi } from '../../../api/orderApi';
 
 const { Option } = Select;
 
+const STATUS_LABELS_VI = {
+  CUSTOMS_HOLD: { label: 'Chờ thông quan', color: 'gold' },
+  STORED_IN_WAREHOUSE: { label: 'Đang lưu kho ALS', color: 'orange' },
+  DELIVERED_EXCEPTION: { label: 'Từ chối nhận hàng', color: 'red' }
+};
+
+const formatVndDots = (val) => {
+  if (val === undefined || val === null || val === '') return '';
+  const digits = String(val).replace(/[^\d]/g, '');
+  if (!digits) return '';
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+};
+
+const parseVndDots = (val) => {
+  const digits = String(val || '').replace(/\./g, '').replace(/[^\d]/g, '');
+  return digits ? Number(digits) : 0;
+};
+
 export default function OrderHoldAndRedeliveryTab({ order, readOnly = false, onOrderUpdated }) {
-  const [holdReason, setHoldReason] = useState(
-    'Chứng từ thông quan chưa hợp lệ, chờ khách hàng bổ sung giấy tờ cho đội Ops'
-  );
-  const [storedInWarehouse, setStoredInWarehouse] = useState(false);
-  const [returnDriver, setReturnDriver] = useState(false);
-  const [warehouseName, setWarehouseName] = useState(
-    order?.warehouse_name || ''
+  const statusUpper = String(order?.status || '').trim().toUpperCase();
+  const isCustomsHold = statusUpper === 'CUSTOMS_HOLD';
+  const statusBadge = STATUS_LABELS_VI[statusUpper] || { label: 'Chờ xử lý', color: 'blue' };
+
+  const [actionMode, setActionMode] = useState(
+    isCustomsHold ? 'CUSTOMS_CLEARED' : 'REDELIVERY'
   );
   const [warehouseAddress, setWarehouseAddress] = useState(
-    order?.warehouse_address || order?.warehouse_name || ''
+    order?.warehouse_address || order?.warehouse_name || 'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)'
   );
+  const [redeliveryDateTime, setRedeliveryDateTime] = useState(null);
+
+  // Phụ phí dùng chung cho đơn hàng (tự định dạng dấu chấm hàng nghìn: 200.000)
   const [waitingFee, setWaitingFee] = useState(0);
   const [storageFee, setStorageFee] = useState(0);
-  const [zaloPacket, setZaloPacket] = useState('');
-
-  // State cho luồng Mở lại đơn / Giao lại từ Kho ALS
-  const [resumeMode, setResumeMode] = useState(
-    order?.status === 'CUSTOMS_HOLD' ? 'CUSTOMS_CLEARED' : 'REDELIVERY'
-  );
-  const [redeliveryDate, setRedeliveryDate] = useState('');
-  const [resumeStorageFee, setResumeStorageFee] = useState(0);
   const [newSealFee, setNewSealFee] = useState(0);
   const [redeliveryFee, setRedeliveryFee] = useState(0);
-  const [resumeNote, setResumeNote] = useState('');
+  const [note, setNote] = useState('');
+  const [zaloPacket, setZaloPacket] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const orderId = order?.raw_id || order?.id || order?.order_id;
-  const isHoldOrStored = ['CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE', 'DELIVERED_EXCEPTION'].includes(
-    String(order?.status || '').toUpperCase()
-  );
+  const reportedReason =
+    order?.customs_hold_reason ||
+    order?.refusal_reason ||
+    'Tài xế đã báo sự cố ngoại lệ tại hiện trường.';
 
-  const handlePutOnCustomsHold = async () => {
-    if (!holdReason.trim()) {
-      message.error('Vui lòng nhập lý do trục trặc thông quan / lưu kho.');
-      return;
-    }
+  const isRedelivery = actionMode === 'REDELIVERY';
+  const isReleaseDriver = actionMode === 'HOLD_AND_RELEASE_DRIVER';
+  const totalFeePreview =
+    Number(waitingFee || 0) +
+    Number(storageFee || 0) +
+    (isRedelivery ? Number(newSealFee || 0) + Number(redeliveryFee || 0) : 0);
+
+  const handleSubmit = async () => {
     setSubmitting(true);
     try {
-      const res = await orderApi.putOrderOnCustomsHold(orderId, {
-        reason: holdReason.trim(),
-        stored_in_warehouse: storedInWarehouse,
-        warehouse_name: warehouseName.trim(),
-        return_driver: returnDriver,
-        waiting_fee: Number(waitingFee || 0),
-        storage_fee: Number(storageFee || 0)
-      });
-      if (res?.zalo_ops_message) setZaloPacket(res.zalo_ops_message);
-      message.success(res?.message || 'Đã cập nhật trạng thái tắc thông quan / lưu kho!');
+      if (isReleaseDriver) {
+        const res = await orderApi.putOrderOnCustomsHold(orderId, {
+          reason: note.trim() || reportedReason,
+          stored_in_warehouse: true,
+          warehouse_name: warehouseAddress.trim() || 'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)',
+          return_driver: true,
+          waiting_fee: Number(waitingFee || 0),
+          storage_fee: Number(storageFee || 0)
+        });
+        if (res?.zalo_ops_message) setZaloPacket(res.zalo_ops_message);
+        message.success(res?.message || 'Đã chuyển hàng lưu kho tạm và rút xe/tài xế về bãi!');
+      } else {
+        const formattedSchedule = redeliveryDateTime
+          ? dayjs(redeliveryDateTime).format('DD/MM/YYYY HH:mm')
+          : '';
+        const res = await orderApi.resumeOrderFromHold(orderId, {
+          mode: actionMode,
+          warehouse_name: warehouseAddress.trim(),
+          warehouse_address: warehouseAddress.trim(),
+          scheduled_redelivery_date: formattedSchedule,
+          waiting_fee: Number(waitingFee || 0),
+          storage_fee: Number(storageFee || 0),
+          new_seal_fee: isRedelivery ? Number(newSealFee || 0) : 0,
+          redelivery_fee: isRedelivery ? Number(redeliveryFee || 0) : 0,
+          note: note.trim()
+        });
+        message.success(res?.message || 'Đã cập nhật xử lý đơn hàng thành công!');
+      }
       onOrderUpdated?.();
     } catch (err) {
-      message.error(err.message || 'Lỗi khi cập nhật trạng thái đơn hàng');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResumeOrder = async () => {
-    setSubmitting(true);
-    try {
-      const res = await orderApi.resumeOrderFromHold(orderId, {
-        mode: resumeMode,
-        warehouse_name: warehouseName.trim() || warehouseAddress.trim(),
-        warehouse_address: warehouseAddress.trim() || warehouseName.trim(),
-        scheduled_redelivery_date: redeliveryDate.trim(),
-        storage_fee: Number(resumeStorageFee || 0),
-        new_seal_fee: Number(newSealFee || 0),
-        redelivery_fee: Number(redeliveryFee || 0),
-        note: resumeNote.trim()
-      });
-      message.success(res?.message || 'Đã mở lại đơn hàng thành công!');
-      onOrderUpdated?.();
-    } catch (err) {
-      message.error(err.message || 'Lỗi khi mở lại đơn hàng');
+      message.error(err.message || 'Lỗi khi cập nhật xử lý đơn hàng');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleCopyZalo = () => {
-    if (!zaloPacket) return;
-    navigator.clipboard?.writeText(zaloPacket);
-    message.success('Đã sao chép nội dung tin nhắn để gửi nhanh sang nhóm Zalo đội Ops!');
+    const content =
+      zaloPacket ||
+      `[NEXLOG OPS] Đơn #${order?.order_code || order?.order_id} đang Chờ thông quan. Lý do: ${reportedReason}`;
+    navigator.clipboard?.writeText(content);
+    message.success('Đã sao chép tin nhắn để gửi nhanh sang nhóm Zalo đội Ops!');
   };
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-900 uppercase">
-            1. Tắc thông quan / Chờ bổ sung chứng từ / Lưu kho tạm
-          </span>
-          <Tag color={isHoldOrStored ? 'orange' : 'blue'} className="m-0 font-semibold">
-            Trạng thái hiện tại: {order?.status || '—'}
-          </Tag>
+      {/* Tóm tắt trạng thái hiện tại từ báo cáo Tài xế */}
+      <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-slate-900 uppercase">
+              Xử lý ngoại lệ Thông quan / Lưu kho &amp; Giao lại
+            </span>
+            <Tag color={statusBadge.color} className="m-0 font-bold">
+              {statusBadge.label}
+            </Tag>
+          </div>
+          {isCustomsHold && (
+            <Button size="small" onClick={handleCopyZalo} className="text-xs">
+              Sao chép gửi Zalo Ops
+            </Button>
+          )}
+        </div>
+        <div className="text-slate-700">
+          <b>Ghi nhận từ hiện trường:</b> {reportedReason}
+        </div>
+      </div>
+
+      {/* Khối xử lý thống nhất duy nhất */}
+      <div className="p-4 bg-emerald-50/40 border border-emerald-200 rounded-xl space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <span className="text-slate-700 font-semibold block mb-1">
+              Phương án xử lý tiếp theo:
+            </span>
+            <Select
+              value={actionMode}
+              disabled={readOnly}
+              onChange={setActionMode}
+              className="w-full text-xs"
+            >
+              {isCustomsHold && (
+                <Option value="CUSTOMS_CLEARED">
+                  Khách đã nộp đủ chứng từ &amp; Ops thông quan xong (Mở khóa tài xế)
+                </Option>
+              )}
+              {isCustomsHold && (
+                <Option value="HOLD_AND_RELEASE_DRIVER">
+                  Chưa thông quan kịp — Lưu kho tạm &amp; Rút xe/tài xế về bãi
+                </Option>
+              )}
+              <Option value="REDELIVERY">
+                Lên lịch giao lại từ kho lưu giữ — xe mới, tài xế mới, chì mới
+              </Option>
+            </Select>
+          </div>
+
+          {isRedelivery && (
+            <div>
+              <span className="text-slate-700 font-semibold block mb-1">
+                Lịch hẹn giao lại mong muốn:
+              </span>
+              <DatePicker
+                showTime={{ format: 'HH:mm' }}
+                format="DD/MM/YYYY HH:mm"
+                value={redeliveryDateTime}
+                disabled={readOnly}
+                onChange={setRedeliveryDateTime}
+                placeholder="Chọn ngày & giờ giao lại..."
+                className="w-full text-xs"
+              />
+            </div>
+          )}
         </div>
 
-        <div className="space-y-2">
+        {(isRedelivery || isReleaseDriver) && (
           <div>
-            <span className="text-slate-600 font-semibold block mb-1">Lý do trục trặc thông quan:</span>
-            <Input.TextArea
-              rows={2}
-              value={holdReason}
+            <span className="text-slate-700 font-semibold block mb-1">
+              Kho lưu giữ hàng:
+            </span>
+            <Input
+              value={warehouseAddress}
               disabled={readOnly}
-              onChange={(e) => setHoldReason(e.target.value)}
-              placeholder="Mô tả lỗi chứng từ / lý do chưa thông quan được..."
+              onChange={(e) => setWarehouseAddress(e.target.value)}
+              placeholder="Nhập tên hoặc địa chỉ kho lưu giữ (Kho ALS hoặc kho khách cung cấp)..."
               className="text-xs"
             />
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-4">
-            <Checkbox checked={storedInWarehouse} disabled={readOnly} onChange={(e) => setStoredInWarehouse(e.target.checked)}>
-              <span className="text-xs font-semibold">Chuyển hàng vào kho lưu giữ</span>
-            </Checkbox>
-            <Checkbox checked={returnDriver} disabled={readOnly} onChange={(e) => setReturnDriver(e.target.checked)}>
-              <span className="text-xs font-semibold text-red-700">
-                Rút xe &amp; tài xế về bãi giải phóng phương tiện
-              </span>
-            </Checkbox>
+        {/* Phụ phí dùng chung cho đơn hàng */}
+        <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-800">
+              Phụ phí phát sinh xác nhận với khách hàng (VNĐ)
+            </span>
+            <span className="font-mono font-bold text-indigo-700">
+              Tổng cộng: {formatVndDots(totalFeePreview) || '0'} VNĐ
+            </span>
           </div>
 
-          {storedInWarehouse && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <span className="text-slate-600 font-semibold block mb-1">Kho lưu giữ hàng:</span>
-              <Input value={warehouseName} disabled={readOnly} onChange={(e) => setWarehouseName(e.target.value)} className="text-xs" />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <span className="text-slate-600 font-semibold block mb-1">Phí chờ xe xác nhận với khách, VNĐ:</span>
+              <span className="text-slate-600 font-semibold block mb-1">Phí chờ xe:</span>
               <InputNumber
                 min={0}
                 step={100000}
                 value={waitingFee}
                 disabled={readOnly}
+                formatter={formatVndDots}
+                parser={parseVndDots}
                 onChange={(v) => setWaitingFee(v || 0)}
-                className="w-full text-xs"
+                className="w-full text-xs font-mono"
               />
             </div>
+
             <div>
-              <span className="text-slate-600 font-semibold block mb-1">Phí lưu kho tạm xác nhận với khách, VNĐ:</span>
+              <span className="text-slate-600 font-semibold block mb-1">Phí lưu kho:</span>
               <InputNumber
                 min={0}
                 step={100000}
                 value={storageFee}
                 disabled={readOnly}
+                formatter={formatVndDots}
+                parser={parseVndDots}
                 onChange={(v) => setStorageFee(v || 0)}
-                className="w-full text-xs"
+                className="w-full text-xs font-mono"
               />
             </div>
-          </div>
 
-          {!readOnly && (
-            <div className="flex justify-end pt-1">
-              <Button type="primary" danger loading={submitting} onClick={handlePutOnCustomsHold}>
-                Chuyển Tắc thông quan / Lưu kho
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {zaloPacket && (
-          <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-blue-900">Tin nhắn chuyển tiếp nhanh cho nhóm Zalo đội Ops:</span>
-              <Button size="small" onClick={handleCopyZalo}>
-                Sao chép gửi Zalo Ops
-              </Button>
-            </div>
-            <div className="font-mono text-[11px] text-blue-950 break-all">{zaloPacket}</div>
-          </div>
-        )}
-      </div>
-
-      <Divider className="my-2" />
-
-      <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-3">
-        <div className="font-bold text-emerald-950 uppercase">
-          2. Thông quan hoàn tất hoặc Lên chuyến giao lại từ Kho lưu giữ
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">Luồng xử lý tiếp theo:</span>
-            <Select value={resumeMode} disabled={readOnly} onChange={setResumeMode} className="w-full text-xs">
-              <Option value="CUSTOMS_CLEARED">Khách đã nộp đủ chứng từ &amp; Ops thông quan xong</Option>
-              <Option value="REDELIVERY">Giao lại từ kho lưu giữ — xe mới, tài xế mới, chì mới</Option>
-            </Select>
-          </div>
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">Lịch hẹn giao lại mong muốn:</span>
-            <Input
-              value={redeliveryDate}
-              disabled={readOnly}
-              onChange={(e) => setRedeliveryDate(e.target.value)}
-              placeholder="VD: 01/12/2026 08:30"
-              className="text-xs"
-            />
-          </div>
-        </div>
-
-        {resumeMode === 'REDELIVERY' && (
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">
-              Địa chỉ kho lưu giữ:
-            </span>
-            <Input
-              value={warehouseAddress}
-              disabled={readOnly}
-              onChange={(e) => {
-                setWarehouseAddress(e.target.value);
-                setWarehouseName(e.target.value);
-              }}
-              placeholder="Nhập địa chỉ kho khách hàng cung cấp"
-              className="text-xs"
-            />
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">Phí lưu kho, VNĐ:</span>
-            <InputNumber
-              min={0}
-              step={100000}
-              value={resumeStorageFee}
-              disabled={readOnly}
-              onChange={(v) => setResumeStorageFee(v || 0)}
-              className="w-full text-xs"
-            />
-          </div>
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">Phí kẹp chì mới, VNĐ:</span>
-            <InputNumber
-              min={0}
-              step={50000}
-              value={newSealFee}
-              disabled={readOnly}
-              onChange={(v) => setNewSealFee(v || 0)}
-              className="w-full text-xs"
-            />
-          </div>
-          <div>
-            <span className="text-slate-700 font-semibold block mb-1">Phí điều xe &amp; công giao lại, VNĐ:</span>
-            <InputNumber
-              min={0}
-              step={100000}
-              value={redeliveryFee}
-              disabled={readOnly}
-              onChange={(v) => setRedeliveryFee(v || 0)}
-              className="w-full text-xs"
-            />
+            {isRedelivery && (
+              <>
+                <div>
+                  <span className="text-slate-600 font-semibold block mb-1">Phí kẹp chì mới:</span>
+                  <InputNumber
+                    min={0}
+                    step={50000}
+                    value={newSealFee}
+                    disabled={readOnly}
+                    formatter={formatVndDots}
+                    parser={parseVndDots}
+                    onChange={(v) => setNewSealFee(v || 0)}
+                    className="w-full text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <span className="text-slate-600 font-semibold block mb-1">Phí điều xe &amp; giao lại:</span>
+                  <InputNumber
+                    min={0}
+                    step={100000}
+                    value={redeliveryFee}
+                    disabled={readOnly}
+                    formatter={formatVndDots}
+                    parser={parseVndDots}
+                    onChange={(v) => setRedeliveryFee(v || 0)}
+                    className="w-full text-xs font-mono"
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
 
         <div>
-          <span className="text-slate-700 font-semibold block mb-1">Ghi chú xác nhận với khách hàng:</span>
+          <span className="text-slate-700 font-semibold block mb-1">
+            Ghi chú xác nhận với khách hàng:
+          </span>
           <Input
-            value={resumeNote}
+            value={note}
             disabled={readOnly}
-            onChange={(e) => setResumeNote(e.target.value)}
+            onChange={(e) => setNote(e.target.value)}
             placeholder="VD: Khách đã xác nhận lịch giao lại và các khoản phụ phí qua điện thoại..."
             className="text-xs"
           />
         </div>
 
         {!readOnly && (
-          <div className="flex justify-end">
-            <Button type="primary" className="bg-emerald-600 hover:bg-emerald-700" loading={submitting} onClick={handleResumeOrder}>
-              Xác nhận mở lại đơn &amp; Gửi Gmail thông báo phụ phí
+          <div className="flex justify-end pt-1">
+            <Button
+              type="primary"
+              danger={isReleaseDriver}
+              loading={submitting}
+              onClick={handleSubmit}
+              className="font-semibold text-xs"
+            >
+              {isReleaseDriver
+                ? 'Xác nhận lưu kho & Rút xe về bãi'
+                : isRedelivery
+                  ? 'Xác nhận lên lịch giao lại & Gửi Gmail phụ phí'
+                  : 'Xác nhận thông quan xong & Mở khóa tài xế'}
             </Button>
           </div>
         )}

@@ -580,16 +580,6 @@ export default function TripMonitoringTab({
                       >
                         {ro.has_return_stop ? 'Đổi Kho ALS' : 'Điều về Kho ALS'}
                       </Button>
-                      <Button
-                        size="small"
-                        type="primary"
-                        loading={redirectingOrderId === targetKey}
-                        icon={<CheckCircle2 size={13} />}
-                        onClick={() => handleQuickRedirectWarehouse(ro, true)}
-                        className="bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs"
-                      >
-                        Đã hạ kho &amp; Đóng đơn
-                      </Button>
                     </div>
                   )}
                 </div>
