@@ -624,6 +624,23 @@ const buildDriverSheet = (wb, ctx) => {
   return ws;
 };
 
+// Khối dựng dùng lại cho các báo cáo Excel khác của Quản lý (cùng một bộ nhận diện)
+export const excelStyle = {
+  COLORS,
+  FONT,
+  NUM_FMT,
+  fill,
+  thinBorder,
+  fitRowHeight,
+  addBanner,
+  addSectionTitle,
+  styleHeaderRow,
+  styleBodyRow,
+  styleTotalRow,
+  applyStatus,
+  addNotes
+};
+
 // ---------------------------------------------------------------------------
 // API
 // ---------------------------------------------------------------------------

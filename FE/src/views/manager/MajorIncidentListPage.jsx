@@ -187,7 +187,7 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
             {amt.toLocaleString('vi-VN')} đ
           </span>
         ) : (
-          <span className="text-outline text-xs italic block text-right">Không phát sinh</span>
+          <span className="text-outline text-xs italic block text-right">Chưa ghi nhận số tiền</span>
         );
       }
     },

@@ -427,9 +427,15 @@ export default function ApprovalsPage({ readOnly = true, dispatcherCallMode = tr
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-mono font-bold text-primary">
-                          YC: {Number(c.amount || 0).toLocaleString('vi-VN')} đ
-                        </div>
+                        {Number(c.amount || 0) > 0 ? (
+                          <div className="font-mono font-bold text-primary">
+                            YC: {Number(c.amount).toLocaleString('vi-VN')} đ
+                          </div>
+                        ) : (
+                          <div className="text-xs italic text-outline">
+                            Chưa ghi nhận số tiền
+                          </div>
+                        )}
                         {Number(c.approved_amount || 0) > 0 && (
                           <div className="font-mono font-bold text-emerald-700 text-[11px]">
                             Duyệt: {Number(c.approved_amount).toLocaleString('vi-VN')} đ

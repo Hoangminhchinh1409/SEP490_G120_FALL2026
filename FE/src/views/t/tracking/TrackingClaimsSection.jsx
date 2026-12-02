@@ -66,7 +66,7 @@ function ClaimCard({ claim, token, confirming, onConfirmMoneyReceived, onOpenSup
       </header>
 
       <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-3 sm:grid-cols-3">
-        <Stat label="Số tiền đề nghị" value={Number(claim.amount) > 0 ? formatVnd(claim.amount) : 'Không nêu'} />
+        <Stat label="Số tiền đề nghị" value={Number(claim.amount) > 0 ? formatVnd(claim.amount) : 'Chưa ghi nhận số tiền'} />
         <Stat
           label="Số tiền được duyệt"
           value={showApproved ? formatVnd(approved) : '—'}

@@ -142,7 +142,9 @@ export default function ClaimDetailModal({
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="font-bold text-primary uppercase text-[11px]">4. Chi tiết yêu cầu &amp; Sự cố liên quan</span>
               <span className="font-mono font-black text-error text-sm">
-                Yêu cầu: {Number(selectedClaim.amount || 0).toLocaleString('vi-VN')} đ
+                Yêu cầu: {Number(selectedClaim.amount || 0) > 0
+                  ? `${Number(selectedClaim.amount).toLocaleString('vi-VN')} đ`
+                  : 'Chưa ghi nhận số tiền'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">

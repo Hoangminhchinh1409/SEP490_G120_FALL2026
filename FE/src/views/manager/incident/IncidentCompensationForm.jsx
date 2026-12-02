@@ -239,7 +239,7 @@ export default function IncidentCompensationForm({
           <div className="p-2.5 bg-white/70 rounded-xl border border-amber-200 space-y-0.5">
             <span className="text-[11px] block">Khách yêu cầu</span>
             <b className="font-mono text-sm block">
-              {Number(requestedClaimAmount) > 0 ? formatVnd(requestedClaimAmount) : 'Không nêu số tiền'}
+              {Number(requestedClaimAmount) > 0 ? formatVnd(requestedClaimAmount) : 'Chưa ghi nhận số tiền'}
             </b>
           </div>
           <div className="p-2.5 bg-white/70 rounded-xl border border-amber-200 space-y-0.5">

@@ -108,6 +108,23 @@ export const managerApi = {
     }
   },
 
+  // Dữ liệu báo cáo đơn đã giao thành công (xuất Excel cho kế toán). from/to: "YYYY-MM-DD"
+  getDeliveredOrdersReport: async ({ from, to, dispatcherId } = {}) => {
+    const params = new URLSearchParams();
+    if (from && to) {
+      params.set('from', from);
+      params.set('to', to);
+    }
+    if (dispatcherId) params.set('dispatcher_id', String(dispatcherId));
+    const qs = params.toString();
+    try {
+      return await fetchWithAuth(`/manager/orders/delivered-report${qs ? `?${qs}` : ''}`);
+    } catch (error) {
+      console.error('managerApi.getDeliveredOrdersReport Error:', error);
+      throw error;
+    }
+  },
+
   // Xem chi tiết đơn hàng chỉ đọc
   getOrderDetail: async (orderId) => {
     try {

@@ -4,7 +4,7 @@ const { parsePeriodRange } = require('./managerKpiService');
 /**
  * Bảng lương tài xế (NHÁP — thử nghiệm, chốt 02/12, xem SRS_PLAN G49).
  *
- * Lương = Tiền km: chuyến hoàn thành × km kế hoạch VietMap (phần tài xế chạy) × đơn giá/km
+ * Lương = Tiền km: chuyến hoàn thành × km kế hoạch VietMap (phần tài xế chạy) × đơn giá/km (mặc định 3.000 đ)
  *       + Chuyến huỷ sau khi tài xế đã bắt đầu chạy × mức cố định (mặc định 500.000 đ)
  *       + Phụ cấp đêm × Đêm qua đêm
  * Lái phụ nhận % (tiền km và tiền chuyến huỷ). Thay tài xế giữa chuyến: km theo chặng đã chạy.
@@ -17,9 +17,10 @@ const POLICY_KEY = 'driver_payroll_policy';
 const MAX_MONEY = 50000000;
 
 const DEFAULT_POLICY = Object.freeze({
-  rate_per_km: 2000,
+  rate_per_km: 3000,
   cancelled_trip_flat: 500000,
-  secondary_share_percent: 40,
+  // Lái phụ là tài xế thứ hai có bằng, thay ca lái trên chuyến dài → 70% so với lái chính (chốt 02/12)
+  secondary_share_percent: 70,
   overnight_allowance: 100000
 });
 // Tên trường cũ đã lưu trong system_settings → tên mới

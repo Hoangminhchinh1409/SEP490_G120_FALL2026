@@ -306,6 +306,36 @@ describe('Hiệu suất tài xế — bảng công chuyến (UC-41, LI-03)', () 
     assert.equal(trip(1).counted, false);
   });
 
+  it('chuyến hoàn thành (tài xế đã bấm Đến / Rời…) chỉ được tính km, không bao giờ bị gắn cờ huỷ', () => {
+    const done = {
+      id: 14,
+      trip_code: 'TRIP-0014',
+      status: 'Completed',
+      planned_distance: 120,
+      planned_start: '2026-11-12T01:00:00.000Z',
+      updated_at: '2026-11-12T05:00:00.000Z',
+      trip_stops: [
+        stop(141, 1, { actual_arrival: '2026-11-12T01:05:00.000Z' }),
+        stop(142, 2, { distance_from_previous_stop: 120, actual_arrival: '2026-11-12T04:00:00.000Z' })
+      ]
+    };
+    const res = computeDriverPerformance({
+      drivers: [driver(1, 'An')],
+      tripDrivers: [assign(1, done)],
+      events: [
+        ev(14, 141, 1, 'Accepted', '2026-11-12T00:30:00.000Z'),
+        ev(14, 141, 1, 'Arrived', '2026-11-12T01:05:00.000Z'),
+        ev(14, 141, 1, 'Left', '2026-11-12T01:30:00.000Z'),
+        ev(14, 142, 1, 'Arrived', '2026-11-12T04:00:00.000Z')
+      ],
+      dateRange: NOV
+    });
+    const t = res.drivers[0].trips[0];
+    assert.equal(t.counted, true);
+    assert.equal(t.cancelled_after_start, false);
+    assert.equal(t.km, 120);
+  });
+
   it('tài xế được gán sau khi chuyến đã hoàn thành không được tính km / chuyến', () => {
     const trip = {
       id: 8,

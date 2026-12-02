@@ -41,30 +41,30 @@ const cancelledTrip = (id, role = 'PRIMARY', startedRunning = true) => ({
 });
 
 describe('Bảng lương tài xế nháp (G49) — tính theo km VietMap + chuyến huỷ sau khi đã chạy', () => {
-  it('chính sách mặc định: 2.000 đ/km, chuyến huỷ sau khi chạy 500.000 đ, lái phụ 40%, phụ cấp đêm; không còn lương ngày', () => {
+  it('chính sách mặc định: 3.000 đ/km, chuyến huỷ sau khi chạy 500.000 đ, lái phụ 70%, phụ cấp đêm; không còn lương ngày', () => {
     assert.deepEqual(POLICY, {
-      rate_per_km: 2000,
+      rate_per_km: 3000,
       cancelled_trip_flat: 500000,
-      secondary_share_percent: 40,
+      secondary_share_percent: 70,
       overnight_allowance: 100000
     });
   });
 
-  it('tiền chuyến hoàn thành = km phần tài xế chạy × đơn giá/km (mọi chuyến, kể cả chuyến ngắn); lái phụ 40%', () => {
-    assert.equal(payroll.computeTripPay(trip(1, 50, 50), POLICY).pay, 100000); // 50 km × 2.000
-    assert.equal(payroll.computeTripPay(trip(2, 300, 300), POLICY).pay, 600000);
-    assert.equal(payroll.computeTripPay(trip(3, 800, 800, 'SECONDARY'), POLICY).pay, 640000);
+  it('tiền chuyến hoàn thành = km phần tài xế chạy × đơn giá/km (mọi chuyến, kể cả chuyến ngắn); lái phụ 70%', () => {
+    assert.equal(payroll.computeTripPay(trip(1, 50, 50), POLICY).pay, 150000); // 50 km × 3.000
+    assert.equal(payroll.computeTripPay(trip(2, 300, 300), POLICY).pay, 900000);
+    assert.equal(payroll.computeTripPay(trip(3, 800, 800, 'SECONDARY'), POLICY).pay, 1680000); // 800 × 3.000 × 70%
     const partial = payroll.computeTripPay(trip(4, 200, 60), POLICY);
-    assert.equal(partial.pay, 120000); // thay tài xế giữa chuyến: chỉ 60 km đã chạy
+    assert.equal(partial.pay, 180000); // thay tài xế giữa chuyến: chỉ 60 km đã chạy
     assert.equal(partial.share, 0.3);
     const missing = payroll.computeTripPay(trip(5, null, null), POLICY);
     assert.equal(missing.pay, 0);
     assert.equal(missing.missing_km, true);
   });
 
-  it('chuyến huỷ sau khi tài xế đã chạy: 500.000 đ (lái phụ 40%)', () => {
+  it('chuyến huỷ sau khi tài xế đã chạy: 500.000 đ (lái phụ 70% = 350.000 đ)', () => {
     assert.equal(payroll.computeCancelledTripPay(cancelledTrip(6), POLICY).pay, 500000);
-    assert.equal(payroll.computeCancelledTripPay(cancelledTrip(7, 'SECONDARY'), POLICY).pay, 200000);
+    assert.equal(payroll.computeCancelledTripPay(cancelledTrip(7, 'SECONDARY'), POLICY).pay, 350000);
   });
 
   it('ví dụ tài xế An: 1 chuyến 300 km, 1 chuyến 800 km lái phụ, 1 chuyến huỷ giữa đường, 2 đêm', () => {
@@ -93,16 +93,28 @@ describe('Bảng lương tài xế nháp (G49) — tính theo km VietMap + chuy�
     assert.equal(res.drivers.length, 1);
     const an = res.drivers[0];
     assert.equal('days_pay' in an, false);
-    assert.equal(an.km_pay, 1240000); // 600.000 + 640.000
+    assert.equal(an.km_pay, 2580000); // 900.000 + 1.680.000
     assert.equal(an.cancelled_pay, 500000);
     assert.equal(an.cancelled_trips, 1);
     assert.equal(an.completed_trips, 2);
     assert.equal(an.overnight_pay, 200000);
-    assert.equal(an.gross_pay, 1940000);
+    assert.equal(an.gross_pay, 3280000);
     assert.equal(an.trips.length, 3);
-    assert.equal(res.summary.gross_pay, 1940000);
+    assert.equal(res.summary.gross_pay, 3280000);
     assert.equal(res.summary.cancelled_pay, 500000);
     assert.equal(res.summary.drivers_need_review, 1); // có sự cố lỗi công ty
+  });
+
+  it('chuyến hoàn thành chỉ được tiền km — không cộng thêm 500.000 đ', () => {
+    const res = payroll.computePayroll({
+      drivers: [{ id: 1, name: 'C', has_activity: true, trips: [trip(1, 120, 120)] }]
+    }, POLICY);
+    const c = res.drivers[0];
+    assert.equal(c.km_pay, 360000); // 120 km × 3.000
+    assert.equal(c.cancelled_pay, 0);
+    assert.equal(c.cancelled_trips, 0);
+    assert.equal(c.gross_pay, 360000);
+    assert.deepEqual(c.trips.map((t) => t.kind), ['COMPLETED']);
   });
 
   it('chuyến hoàn thành thiếu km VietMap: 0 đ và đưa vào "Cần xem"', () => {
@@ -144,7 +156,7 @@ describe('Bảng lương tài xế nháp (G49) — tính theo km VietMap + chuy�
     assert.deepEqual(saved.policy, {
       rate_per_km: 3000, // lấy từ tên cũ
       cancelled_trip_flat: 500000,
-      secondary_share_percent: 40, // giá trị hỏng → giữ mặc định
+      secondary_share_percent: 70, // giá trị hỏng → giữ mặc định
       overnight_allowance: 120000
     });
   });
@@ -161,11 +173,11 @@ describe('Bảng lương tài xế nháp (G49) — tính theo km VietMap + chuy�
       logged = args;
       return {};
     });
-    await payroll.savePolicy({ ...POLICY, rate_per_km: 2500 }, { id: 5, role: 'MANAGER' });
+    await payroll.savePolicy({ ...POLICY, rate_per_km: 3500 }, { id: 5, role: 'MANAGER' });
     assert.equal(upserted.where.key, 'driver_payroll_policy');
-    assert.deepEqual(upserted.update.value, { ...POLICY, rate_per_km: 2500 });
+    assert.deepEqual(upserted.update.value, { ...POLICY, rate_per_km: 3500 });
     assert.equal(logged.data.action, 'UPDATE_DRIVER_PAYROLL_POLICY');
-    assert.equal(logged.data.changes.after.rate_per_km, 2500);
+    assert.equal(logged.data.changes.after.rate_per_km, 3500);
 
     await assert.rejects(() => payroll.getPayroll('Quý 4/2026', async () => ({ drivers: [] })), /theo tháng/);
     await assert.rejects(() => payroll.getPayroll('ALL', async () => ({ drivers: [] })), /theo tháng/);

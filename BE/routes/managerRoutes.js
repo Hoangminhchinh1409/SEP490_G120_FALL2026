@@ -66,6 +66,8 @@ router.patch('/leave-requests/:id/decide', requireManagerOrAdmin, fleetControlle
 // NHÓM 2: MANAGER OVERSIGHT — WORKLOAD, REASSIGN, DASHBOARD & DRIVER PERFORMANCE
 router.get('/orders', requireManagerOrAdmin, oversightController.getOrderWorkload);
 router.get('/orders/workload', requireManagerOrAdmin, oversightController.getOrderWorkload);
+// Báo cáo đơn đã giao (Excel cho kế toán) — phải đứng trước /orders/:id
+router.get('/orders/delivered-report', requireManagerOrAdmin, oversightController.getDeliveredOrdersReport);
 router.get('/orders/:id', requireManagerOrAdmin, oversightController.getOrderDetailReadOnly);
 router.patch('/orders/:id/reassign', requireManagerOrAdmin, oversightController.reassignOrder);
 

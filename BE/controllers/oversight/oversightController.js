@@ -3,6 +3,7 @@ const { parseOrderMeta } = require('../../services/orderHelperService');
 const oversightService = require('../../services/oversightService');
 const { serializePrisma, toBigInt, toNum } = require('../../utils/prismaHelper');
 const workloadFlags = require('../../services/oversight/orderWorkloadFlags');
+const deliveredOrdersReportService = require('../../services/oversight/deliveredOrdersReportService');
 
 const CLOSED_ORDERS_LOOKBACK_DAYS = 30;
 
@@ -572,8 +573,28 @@ const getOrderDetailReadOnly = async (req, res) => {
   }
 };
 
+// Báo cáo đơn đã giao thành công (xuất Excel gửi kế toán) — ?from=YYYY-MM-DD&to=YYYY-MM-DD&dispatcher_id=
+const getDeliveredOrdersReport = async (req, res) => {
+  try {
+    const dispatcherId = Number(req.query.dispatcher_id);
+    const result = await deliveredOrdersReportService.getDeliveredOrdersReport({
+      from: req.query.from,
+      to: req.query.to,
+      dispatcherId: Number.isInteger(dispatcherId) && dispatcherId > 0 ? dispatcherId : null
+    });
+    return res.json(serializePrisma(result));
+  } catch (error) {
+    if (error?.statusCode >= 400 && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    console.error('getDeliveredOrdersReport Error:', error);
+    return res.status(500).json({ message: 'Lỗi tải dữ liệu báo cáo đơn đã giao.' });
+  }
+};
+
 module.exports = {
   parsePeriodRange,
+  getDeliveredOrdersReport,
   getDispatcherDashboardStats,
   getPerformanceOverview,
   getDashboardStats: getPerformanceOverview,

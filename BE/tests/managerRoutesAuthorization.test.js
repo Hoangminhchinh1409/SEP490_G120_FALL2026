@@ -97,6 +97,7 @@ describe('Manager routes authorization', () => {
     for (const roleId of [1, 2]) {
       assert.equal(await call('GET', '/accounts', roleId), 200);
       assert.equal(await call('GET', '/orders', roleId), 200);
+      assert.equal(await call('GET', '/orders/delivered-report', roleId), 200);
       assert.equal(await call('GET', '/incidents', roleId), 200);
       assert.equal(await call('POST', '/trucks', roleId), 200);
     }
@@ -104,7 +105,7 @@ describe('Manager routes authorization', () => {
 
   it('Dispatcher with only its own default permissions cannot read manager-only data', async () => {
     extraPerms = {};
-    for (const path of ['/accounts', '/accounts/5', '/orders', '/orders/workload', '/orders/5', '/dashboard/stats', '/drivers/performance', '/incidents', '/claims', '/approvals', '/vehicles', '/shifts', '/vendors', '/blogs']) {
+    for (const path of ['/accounts', '/accounts/5', '/orders', '/orders/workload', '/orders/delivered-report', '/orders/5', '/dashboard/stats', '/drivers/performance', '/incidents', '/claims', '/approvals', '/vehicles', '/shifts', '/vendors', '/blogs']) {
       assert.equal(await call('GET', path, 3), 403, `GET ${path} should be 403 for dispatcher`);
     }
   });

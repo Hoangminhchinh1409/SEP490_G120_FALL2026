@@ -7,6 +7,8 @@ import DispatcherLoadSection from './ordersWorkload/DispatcherLoadSection';
 import ReassignOrderModal from './ordersWorkload/ReassignOrderModal';
 import OrderDetailReadOnlyModal from './ordersWorkload/OrderDetailReadOnlyModal';
 import FlagChips from './ordersWorkload/FlagChips';
+import ExportDeliveredOrdersModal from './ordersWorkload/ExportDeliveredOrdersModal';
+import { useAuth } from '../../providers/AuthProvider';
 import {
   FLAG_META,
   REASSIGN_REASON_MIN_LENGTH,
@@ -58,6 +60,8 @@ export default function OrdersWorkloadPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [workload, setWorkload] = useState({ orders: [], dispatchers: [], settings: {}, summary: {} });
   const [updatedAt, setUpdatedAt] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const { user } = useAuth();
 
   // Bộ lọc
   const [viewTab, setViewTab] = useState('FLAGGED');
@@ -251,7 +255,7 @@ export default function OrdersWorkloadPage() {
             hoặc quá hạn chứng từ {docHours}h.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {updatedAt && (
             <span className="text-[11px] text-on-surface-variant">Cập nhật lúc {formatClock(updatedAt)}</span>
           )}
@@ -263,6 +267,15 @@ export default function OrdersWorkloadPage() {
           >
             <span className={`material-symbols-outlined text-[16px] ${refreshing ? 'animate-spin' : ''}`}>refresh</span>
             <span>Làm mới</span>
+          </button>
+          <button
+            onClick={() => setExportOpen(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors cursor-pointer disabled:opacity-60"
+            type="button"
+          >
+            <span className="material-symbols-outlined text-[16px]">file_download</span>
+            <span>Xuất Excel đơn đã giao</span>
           </button>
         </div>
       </div>
@@ -508,6 +521,14 @@ export default function OrdersWorkloadPage() {
         submitting={reassigning}
         onSubmit={submitReassign}
         onCancel={closeReassign}
+      />
+
+      <ExportDeliveredOrdersModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        dispatchers={dispatchers}
+        defaultDispatcherId={dispatcherFilter}
+        exporterName={user?.full_name || user?.username || ''}
       />
 
       <OrderDetailReadOnlyModal

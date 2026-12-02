@@ -189,7 +189,7 @@ export default function IncidentEvidenceSection({
               Số tiền yêu cầu bồi thường
             </span>
             <div className="font-mono font-black text-2xl text-error mt-0.5">
-              {requestedClaimAmount > 0 ? `${requestedClaimAmount.toLocaleString('vi-VN')} đ` : 'Chưa ghi nhận (Chờ giám định)'}
+              {requestedClaimAmount > 0 ? `${requestedClaimAmount.toLocaleString('vi-VN')} đ` : 'Chưa ghi nhận số tiền'}
             </div>
           </div>
 
