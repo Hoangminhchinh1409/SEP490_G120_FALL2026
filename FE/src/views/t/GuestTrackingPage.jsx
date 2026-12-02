@@ -14,12 +14,15 @@ import ClaimSupplementModal from './tracking/ClaimSupplementModal';
 
 function mapOrderStatusToStep(rawStatus) {
   if (typeof rawStatus === 'number' && Number.isFinite(rawStatus)) {
-    return Math.max(0, Math.min(3, rawStatus));
+    return Math.max(0, Math.min(4, rawStatus));
   }
+  // Chỉ số mốc đã đạt: 0 Đã nhận đơn · 1 Đã gán xe · 2 Đã lấy hàng · 3 Đang giao hàng · 4 Đã giao / Không nhận được
   const normalized = String(rawStatus || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  if (['DELIVERED', 'DELIVERED_EXCEPTION', 'CLOSED', 'COMPLETED'].includes(normalized)) return 3;
-  if (['IN_TRANSIT', 'PICKED_UP', 'IN_PROGRESS', 'HANDED_OVER_VENDOR', 'HANDED_OVER_TO_VENDOR', 'INCIDENT'].includes(normalized)) return 2;
-  if (['READY_FOR_PLANNING', 'ASSIGNED', 'PLANNED', 'ACCEPTED', 'DISPATCHED'].includes(normalized)) return 1;
+  if (['DELIVERED', 'DELIVERED_EXCEPTION', 'CLOSED', 'COMPLETED'].includes(normalized)) return 4;
+  if (['IN_TRANSIT', 'IN_PROGRESS'].includes(normalized)) return 3;
+  if (['PICKED_UP', 'INCIDENT'].includes(normalized)) return 2;
+  // Giao nhà xe đối tác mới là bước gán xe; nhà xe chưa lấy hàng
+  if (['ASSIGNED', 'PLANNED', 'ACCEPTED', 'DISPATCHED', 'HANDED_OVER_VENDOR', 'HANDED_OVER_TO_VENDOR'].includes(normalized)) return 1;
   return 0;
 }
 

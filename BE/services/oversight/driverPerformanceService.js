@@ -154,6 +154,7 @@ function computeDriverPerformance({
     runMinutes: 0,
     runMeasured: 0,
     spanAnomalies: 0,
+    tripsWithoutActions: 0,
     waitMinutes: 0,
     waitMeasured: 0,
     waitOverLimit: 0,
@@ -310,6 +311,17 @@ function computeDriverPerformance({
         } else if (pd.firstMs !== null && pd.lastMs !== null) {
           s.nights += Math.max(0, vnDayIndex(pd.lastMs) - vnDayIndex(pd.firstMs));
         }
+        // Chuyến được tính công nhưng tài xế không bấm thao tác nào (VD chuyến được đóng từ phía điều phối /
+        // hệ thống): vẫn tính ngày chạy theo giờ đến các điểm tài xế phụ trách, không có thì theo ngày hoàn thành.
+        if (pd.firstMs === null) {
+          s.tripsWithoutActions += 1;
+          const stopDays = stops
+            .map((st) => toMs(st.actual_arrival))
+            .filter((ms) => ms !== null && inRange(ms, range) &&
+              assignments.some((a) => a.driverId === id && isActiveAt(a, ms)));
+          const fallback = stopDays.length > 0 ? stopDays : (inRange(completedAtMs, range) ? [completedAtMs] : []);
+          fallback.forEach((ms) => s.days.add(vnDayIndex(ms)));
+        }
       } else if (periodKind === 'unfinished') {
         s.unfinished += 1;
       }
@@ -404,6 +416,8 @@ function computeDriverPerformance({
       trip_run_measured: s.runMeasured,
       // Chuyến có thao tác trải dài > MAX_TRIP_SPAN_HOURS: bỏ khỏi giờ chạy / số đêm, cần kiểm tra
       span_anomaly_trips: s.spanAnomalies,
+      // Chuyến tính công nhưng tài xế không bấm thao tác nào trên app (ngày chạy lấy theo giờ đến điểm)
+      trips_without_actions: s.tripsWithoutActions,
       // Chất lượng
       wait_avg_minutes: s.waitMeasured > 0 ? Math.round(s.waitMinutes / s.waitMeasured) : null,
       wait_measured: s.waitMeasured,

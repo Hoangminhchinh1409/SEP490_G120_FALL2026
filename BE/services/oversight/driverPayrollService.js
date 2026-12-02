@@ -169,6 +169,7 @@ function computePayroll(performance, policy) {
       claims_approved: d.claims_approved || 0,
       continuous_driving_alerts: d.continuous_driving_alerts || 0,
       span_anomaly_trips: d.span_anomaly_trips || 0,
+      trips_without_actions: d.trips_without_actions || 0,
       days_pay: daysPay,
       trip_pay: tripPay,
       overnight_pay: overnightPay,
@@ -186,7 +187,8 @@ function computePayroll(performance, policy) {
       trip_pay: sum('trip_pay'),
       overnight_pay: sum('overnight_pay'),
       gross_pay: sum('gross_pay'),
-      drivers_need_review: lines.filter((l) => l.span_anomaly_trips > 0 || l.incidents_company_fault > 0 || l.claims_approved > 0).length
+      drivers_need_review: lines.filter((l) =>
+        l.span_anomaly_trips > 0 || l.trips_without_actions > 0 || l.incidents_company_fault > 0 || l.claims_approved > 0).length
     }
   };
 }

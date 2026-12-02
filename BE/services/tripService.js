@@ -81,7 +81,7 @@ const validateSingleDriverEligibility = async ({
     throw err;
   }
 
-  // Kiểm tra không trùng khung giờ [planned_start, planned_end] + nghỉ tối thiểu 30 phút giữa 2 chuyến (BR-16 / MSG26)
+  // Khóa cứng: Tài xế đang có chuyến chưa hoàn thành không được phân công cho bất kỳ chuyến nào khác (BR-16 / MSG26)
   const openDriverTrips = await prisma.trip_drivers.findMany({
     where: {
       driver_id: bigDriverId,
@@ -111,36 +111,15 @@ const validateSingleDriverEligibility = async ({
     },
   });
 
-  const REST_BUFFER_MINS = 30;
-  const restBufferMs = REST_BUFFER_MINS * 60000;
-  const newStartMs = tripStart.getTime();
-  const newEndMs = tripEnd.getTime();
-  const nowMs = Date.now();
-  const fmtVnTime = (ms) => {
-    const vn = new Date(ms + 7 * 3600 * 1000);
-    return `${vn.toISOString().slice(11, 16)} ${vn.toISOString().slice(8, 10)}/${vn.toISOString().slice(5, 7)}`;
-  };
-
-  for (const row of openDriverTrips || []) {
-    const ex = row.trips;
-    if (!ex || !ex.planned_start) continue;
-    const exStartMs = new Date(ex.planned_start).getTime();
-    const exDurMins = Number(ex.planned_duration) > 0 ? Number(ex.planned_duration) : 60;
-    const rawExEndMs = exStartMs + exDurMins * 60000;
-    const isRunningNow = ["In Progress", "In Transit", "Loading Started", "Loading Done"].includes(ex.status);
-    const effectiveExEndMs = isRunningNow ? Math.max(rawExEndMs, nowMs) : rawExEndMs;
-
-    if (newStartMs < effectiveExEndMs + restBufferMs && newEndMs > exStartMs - restBufferMs) {
-      const isDirectOverlap = newStartMs < effectiveExEndMs && newEndMs > exStartMs;
-      const err = new Error(
-        isDirectOverlap
-          ? `${label} ${driverDisplay} bị trùng khung giờ với chuyến ${ex.trip_code || ""} (${fmtVnTime(exStartMs)} – ${fmtVnTime(effectiveExEndMs)}), không thể gán chuyến!`
-          : `${label} ${driverDisplay} cần tối thiểu ${REST_BUFFER_MINS} phút nghỉ giữa chuyến ${ex.trip_code || ""} (${fmtVnTime(exStartMs)} – ${fmtVnTime(effectiveExEndMs)}) và chuyến mới.`,
-      );
-      err.statusCode = 400;
-      err.code = "MSG26";
-      throw err;
-    }
+  const activeDriverTrip = (openDriverTrips || []).find((row) => row?.trips);
+  if (activeDriverTrip?.trips) {
+    const ex = activeDriverTrip.trips;
+    const err = new Error(
+      `${label} ${driverDisplay} đang thực hiện chuyến ${ex.trip_code || ""} (trạng thái: ${ex.status}) chưa hoàn thành, không thể phân công cho chuyến khác!`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG26";
+    throw err;
   }
 
   // Hạn GPLX (BR-16 / MSG35)
@@ -510,7 +489,7 @@ const createTrip = async (payload, userId = 1) => {
     }
   }
 
-  // Kiểm tra trạng thái xe (chỉ khóa cứng xe bảo trì/ngưng hoạt động; xe đang chạy chuyến khác kiểm tra theo khung giờ + 30p quay đầu)
+  // Kiểm tra trạng thái xe: khóa cứng xe bảo trì/ngưng hoạt động và xe đang có chuyến chưa hoàn thành
   let truckRow = null;
   if (truckId && prisma.trucks) {
     truckRow = await prisma.trucks.findUnique({
@@ -533,10 +512,11 @@ const createTrip = async (payload, userId = 1) => {
       throw err;
     }
 
-    // Kiểm tra trùng khung giờ [planned_start, planned_end] + 30 phút quay đầu của xe (trip_trucks)
+    // Khóa cứng: Xe đang có chuyến chưa hoàn thành không được phân bổ cho bất kỳ chuyến nào khác
     const openTruckTrips = await prisma.trip_trucks.findMany({
       where: {
         truck_id: BigInt(Number(truckId)),
+        released_time: null,
         trips: {
           status: {
             in: [
@@ -555,26 +535,21 @@ const createTrip = async (payload, userId = 1) => {
       },
     });
 
-    const newTruckStartMs = resolvedPlannedStart.getTime();
-    const newTruckDurMins = Number(planned_duration) > 0 ? Number(planned_duration) : 60;
-    const newTruckEndMs = newTruckStartMs + newTruckDurMins * 60000;
-    const truckBufferMs = 30 * 60000;
-    const nowMs = Date.now();
-    for (const row of openTruckTrips || []) {
-      const ex = row.trips;
-      if (!ex || !ex.planned_start) continue;
-      const exStartMs = new Date(ex.planned_start).getTime();
-      const exDurMins = Number(ex.planned_duration) > 0 ? Number(ex.planned_duration) : 60;
-      const rawExEndMs = exStartMs + exDurMins * 60000;
-      const isRunningNow = ["In Progress", "In Transit", "Loading Started", "Loading Done"].includes(ex.status);
-      const effectiveExEndMs = isRunningNow ? Math.max(rawExEndMs, nowMs) : rawExEndMs;
-      if (newTruckStartMs < effectiveExEndMs + truckBufferMs && newTruckEndMs > exStartMs - truckBufferMs) {
-        const err = new Error(
-          `Xe tải ${truckRow.plate_number} bị trùng khung giờ hoặc chưa đủ 30 phút quay đầu với chuyến ${ex.trip_code || ""} (trạng thái: ${ex.status}), không thể phân bổ!`,
-        );
-        err.statusCode = 400;
-        throw err;
-      }
+    const activeTruckTrip = (openTruckTrips || []).find((row) => row?.trips);
+    if (activeTruckTrip?.trips) {
+      const ex = activeTruckTrip.trips;
+      const err = new Error(
+        `Xe tải ${truckRow.plate_number} đang thực hiện chuyến ${ex.trip_code || ""} (trạng thái: ${ex.status}) chưa hoàn thành, không thể phân bổ cho chuyến khác!`,
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    if (["ON_TRIP", "IN_TRANSIT", "IN_PROGRESS", "IN_USE"].includes(truckStatusUpper)) {
+      const err = new Error(
+        `Xe tải ${truckRow.plate_number} đang chạy chuyến chưa hoàn thành (trạng thái: ${truckRow.status}), không thể phân bổ cho chuyến khác!`,
+      );
+      err.statusCode = 400;
+      throw err;
     }
 
     // Kiểm tra hạn đăng kiểm & bảo hiểm xe (BUG-SYS-11)

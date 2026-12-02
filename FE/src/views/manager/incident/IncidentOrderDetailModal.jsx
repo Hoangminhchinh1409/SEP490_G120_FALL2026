@@ -113,46 +113,59 @@ export default function IncidentOrderDetailModal({ open, onClose, currentData })
     }));
   };
 
-  const stageGroups = [
+  const driverIncidentPhotoItems = [
+    ...(String(currentData?.source_type || '').toUpperCase() !== 'CUSTOMER_CLAIM' ? (currentData?.incident_photos || []) : []),
+    ...tripIncidents.flatMap((ti) => ti.photos || [])
+  ]
+    .filter((url, i, arr) => url && arr.indexOf(url) === i)
+    .map((url, idx) => ({
+      id: `inc-photo-${idx}`,
+      type: 'Ảnh hiện trường sự cố',
+      file_link: url,
+      captured_time: currentData?.reported_time || null
+    }));
+
+  const hasDriverReportedIncident = tripIncidents.length > 0 || driverIncidentPhotoItems.length > 0;
+
+  const rawStageGroups = [
     {
       key: 'pickup',
-      title: '1. Lúc lấy hàng & xếp hàng lên xe',
+      title: 'Lúc lấy hàng & xếp hàng lên xe',
       accent: 'border-blue-200 bg-blue-50/40',
       badgeColor: 'blue',
       items: fallbackStageItems(pickupEvidences, currentData?.pickup_photos, 'Ảnh hàng khi nhận')
     },
     {
       key: 'seal',
-      title: '2. Niêm phong chì & cắt chì',
+      title: 'Niêm phong chì & cắt chì',
       accent: 'border-indigo-200 bg-indigo-50/40',
       badgeColor: 'geekblue',
       items: fallbackStageItems(sealEvidences, currentData?.seal_photos, 'Ảnh niêm phong chì')
     },
-    {
-      key: 'incident',
-      title: '3. Sự cố phát sinh trên chuyến',
-      accent: 'border-amber-200 bg-amber-50/50',
-      badgeColor: 'orange',
-      items: [
-        ...(currentData?.incident_photos || []),
-        ...tripIncidents.flatMap((ti) => ti.photos || [])
-      ]
-        .filter((url, i, arr) => url && arr.indexOf(url) === i)
-        .map((url, idx) => ({
-          id: `inc-photo-${idx}`,
-          type: 'Ảnh hiện trường sự cố',
-          file_link: url,
-          captured_time: currentData?.reported_time || null
-        }))
-    },
+    ...(hasDriverReportedIncident
+      ? [
+          {
+            key: 'incident',
+            title: 'Sự cố phát sinh trên chuyến',
+            accent: 'border-amber-200 bg-amber-50/50',
+            badgeColor: 'orange',
+            items: driverIncidentPhotoItems
+          }
+        ]
+      : []),
     {
       key: 'delivery',
-      title: '4. Giao hàng, dỡ hàng & Biên bản POD',
+      title: 'Giao hàng, dỡ hàng & Biên bản POD',
       accent: 'border-emerald-200 bg-emerald-50/40',
       badgeColor: 'green',
       items: fallbackStageItems(deliveryEvidences, currentData?.delivery_photos, 'Biên bản / Ảnh giao hàng')
     }
   ];
+
+  const stageGroups = rawStageGroups.map((g, idx) => ({
+    ...g,
+    title: `${idx + 1}. ${g.title}`
+  }));
 
   const totalPhotosCount = stageGroups.reduce((sum, g) => sum + g.items.length, 0);
 
@@ -407,7 +420,7 @@ export default function IncidentOrderDetailModal({ open, onClose, currentData })
               ))}
             </div>
           ) : (
-            <p className="text-on-surface-variant italic m-0">Chưa ghi nhận sự cố nào khác trên chuyến đi này.</p>
+            <p className="text-on-surface-variant italic m-0">Không có sự cố nào do tài xế báo cáo phát sinh trong chuyến đi này.</p>
           )}
         </div>
 

@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 
 // Số ngày cảnh báo trước khi giấy tờ hết hạn
 export const WARN_DAYS = 30;
-export const URGENT_DAYS = 15;
+const URGENT_DAYS = 15;
 
 /**
  * Tính mức cảnh báo cho một ngày hết hạn (đăng kiểm, bảo hiểm, GPLX).
@@ -51,14 +51,14 @@ export const TONE_DOT = {
   slate: 'bg-slate-400'
 };
 
-export const TRUCK_STATUS = {
+const TRUCK_STATUS = {
   AVAILABLE: { label: 'Sẵn sàng', tone: 'emerald', icon: 'check_circle' },
   ON_TRIP: { label: 'Đang chạy chuyến', tone: 'blue', icon: 'local_shipping' },
   MAINTENANCE: { label: 'Bảo dưỡng / Sửa chữa', tone: 'amber', icon: 'build' },
   INACTIVE: { label: 'Ngưng hoạt động', tone: 'slate', icon: 'block' }
 };
 
-export const DRIVER_STATUS = {
+const DRIVER_STATUS = {
   ACTIVE: { label: 'Hoạt động', tone: 'emerald' },
   ON_TRIP: { label: 'Đang chạy chuyến', tone: 'blue' },
   RESTING: { label: 'Đang nghỉ', tone: 'violet' },
@@ -76,11 +76,6 @@ export const LICENSE_CLASS_LABEL = {
   C: 'Xe tải từ 3,5 tấn',
   FC: 'Đầu kéo, container'
 };
-
-// Hạng bằng nào lái được xe yêu cầu hạng nào (FC ⊇ C ⊇ B2)
-const LICENSE_RANK = { B2: 1, C: 2, FC: 3 };
-export const canDriveClass = (driverClass, requiredClass) =>
-  (LICENSE_RANK[normalizeStatus(driverClass, '')] || 0) >= (LICENSE_RANK[normalizeStatus(requiredClass, '')] || 99);
 
 export const truckPayload = (t) => {
   const v = t.payload_kg ?? t.allowed_payload;
@@ -125,7 +120,7 @@ export function getDriverMissingFields(d) {
 // ==========================================
 // Bảo dưỡng định kỳ theo số km
 // ==========================================
-export const MAINTENANCE_STATUS = {
+const MAINTENANCE_STATUS = {
   OVERDUE: { label: 'Quá kỳ bảo dưỡng', short: 'Quá kỳ', tone: 'red' },
   DUE_SOON: { label: 'Sắp đến kỳ bảo dưỡng', short: 'Sắp đến kỳ', tone: 'orange' },
   OK: { label: 'Chưa đến kỳ', short: 'Chưa đến kỳ', tone: 'emerald' },

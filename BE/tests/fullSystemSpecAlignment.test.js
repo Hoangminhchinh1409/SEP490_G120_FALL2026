@@ -164,8 +164,8 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     assert.equal(goodRes.body.invoice, undefined);
     assert.equal(goodRes.body.order.agreed_price, undefined);
     assert.equal(goodRes.body.order.tax_code, undefined);
-    assert.equal(goodRes.body.order.status_label, 'Đang vận chuyển');
-    assert.deepEqual(goodRes.body.order.milestones.map((m) => m.label), ['Đã lấy hàng']);
+    assert.equal(goodRes.body.order.status_label, 'Đang giao hàng');
+    assert.deepEqual(goodRes.body.order.milestones.map((m) => m.label), ['Đang giao hàng']);
   });
 
   it('Wave 1: BR-05 blocks overwriting APPROVED document and returns MSG60 on reject', async () => {

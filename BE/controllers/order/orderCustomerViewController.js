@@ -593,7 +593,9 @@ const getOrderByToken = async (req, res) => {
  * 4.2. TRA CỨU NHANH ĐƠN HÀNG TẠI TRANG CHỦ VỚI XÁC THỰC 2 YẾU TỐ (Mã đơn + SĐT/Email - UC-01, BR-24)
  * Chỉ trả trạng thái hiện tại và mốc vận chuyển, tuyệt đối không trả giá cước, MST, ảnh seal/POD.
  */
-// Mốc công khai theo SRS 5.1 (2): Đã nhận đơn, Đã gán xe, Đã lấy hàng, Đã giao / Không nhận được
+// Mốc công khai theo SRS 5.1 (2): Đã nhận đơn, Đã gán xe, Đã lấy hàng, Đã giao / Không nhận được.
+// Bổ sung ngoài SRS (quyết định 02/12/2026): mốc "Đang giao hàng" khi xe rời điểm lấy hàng (IN_TRANSIT).
+// IN_TRANSIT có thể được ghi lại khi xe tới điểm giao — chỉ lấy lần đầu (gộp theo nhãn bên dưới).
 const PUBLIC_MILESTONE_LABELS = {
   DRAFT: "Đã nhận đơn",
   CONFIRMED: "Đã nhận đơn",
@@ -602,16 +604,44 @@ const PUBLIC_MILESTONE_LABELS = {
   ACCEPTED: "Đã gán xe",
   HANDED_OVER_VENDOR: "Đã gán xe",
   PICKED_UP: "Đã lấy hàng",
-  IN_TRANSIT: "Đã lấy hàng",
+  IN_TRANSIT: "Đang giao hàng",
   DELIVERED: "Đã giao hàng",
   DELIVERED_EXCEPTION: "Không nhận được",
   CANCELLED: "Đã hủy",
 };
 
+// Thứ tự mốc hiển thị cho khách; mốc cuối đổi thành "Không nhận được" khi đơn bị từ chối nhận
+const PUBLIC_TIMELINE_STEPS = ["Đã nhận đơn", "Đã gán xe", "Đã lấy hàng", "Đang giao hàng", "Đã giao hàng"];
+
+/** Mốc đã đạt (theo thời gian, mỗi nhãn lấy lần đầu) từ order_status_history */
+const buildPublicMilestones = (history = []) => {
+  const milestones = [];
+  for (const h of history) {
+    const label = PUBLIC_MILESTONE_LABELS[String(h.status || "").toUpperCase()];
+    if (!label || milestones.some((m) => m.label === label)) continue;
+    milestones.push({ label, time: h.changed_at });
+  }
+  return milestones;
+};
+
+/**
+ * Đủ 5 mốc kèm cờ done/time, dùng cho email. Mốc nằm trước mốc đã đạt xa nhất coi như đã qua
+ * (đơn cũ có thể thiếu một dòng lịch sử ở giữa) — khi đó không có giờ.
+ */
+const buildPublicTimeline = (milestones = []) => {
+  const byLabel = new Map(milestones.map((m) => [m.label, m.time]));
+  const steps = PUBLIC_TIMELINE_STEPS.map((label, idx) => {
+    const finalLabel =
+      idx === PUBLIC_TIMELINE_STEPS.length - 1 && byLabel.has("Không nhận được") ? "Không nhận được" : label;
+    return { label: finalLabel, time: byLabel.get(finalLabel) || null, done: byLabel.has(finalLabel) };
+  });
+  const furthest = steps.reduce((acc, s, i) => (s.done ? i : acc), -1);
+  return steps.map((s, i) => ({ ...s, done: s.done || i < furthest }));
+};
+
 const PUBLIC_STATUS_LABELS = {
   ...PUBLIC_MILESTONE_LABELS,
   HANDED_OVER_VENDOR: "Đã giao nhà xe đối tác",
-  IN_TRANSIT: "Đang vận chuyển",
 };
 
 const publicQuickLookupOrder = async (req, res) => {
@@ -696,12 +726,7 @@ const publicQuickLookupOrder = async (req, res) => {
     }
 
     // Chỉ trả mốc hành trình dạng chữ thường dùng (BR-24, SRS IV.2.1), gộp các trạng thái cùng mốc
-    const milestones = [];
-    for (const h of rawOrder.order_status_history || []) {
-      const label = PUBLIC_MILESTONE_LABELS[String(h.status || "").toUpperCase()];
-      if (!label || milestones.some((m) => m.label === label)) continue;
-      milestones.push({ label, time: h.changed_at });
-    }
+    const milestones = buildPublicMilestones(rawOrder.order_status_history || []);
 
     // Đơn đã giao, còn hạn khiếu nại → cho phép yêu cầu gửi link trang theo dõi (có ô khiếu nại) về email đã lưu.
     // Không trả link/token ở đây (SRS §3: tra cứu Home không hiện ô khiếu nại).
@@ -783,6 +808,7 @@ const sendTrackingLinkFromLookup = async (req, res) => {
         created_at: true,
         order_notes: { orderBy: { id: "asc" }, select: { content: true, created_at: true } },
         customers: { select: { email: true, company_name: true, contact_person: true } },
+        order_status_history: { orderBy: { changed_at: "asc" }, select: { status: true, changed_at: true } },
       },
     });
     const trackingToken = String(order?.tracking_token || "").trim();
@@ -816,6 +842,7 @@ const sendTrackingLinkFromLookup = async (req, res) => {
       deliveredAt: claimWindow.delivered_at,
       trackingUrl: `${clientOrigin}/t/${trackingToken}`,
       claimWindowDeadline: claimWindow.claim_window_deadline,
+      timeline: buildPublicTimeline(buildPublicMilestones(order.order_status_history || [])),
     });
     if (!sendRes?.success) {
       return res.status(502).json({
@@ -856,4 +883,7 @@ module.exports = {
   getOrderByToken,
   publicQuickLookupOrder,
   sendTrackingLinkFromLookup,
+  // Dùng lại trong test
+  buildPublicMilestones,
+  buildPublicTimeline,
 };

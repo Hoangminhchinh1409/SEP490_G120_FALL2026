@@ -175,21 +175,6 @@ function TripAssignmentModalContent({
   const [modalMountNowMs] = useState(() => Date.now());
   const internalFleetOptions = useMemo(() => {
     if (!Array.isArray(trucks) || trucks.length === 0) return [];
-    const parseVnStartMs = (raw) => {
-      if (!raw) return modalMountNowMs;
-      const str = String(raw).trim();
-      const vn = str.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
-      if (vn) {
-        const dt = new Date(`${vn[3]}-${vn[2]}-${vn[1]}T${vn[4]}:${vn[5]}:00+07:00`);
-        if (!Number.isNaN(dt.getTime())) return dt.getTime();
-      }
-      const parsed = new Date(str).getTime();
-      return Number.isNaN(parsed) ? modalMountNowMs : parsed;
-    };
-    const newStartMs = parseVnStartMs(plannedStart);
-    const newEndMs = newStartMs + 3600000;
-    const REST_BUFFER_MS = 30 * 60000;
-
     return trucks.map((liveTruck) => {
       const plate =
         liveTruck.plate_number || liveTruck.plate || `XE-${liveTruck.id}`;
@@ -200,34 +185,24 @@ function TripAssignmentModalContent({
         rawStatus === "ON TRIP" ||
         rawStatus === "ON_TRIP" ||
         rawStatus === "IN_TRANSIT" ||
-        rawStatus === "IN_PROGRESS";
+        rawStatus === "IN_PROGRESS" ||
+        rawStatus === "IN_USE";
 
       const windows = Array.isArray(liveTruck.active_trip_windows) ? liveTruck.active_trip_windows : [];
-      let conflictWin = null;
-      for (const w of windows) {
-        if (!w?.planned_start) continue;
-        const exStartMs = new Date(w.planned_start).getTime();
-        const rawExEndMs = w.planned_end ? new Date(w.planned_end).getTime() : exStartMs + 3600000;
-        const isRunningNow = ["In Progress", "In Transit", "Loading Started", "Loading Done"].includes(w.status);
-        const effectiveExEndMs = isRunningNow ? Math.max(rawExEndMs, modalMountNowMs) : rawExEndMs;
-        if (newStartMs < effectiveExEndMs + REST_BUFFER_MS && newEndMs > exStartMs - REST_BUFFER_MS) {
-          conflictWin = w;
-          break;
-        }
-      }
+      const activeTripWin = windows[0] || null;
+      const hasUnfinishedTrip = isOnTrip || Boolean(activeTripWin);
 
-      const isBlocked = isMaintenance || Boolean(conflictWin);
+      const isBlocked = isMaintenance || hasUnfinishedTrip;
       let statusLabel = "Sẵn sàng";
       let badgeType = "AVAILABLE";
       if (isMaintenance) {
         statusLabel = rawStatus === "MAINTENANCE" ? "Đang bảo dưỡng" : "Ngưng hoạt động";
         badgeType = "MAINTENANCE";
-      } else if (conflictWin) {
-        statusLabel = `Trùng giờ (${conflictWin.trip_code})`;
+      } else if (hasUnfinishedTrip) {
+        statusLabel = activeTripWin?.trip_code
+          ? `Đang chạy (${activeTripWin.trip_code})`
+          : "Đang có chuyến chưa hoàn thành";
         badgeType = "CONFLICT";
-      } else if (isOnTrip) {
-        statusLabel = "Đang chạy · Trống giờ này";
-        badgeType = "ON_TRIP_FREE";
       } else if (rawStatus !== "AVAILABLE" && rawStatus !== "ACTIVE") {
         statusLabel = liveTruck.status || "Không khả dụng";
         badgeType = "OTHER";
@@ -264,10 +239,10 @@ function TripAssignmentModalContent({
         label: `${plate} · ${modelText} · ${payloadText} · ${statusLabel}`,
       };
     }).sort((a, b) => {
-      const rank = { AVAILABLE: 0, ON_TRIP_FREE: 1, CONFLICT: 2, MAINTENANCE: 3, OTHER: 4 };
-      return (rank[a.badgeType] ?? 5) - (rank[b.badgeType] ?? 5);
+      const rank = { AVAILABLE: 0, CONFLICT: 1, MAINTENANCE: 2, OTHER: 3 };
+      return (rank[a.badgeType] ?? 4) - (rank[b.badgeType] ?? 4);
     });
-  }, [trucks, plannedStart, modalMountNowMs]);
+  }, [trucks]);
 
   // Bộ lọc danh sách xe: CHỈ hiển thị các xe CÙNG HẠNG TẢI TRỌNG đã chốt (khác biển số)
   const filteredFleetOptions = useMemo(() => {
@@ -424,12 +399,11 @@ function TripAssignmentModalContent({
         setDrivers(driverData);
         const availDriver = driverData.find((d) => {
           const rawSt = String(d.status || "").toUpperCase();
-          return rawSt === "AVAILABLE" || rawSt === "ACTIVE";
+          const hasActiveTrip = Array.isArray(d.active_trip_windows) && d.active_trip_windows.length > 0;
+          return (rawSt === "AVAILABLE" || rawSt === "ACTIVE") && !hasActiveTrip && !d.is_on_leave_today;
         });
         if (availDriver?.name) {
           setSelectedDriver1(availDriver.name);
-        } else if (driverData[0]?.name) {
-          setSelectedDriver1(driverData[0].name);
         } else {
           setSelectedDriver1(undefined);
         }
@@ -970,10 +944,24 @@ function TripAssignmentModalContent({
                                         return next;
                                       })
                                     }
-                                    options={selectableTrucks.map((t) => ({
-                                      value: t.plate,
-                                      label: `${t.plate} (${t.model || slotSpec.shortLabel} · ${Number(t.payload_kg || t.allowed_payload || 0).toLocaleString("vi-VN")} kg)`,
-                                    }))}
+                                    options={selectableTrucks.map((t) => {
+                                      const rawSt = String(t.status || "").toUpperCase();
+                                      const isMaint = rawSt === "MAINTENANCE" || rawSt === "INACTIVE";
+                                      const activeWin = Array.isArray(t.active_trip_windows) ? t.active_trip_windows[0] : null;
+                                      const isBusy =
+                                        Boolean(activeWin) ||
+                                        ["ON TRIP", "ON_TRIP", "IN_TRANSIT", "IN_PROGRESS", "IN_USE"].includes(rawSt);
+                                      const suffix = isMaint
+                                        ? " · Bảo dưỡng/Ngưng"
+                                        : isBusy
+                                          ? ` · Đang chạy${activeWin?.trip_code ? ` (${activeWin.trip_code})` : ""}`
+                                          : "";
+                                      return {
+                                        value: t.plate,
+                                        disabled: isMaint || isBusy,
+                                        label: `${t.plate} (${t.model || slotSpec.shortLabel} · ${Number(t.payload_kg || t.allowed_payload || 0).toLocaleString("vi-VN")} kg)${suffix}`,
+                                      };
+                                    })}
                                   />
                                 </div>
                                 <div>
@@ -991,10 +979,26 @@ function TripAssignmentModalContent({
                                         return next;
                                       })
                                     }
-                                    options={selectableDrivers.map((d) => ({
-                                      value: d.name,
-                                      label: `${d.name}${d.license_class ? ` (Bằng ${d.license_class})` : ""}`,
-                                    }))}
+                                    options={selectableDrivers.map((d) => {
+                                      const rawSt = String(d.status || "").toUpperCase();
+                                      const isLeave =
+                                        ["LEAVE", "RESTING", "INACTIVE", "SUSPENDED"].includes(rawSt) ||
+                                        d.is_on_leave_today;
+                                      const activeWin = Array.isArray(d.active_trip_windows) ? d.active_trip_windows[0] : null;
+                                      const isBusy =
+                                        Boolean(activeWin) ||
+                                        ["ON_TRIP", "ON_DUTY", "ON TRIP"].includes(rawSt);
+                                      const suffix = isLeave
+                                        ? " · Nghỉ/Không khả dụng"
+                                        : isBusy
+                                          ? ` · Đang chạy${activeWin?.trip_code ? ` (${activeWin.trip_code})` : ""}`
+                                          : "";
+                                      return {
+                                        value: d.name,
+                                        disabled: isLeave || isBusy,
+                                        label: `${d.name}${d.license_class ? ` (Bằng ${d.license_class})` : ""}${suffix}`,
+                                      };
+                                    })}
                                   />
                                 </div>
                               </div>

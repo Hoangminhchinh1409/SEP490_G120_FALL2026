@@ -4,11 +4,13 @@ import React from "react";
 // Kết quả tra cứu nhanh trên Trang chủ: trạng thái + mốc hành trình (SRS 5.1) và lối gửi khiếu nại qua email (G39).
 // Không hiện giá, MST, địa chỉ, chứng từ hay link tracking (SRS §3).
 
-// 4 mốc công khai theo SRS 5.1; mốc cuối đổi thành "Không nhận được" khi BE trả nhãn đó
+// 4 mốc công khai theo SRS 5.1 + mốc "Đang giao hàng" (bổ sung 02/12/2026, khi xe rời điểm lấy hàng);
+// mốc cuối đổi thành "Không nhận được" khi BE trả nhãn đó
 const PUBLIC_STEPS = [
   { label: "Đã nhận đơn", icon: "receipt_long" },
   { label: "Đã gán xe", icon: "local_shipping" },
   { label: "Đã lấy hàng", icon: "inventory_2" },
+  { label: "Đang giao hàng", icon: "route" },
   { label: "Đã giao hàng", icon: "task_alt", altLabel: "Không nhận được" },
 ];
 
@@ -46,6 +48,14 @@ function Timeline({ milestones = [], isCancelled }) {
         const label = s.altLabel && byLabel.has(s.altLabel) ? s.altLabel : s.label;
         return { label, icon: s.icon, time: byLabel.get(label), done: byLabel.has(label) };
       });
+  // Đơn cũ có thể thiếu một mốc trung gian trong lịch sử (VD có "Đang giao hàng" nhưng không có "Đã lấy hàng"):
+  // mốc nằm trước mốc đã đạt xa nhất coi như đã qua, chỉ không có giờ.
+  if (!isCancelled) {
+    const furthest = steps.reduce((acc, s, i) => (s.done ? i : acc), -1);
+    steps.forEach((s, i) => {
+      if (i < furthest) s.done = true;
+    });
+  }
   const lastDoneIdx = steps.reduce((acc, s, i) => (s.done ? i : acc), -1);
 
   return (

@@ -776,8 +776,11 @@ const getIncidentById = async (req, res) => {
               description: true,
               photos: true,
               cargo_affected: true,
+              reported_by: true,
               reported_time: true,
-              resolution_note: true
+              escalation_reason: true,
+              resolution_note: true,
+              compensation_claims: { select: { source: true } }
             }
           })
         ]);
@@ -798,18 +801,25 @@ const getIncidentById = async (req, res) => {
           location_address: st.locations?.address || null
         }));
 
-        tripIncidentsList = (serializePrisma(rawTripIncidents) || []).map((ti) => ({
-          id: ti.id,
-          code: `INC-${String(ti.id).padStart(3, '0')}`,
-          type: ti.type,
-          type_display: INCIDENT_TYPE_MAP[ti.type] || ti.type || 'Khác',
-          status: ti.status,
-          description: ti.description || '',
-          cargo_affected: ti.cargo_affected !== undefined ? ti.cargo_affected : null,
-          reported_time: ti.reported_time || null,
-          resolution_note: ti.resolution_note || null,
-          photos: Array.isArray(ti.photos) ? ti.photos.filter(Boolean) : []
-        }));
+        // Chỉ đưa vào danh sách sự cố trên chuyến những sự cố thực tế phát sinh do tài xế / vận hành báo cáo (loại bỏ khiếu nại do khách hàng tạo sau giao hàng)
+        tripIncidentsList = (serializePrisma(rawTripIncidents) || [])
+          .filter((ti) => {
+            const firstClaim = Array.isArray(ti.compensation_claims) ? ti.compensation_claims[0] : null;
+            return resolveIncidentSourceType(ti, firstClaim) !== 'CUSTOMER_CLAIM';
+          })
+          .map((ti) => ({
+            id: ti.id,
+            code: `INC-${String(ti.id).padStart(3, '0')}`,
+            type: ti.type,
+            type_display: INCIDENT_TYPE_MAP[ti.type] || ti.type || 'Khác',
+            status: ti.status,
+            description: ti.description || '',
+            cargo_affected: ti.cargo_affected !== undefined ? ti.cargo_affected : null,
+            reported_by: ti.reported_by || null,
+            reported_time: ti.reported_time || null,
+            resolution_note: ti.resolution_note || null,
+            photos: Array.isArray(ti.photos) ? ti.photos.filter(Boolean) : []
+          }));
       } catch (tripExtraErr) {
         console.warn('getIncidentById trip_stops/trip_incidents warning:', tripExtraErr.message);
       }

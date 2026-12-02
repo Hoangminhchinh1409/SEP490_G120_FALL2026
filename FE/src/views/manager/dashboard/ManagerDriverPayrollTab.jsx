@@ -346,7 +346,7 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
                     l.completed_as_secondary ? `phụ ${l.completed_as_secondary}` : null,
                     l.partial_trips ? `1 phần ${l.partial_trips}` : null
                   ].filter(Boolean).join(' · ');
-                  const hasFlags = l.incidents_company_fault || l.claims_approved || l.span_anomaly_trips || l.continuous_driving_alerts;
+                  const hasFlags = l.incidents_company_fault || l.claims_approved || l.span_anomaly_trips || l.trips_without_actions || l.continuous_driving_alerts;
                   return (
                     <tr key={l.driver_id} className="hover:bg-surface-container-low/60 transition-colors">
                       <td className="py-3.5 px-6">
@@ -382,6 +382,11 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
                             {l.span_anomaly_trips > 0 && (
                               <Tooltip title="Thao tác trên chuyến kéo dài bất thường — giờ chạy và số đêm chưa tính, cần kiểm tra trước khi chốt.">
                                 <span className="cursor-help"><Pill tone="amber">{l.span_anomaly_trips} chuyến bất thường</Pill></span>
+                              </Tooltip>
+                            )}
+                            {l.trips_without_actions > 0 && (
+                              <Tooltip title="Chuyến được tính công nhưng tài xế không bấm thao tác nào trên app (thường do chuyến được đóng từ phía điều phối). Ngày chạy lấy theo giờ đến điểm — nên xác nhận lại với tài xế.">
+                                <span className="cursor-help"><Pill tone="amber">{l.trips_without_actions} chuyến không có thao tác</Pill></span>
                               </Tooltip>
                             )}
                             {l.continuous_driving_alerts > 0 && <Pill tone="amber">{l.continuous_driving_alerts} lần chạm 4h</Pill>}

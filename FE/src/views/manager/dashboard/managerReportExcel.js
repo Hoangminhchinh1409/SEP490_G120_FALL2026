@@ -747,7 +747,8 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
       const review = [
         l.incidents_company_fault ? `${l.incidents_company_fault} sự cố lỗi công ty` : null,
         l.claims_approved ? `${l.claims_approved} khiếu nại đã duyệt` : null,
-        l.span_anomaly_trips ? `${l.span_anomaly_trips} chuyến bất thường` : null
+        l.span_anomaly_trips ? `${l.span_anomaly_trips} chuyến bất thường` : null,
+        l.trips_without_actions ? `${l.trips_without_actions} chuyến không có thao tác của tài xế` : null
       ].filter(Boolean).join('; ');
       row.getCell(1).value = i + 1;
       row.getCell(1).alignment = { horizontal: 'center' };

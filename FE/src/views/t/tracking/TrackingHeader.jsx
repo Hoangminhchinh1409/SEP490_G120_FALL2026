@@ -1,8 +1,9 @@
 "use client";
 import React from 'react';
-import { Package, ClipboardCheck, Truck, PackageCheck, CircleCheckBig, CircleX, Check } from 'lucide-react';
+import { Package, ClipboardCheck, Truck, PackageCheck, Route, CircleCheckBig, CircleX, Check } from 'lucide-react';
 
-// 4 mốc công khai theo SRS 5.1: Đã nhận đơn, Đã gán xe, Đã lấy hàng, Đã giao / Không nhận được
+// 4 mốc công khai theo SRS 5.1 + "Đang giao hàng" (bổ sung 02/12/2026):
+// Đã nhận đơn, Đã gán xe, Đã lấy hàng, Đang giao hàng, Đã giao / Không nhận được
 const buildSteps = (order) => [
   { title: 'Đã nhận đơn', desc: 'Đơn đã được tiếp nhận', Icon: ClipboardCheck },
   {
@@ -10,7 +11,8 @@ const buildSteps = (order) => [
     desc: order.isVendor ? `Giao nhà xe ${order.vendorName || 'đối tác'}` : 'Đã sắp xếp xe & tài xế',
     Icon: Truck,
   },
-  { title: 'Đã lấy hàng', desc: 'Hàng đang trên đường giao', Icon: PackageCheck },
+  { title: 'Đã lấy hàng', desc: 'Hàng đã lên xe', Icon: PackageCheck },
+  { title: 'Đang giao hàng', desc: 'Xe đang trên đường tới điểm giao', Icon: Route },
   order.isRefused
     ? { title: 'Không nhận được', desc: order.warehouseName || 'Hàng hoàn về Kho ALS', Icon: CircleX, danger: true }
     : { title: 'Đã giao hàng', desc: 'Đã giao tới điểm nhận', Icon: CircleCheckBig },
@@ -22,7 +24,8 @@ const statusBadge = (order) => {
   return [
     { label: 'Đang xử lý đơn', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
     { label: 'Đã gán xe', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
-    { label: 'Đang vận chuyển', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
+    { label: 'Đã lấy hàng', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
+    { label: 'Đang giao hàng', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
     { label: 'Đã giao hàng', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   ][order.status];
 };
@@ -31,7 +34,7 @@ export default function TrackingHeader({ order, children }) {
   const steps = buildSteps(order);
   const badge = statusBadge(order);
   const isCancelled = order.rawStatus === 'CANCELLED';
-  // order.status = chỉ số mốc đã đạt (0..3); mốc kế tiếp được làm nổi bật là "Bước tiếp theo"
+  // order.status = chỉ số mốc đã đạt (0..4); mốc kế tiếp được làm nổi bật là "Bước tiếp theo"
   const current = order.status;
 
   return (
@@ -58,7 +61,7 @@ export default function TrackingHeader({ order, children }) {
       </div>
 
       {!isCancelled && (
-        <ol className="m-0 grid list-none grid-cols-1 gap-4 px-6 py-6 sm:grid-cols-4 sm:gap-0">
+        <ol className="m-0 grid list-none grid-cols-1 gap-4 px-6 py-6 sm:grid-cols-5 sm:gap-0">
           {steps.map((step, idx) => {
             const done = idx <= current;
             const active = idx === current + 1;

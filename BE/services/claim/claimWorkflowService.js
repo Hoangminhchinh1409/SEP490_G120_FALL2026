@@ -645,7 +645,7 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
     claim = await prisma.compensation_claims.findFirst({
       where: {
         order_id: order.id,
-        status: 'PAID'
+        status: { in: ['APPROVED', 'PAID'] }
       },
       orderBy: { id: 'desc' }
     });
@@ -659,8 +659,8 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
   if (statusUpper === 'CLOSED_COMPENSATED') {
     throw createHttpError('Yêu cầu bồi thường này đã được xác nhận nhận tiền và đóng hồ sơ trước đó.', 400);
   }
-  if (statusUpper !== 'PAID') {
-    throw createHttpError('Chỉ có thể xác nhận đã nhận tiền khi Quản lý đã ghi nhận thanh toán.', 400);
+  if (!['APPROVED', 'PAID'].includes(statusUpper)) {
+    throw createHttpError('Chỉ có thể xác nhận đã nhận tiền khi hồ sơ bồi thường đã được Quản lý phê duyệt.', 400);
   }
 
   const now = new Date();
@@ -668,6 +668,7 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
     where: { id: claim.id },
     data: {
       status: 'CLOSED_COMPENSATED',
+      paid_at: claim.paid_at || now,
       customer_confirmed_at: now,
       closed_at: now,
       close_method: 'CUSTOMER_CONFIRMED',

@@ -223,6 +223,62 @@ describe('Hiệu suất tài xế — bảng công chuyến (UC-41, LI-03)', () 
     assert.equal(res.summary.continuous_driving_alerts, 1);
   });
 
+  it('chuyến tính công nhưng tài xế không bấm thao tác nào vẫn được tính ngày chạy', () => {
+    // Giống TRIP-1599: không có thao tác, các điểm được đóng cùng lúc
+    const noActions = {
+      id: 9,
+      trip_code: 'TRIP-0009',
+      status: 'Completed',
+      planned_distance: 30,
+      planned_start: '2026-11-02T08:00:00.000Z',
+      updated_at: '2026-11-02T13:20:00.000Z',
+      trip_stops: [
+        stop(91, 1, { actual_arrival: '2026-11-02T13:19:36.000Z' }),
+        stop(92, 2, { actual_arrival: '2026-11-02T13:19:36.000Z' })
+      ]
+    };
+    // Giống TRIP-6132: tài xế thay thế nhận phần sau nhưng mọi thao tác do tài xế cũ bấm
+    const replaced = {
+      id: 10,
+      trip_code: 'TRIP-0010',
+      status: 'Completed',
+      planned_distance: 60,
+      planned_start: '2026-11-03T14:00:00.000Z',
+      updated_at: '2026-11-04T13:20:00.000Z',
+      trip_stops: [
+        stop(101, 1, { actual_arrival: '2026-11-03T14:34:00.000Z' }),
+        stop(102, 2, { distance_from_previous_stop: 20, actual_arrival: '2026-11-03T14:48:00.000Z' }),
+        stop(103, 3, { distance_from_previous_stop: 40, actual_arrival: '2026-11-04T13:19:36.000Z' })
+      ]
+    };
+    const res = computeDriverPerformance({
+      drivers: [driver(1, 'An'), driver(2, 'Bình'), driver(3, 'Cường')],
+      tripDrivers: [
+        assign(1, noActions, { assigned_time: '2026-11-02T08:00:00.000Z' }),
+        assign(2, replaced, { assigned_time: '2026-11-03T14:30:00.000Z', released_time: '2026-11-03T15:06:00.000Z' }),
+        assign(3, replaced, { assignment_type: 'Replacement', assigned_time: '2026-11-03T15:06:00.000Z' })
+      ],
+      events: [
+        ev(10, 101, 2, 'Arrived', '2026-11-03T14:34:00.000Z'),
+        ev(10, 101, 2, 'Left', '2026-11-03T14:45:00.000Z'),
+        ev(10, 102, 2, 'Arrived', '2026-11-03T14:48:00.000Z')
+      ],
+      dateRange: NOV
+    });
+    const an = res.drivers.find((d) => d.id === 1);
+    const binh = res.drivers.find((d) => d.id === 2);
+    const cuong = res.drivers.find((d) => d.id === 3);
+    assert.equal(an.completed_trips, 1);
+    assert.equal(an.working_days, 1);
+    assert.equal(an.trips_without_actions, 1);
+    assert.equal(cuong.completed_trips, 1);
+    assert.equal(cuong.total_distance_km, 40);
+    assert.equal(cuong.working_days, 1); // ngày đến điểm 3 (04/11 giờ VN), không phải ngày của tài xế cũ
+    assert.equal(cuong.trips_without_actions, 1);
+    assert.equal(binh.working_days, 1);
+    assert.equal(binh.trips_without_actions, 0);
+  });
+
   it('tài xế được gán sau khi chuyến đã hoàn thành không được tính km / chuyến', () => {
     const trip = {
       id: 8,

@@ -134,10 +134,42 @@ describe('Tra cứu Home → gửi link theo dõi / khiếu nại qua email (G39
     assert.equal(sent[0].customerEmail, 'khachhang.abc@test.vn');
     assert.match(sent[0].trackingUrl, new RegExp(`/t/${TOKEN}$`));
     assert.equal(JSON.stringify(okRes.body).includes(TOKEN), false);
+    // Email kèm đủ 5 mốc hành trình; lịch sử chỉ có DELIVERED nên các mốc trước coi như đã qua (không có giờ)
+    assert.deepEqual(sent[0].timeline.map((t) => t.label), ["Đã nhận đơn", "Đã gán xe", "Đã lấy hàng", "Đang giao hàng", "Đã giao hàng"]);
+    assert.ok(sent[0].timeline.every((t) => t.done));
+    assert.equal(sent[0].timeline[0].time, null);
+    assert.ok(sent[0].timeline[4].time);
 
     const againRes = makeRes();
     await orderCustomerViewController.sendTrackingLinkFromLookup({ body: { ticket } }, againRes);
     assert.equal(againRes.statusCode, 429);
     assert.equal(sent.length, 1);
+  });
+});
+
+describe("Mốc hành trình công khai (tra cứu + email)", () => {
+  const t = (status, min) => ({ status, changed_at: new Date(Date.UTC(2026, 11, 1, 12, min)) });
+
+  it("gộp lần IN_TRANSIT lặp, lấy lần đầu làm mốc Đang giao hàng", () => {
+    const ms = orderCustomerViewController.buildPublicMilestones([
+      t("CONFIRMED", 0), t("ASSIGNED", 5), t("PICKED_UP", 10), t("IN_TRANSIT", 15), t("IN_TRANSIT", 40),
+    ]);
+    assert.deepEqual(ms.map((m) => m.label), ["Đã nhận đơn", "Đã gán xe", "Đã lấy hàng", "Đang giao hàng"]);
+    assert.equal(ms[3].time.getUTCMinutes(), 15);
+  });
+
+  it("đơn đang giao: mốc cuối chưa tới", () => {
+    const tl = orderCustomerViewController.buildPublicTimeline(
+      orderCustomerViewController.buildPublicMilestones([t("CONFIRMED", 0), t("IN_TRANSIT", 15)])
+    );
+    assert.deepEqual(tl.map((s) => s.done), [true, true, true, true, false]);
+  });
+
+  it("khách không nhận hàng: mốc cuối đổi thành Không nhận được", () => {
+    const tl = orderCustomerViewController.buildPublicTimeline(
+      orderCustomerViewController.buildPublicMilestones([t("IN_TRANSIT", 15), t("DELIVERED_EXCEPTION", 50)])
+    );
+    assert.equal(tl[4].label, "Không nhận được");
+    assert.equal(tl[4].done, true);
   });
 });

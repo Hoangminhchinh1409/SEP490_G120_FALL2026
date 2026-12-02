@@ -20,7 +20,7 @@ import { formatDate, formatDateTime, formatVnd, daysLeft } from './trackingForma
 const CLAIM_STATUS = {
   PENDING: { label: 'Chờ thẩm định', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
   NEED_INFO: { label: 'Cần bổ sung hồ sơ', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
-  APPROVED: { label: 'Đã duyệt · chờ chi trả', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
+  APPROVED: { label: 'Đã duyệt · chờ xác nhận nhận tiền', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
   REJECTED: { label: 'Từ chối bồi thường', cls: 'bg-red-50 text-red-700 ring-red-200' },
   PAID: { label: 'Đã chuyển tiền · chờ xác nhận', cls: 'bg-cyan-50 text-cyan-700 ring-cyan-200' },
   CLOSED_COMPENSATED: { label: 'Đã bồi thường', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
@@ -131,17 +131,24 @@ function ClaimCard({ claim, token, confirming, onConfirmMoneyReceived, onOpenSup
         </div>
       )}
 
-      {stKey === 'PAID' && (
+      {(stKey === 'APPROVED' || stKey === 'PAID') && (
         <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
           <div className="flex items-start gap-2">
             <Banknote size={18} className="mt-0.5 shrink-0 text-emerald-600" />
             <div>
-              <div className="font-bold">ALS đã chuyển khoản {formatVnd(claim.approved_amount || claim.amount)}</div>
+              <div className="font-bold">
+                {stKey === 'PAID'
+                  ? `NEXLOG đã chuyển khoản ${formatVnd(claim.approved_amount || claim.amount)}`
+                  : `NEXLOG đã duyệt bồi thường ${formatVnd(claim.approved_amount || claim.amount)}`}
+              </div>
               <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-emerald-800">
                 {claim.payment_date && <span>Ngày chuyển: <b>{formatDate(claim.payment_date)}</b></span>}
                 {claim.transaction_code && <span>Mã GD: <b className="font-mono">{claim.transaction_code}</b></span>}
                 {claim.auto_close_deadline && (
                   <span>Tự đóng hồ sơ nếu không phản hồi: <b>{formatDate(claim.auto_close_deadline)}</b></span>
+                )}
+                {stKey === 'APPROVED' && !claim.payment_date && (
+                  <span>Sau khi nhận được tiền bồi thường, Quý khách vui lòng bấm xác nhận bên dưới để hoàn tất hồ sơ.</span>
                 )}
               </div>
             </div>
@@ -171,7 +178,7 @@ function ClaimCard({ claim, token, confirming, onConfirmMoneyReceived, onOpenSup
         </div>
       )}
 
-      {stKey !== 'PAID' && claim.payment_proof_url && (
+      {!['APPROVED', 'PAID'].includes(stKey) && claim.payment_proof_url && (
         <a
           href={claim.payment_proof_url}
           target="_blank"
@@ -262,7 +269,7 @@ export default function TrackingClaimsSection({
         </button>
       );
     }
-    if (state === 'PAID') {
+    if (state === 'APPROVED' || state === 'PAID') {
       return (
         <button
           type="button"
@@ -322,8 +329,8 @@ export default function TrackingClaimsSection({
       case 'APPROVED':
         return (
           <Banner tone="green" Icon={BadgeCheck}>
-            Hồ sơ <b>{code}</b> đã được duyệt bồi thường <b>{formatVnd(active?.approved_amount)}</b>. Điều phối viên sẽ gọi xác
-            nhận tài khoản nhận tiền; nút <b>Xác nhận đã nhận tiền</b> sẽ hiện khi NEXLOG đã chuyển khoản.
+            Hồ sơ <b>{code}</b> đã được duyệt bồi thường <b>{formatVnd(active?.approved_amount)}</b>. Sau khi nhận được tiền bồi
+            thường, Quý khách vui lòng bấm <b>Xác nhận đã nhận tiền</b> để kết thúc hồ sơ.
           </Banner>
         );
       case 'PAID':

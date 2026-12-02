@@ -13,7 +13,9 @@ import {
   Send,
   RefreshCw,
   PhoneCall,
-  MessageSquare
+  MessageSquare,
+  FilePlus2,
+  Lock
 } from 'lucide-react';
 import { orderApi } from '../../../src/api/orderApi';
 import { uploadApi, validateUploadFile } from '../../../src/api/uploadApi';
@@ -39,6 +41,7 @@ export default function OrderDocumentsView() {
   const [uploadProgress, setUploadProgress] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [isSupplementing, setIsSupplementing] = useState(searchParams?.get('mode') === 'supplement');
 
   // State upload file scan hợp đồng
   const [uploadingContractScan, setUploadingContractScan] = useState(false);
@@ -273,12 +276,20 @@ export default function OrderDocumentsView() {
       setSubmitting(true);
       await orderApi.customerUploadDocuments(token, documents);
       dirtyDocKeysRef.current.clear();
-      message.success('Đã gửi hồ sơ chứng từ thành công! Điều phối viên đang tiến hành kiểm duyệt.');
+      message.success(
+        isSupplementing
+          ? 'Đã bổ sung và cập nhật hồ sơ chứng từ thành công! Điều phối viên sẽ kiểm duyệt bản mới nhất.'
+          : 'Đã gửi hồ sơ chứng từ thành công! Điều phối viên đang tiến hành kiểm duyệt.'
+      );
       setSubmitted(true);
+      setIsSupplementing(false);
       const latest = await orderApi.getOrderByToken(token, 'portal', POLL_SCOPE);
       if (latest) {
         orderRef.current = latest;
         setOrder(latest);
+        if (Array.isArray(latest.web_workflow?.documents) && latest.web_workflow.documents.length > 0) {
+          setDocuments(latest.web_workflow.documents);
+        }
       }
     } catch (err) {
       console.error('Submit docs error:', err);
@@ -527,13 +538,13 @@ export default function OrderDocumentsView() {
               <FileCheck size={14} className="text-emerald-600 shrink-0" />
               <span className="truncate font-semibold">{text}</span>
             </div>
-            {!submitted && record.status !== 'APPROVED' && (
-              <Tooltip title="Chọn tệp khác">
+            {(!submitted || isSupplementing) && !isDocsApproved && record.status !== 'APPROVED' && (
+              <Tooltip title="Chọn tệp khác để thay thế / bổ sung">
                 <Button 
                   type="text" 
                   size="small" 
                   icon={<Upload size={12} />} 
-                  className="p-1 text-slate-400 hover:text-indigo-600"
+                  className="p-1 text-indigo-500 hover:text-indigo-700"
                   onClick={() => triggerUpload(record.key)}
                 />
               </Tooltip>
@@ -716,24 +727,46 @@ export default function OrderDocumentsView() {
             className="rounded-xl overflow-hidden"
           />
 
-          {!submitted && !isDocsApproved ? (
+          {(!submitted || isSupplementing) && !isDocsApproved ? (
             <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
               <span className="text-xs text-slate-500">
-                Chấp nhận định dạng: PDF, JPG, PNG, DOC (Tối đa 10MB/tệp).
+                {isSupplementing
+                  ? 'Chế độ bổ sung hồ sơ: Bấm biểu tượng tải lên ở từng dòng chứng từ để thay thế tệp mới, sau đó bấm gửi.'
+                  : 'Chấp nhận định dạng: PDF, JPG, PNG, DOC (Tối đa 10MB/tệp).'}
               </span>
-              <Button
-                type="primary"
-                size="large"
-                loading={submitting}
-                disabled={isUploading}
-                onClick={handleSubmitAllDocs}
-                icon={<Send size={16} />}
-                className="bg-[#4f46e5] hover:bg-[#4338ca] text-white font-bold px-8 h-12 rounded-xl shadow-lg shadow-indigo-600/25 w-full sm:w-auto"
-              >
-                {order?.web_workflow?.stage === 'DOCS_REJECTED'
-                  ? 'Gửi Lại Hồ Sơ Cho Điều Phối Duyệt'
-                  : 'Gửi Hồ Sơ Cho Điều Phối Duyệt'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+                {submitted && isSupplementing && (
+                  <Button
+                    size="large"
+                    disabled={submitting || isUploading}
+                    onClick={() => {
+                      dirtyDocKeysRef.current.clear();
+                      if (Array.isArray(order?.web_workflow?.documents) && order.web_workflow.documents.length > 0) {
+                        setDocuments(order.web_workflow.documents);
+                      }
+                      setIsSupplementing(false);
+                    }}
+                    className="h-12 px-5 rounded-xl font-semibold"
+                  >
+                    Hủy bổ sung
+                  </Button>
+                )}
+                <Button
+                  type="primary"
+                  size="large"
+                  loading={submitting}
+                  disabled={isUploading}
+                  onClick={handleSubmitAllDocs}
+                  icon={<Send size={16} />}
+                  className="bg-[#4f46e5] hover:bg-[#4338ca] text-white font-bold px-8 h-12 rounded-xl shadow-lg shadow-indigo-600/25 w-full sm:w-auto"
+                >
+                  {isSupplementing
+                    ? 'Lưu & Gửi Bổ Sung Hồ Sơ'
+                    : order?.web_workflow?.stage === 'DOCS_REJECTED'
+                      ? 'Gửi Lại Hồ Sơ Cho Điều Phối Duyệt'
+                      : 'Gửi Hồ Sơ Cho Điều Phối Duyệt'}
+                </Button>
+              </div>
             </div>
           ) : isDocsApproved ? (
             <div className="mt-6 pt-4 border-t border-slate-100 text-center">
@@ -742,10 +775,29 @@ export default function OrderDocumentsView() {
               </Tag>
             </div>
           ) : (
-            <div className="mt-6 pt-4 border-t border-slate-100 text-center">
-              <Tag color="cyan" className="py-1 px-4 text-xs font-semibold rounded-full">
+            <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <Tag color="cyan" className="py-1.5 px-4 text-xs font-semibold rounded-full m-0">
                 Trạng thái: Đang chờ Điều phối viên NEXLOG phê duyệt chứng từ
               </Tag>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  size="large"
+                  disabled
+                  icon={<Lock size={15} />}
+                  className="bg-slate-200! text-slate-500! border-slate-300! font-bold px-5 h-11 rounded-xl cursor-not-allowed"
+                >
+                  Đã nộp chứng từ
+                </Button>
+                <Button
+                  type="primary"
+                  size="large"
+                  icon={<FilePlus2 size={16} />}
+                  onClick={() => setIsSupplementing(true)}
+                  className="bg-amber-500 hover:bg-amber-600 border-amber-500 text-white font-bold px-6 h-11 rounded-xl shadow-sm"
+                >
+                  Bổ sung hồ sơ
+                </Button>
+              </div>
             </div>
           )}
         </div>

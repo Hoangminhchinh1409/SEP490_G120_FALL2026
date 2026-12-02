@@ -440,10 +440,19 @@ const sendTrackingLinkEmail = async ({
   deliveredAt,
   trackingUrl,
   claimWindowDeadline,
+  timeline = [],
   hotline = '1900 3133'
 }) => {
   const mailTransporter = await getTransporter();
   const pad = (n) => String(n).padStart(2, '0');
+  // dd/MM/yyyy HH:mm theo giờ Việt Nam
+  const formatVnDateTime = (value) => {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    const vn = new Date(d.getTime() + 7 * 3600000);
+    return `${pad(vn.getUTCDate())}/${pad(vn.getUTCMonth() + 1)}/${vn.getUTCFullYear()} ${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}`;
+  };
   // dd/MM/yyyy theo giờ Việt Nam (SRS V.3)
   const formatVnDate = (value) => {
     if (!value) return null;
@@ -484,6 +493,45 @@ const sendTrackingLinkEmail = async ({
         <div style="font-size:13px;color:#64748b;line-height:1.5;">${desc}</div>
       </td>
     </tr>`;
+
+  // Mốc hành trình: vòng tròn ✓ xanh cho mốc đã qua, mốc cuối cùng đã đạt tô đậm; mốc "Không nhận được" màu đỏ.
+  // Dùng bảng + ký tự thường để hiển thị ổn trên Gmail/Outlook (không SVG, không font biểu tượng).
+  const timelineSteps = Array.isArray(timeline) ? timeline.filter((s) => s && s.label) : [];
+  const lastDoneIdx = timelineSteps.reduce((acc, s, i) => (s.done ? i : acc), -1);
+  const timelineRow = (s, idx) => {
+    const isLast = idx === timelineSteps.length - 1;
+    const isCurrent = idx === lastDoneIdx;
+    const danger = s.label === 'Không nhận được' && s.done;
+    const circle = !s.done
+      ? 'background:#ffffff;border:2px solid #cbd5e1;color:#cbd5e1;'
+      : danger
+        ? 'background:#dc2626;border:2px solid #dc2626;color:#ffffff;'
+        : isCurrent
+          ? 'background:#059669;border:2px solid #059669;color:#ffffff;'
+          : 'background:#ecfdf5;border:2px solid #10b981;color:#059669;';
+    const line = idx < lastDoneIdx ? '#10b981' : '#e2e8f0';
+    const timeText = s.done ? formatVnDateTime(s.time) : 'Chưa tới';
+    return `
+    <tr>
+      <td width="34" valign="top" align="center" style="padding:0;">
+        <div style="width:24px;height:24px;line-height:24px;border-radius:12px;${circle}font-size:13px;font-weight:800;text-align:center;">${danger ? '!' : s.done ? '&#10003;' : idx + 1}</div>
+        ${isLast ? '' : `<div style="width:2px;height:18px;background:${line};margin:2px auto;"></div>`}
+      </td>
+      <td valign="top" style="padding:3px 0 0 8px;font-size:14px;font-weight:${isCurrent ? '800' : '600'};color:${s.done ? (danger ? '#b91c1c' : '#0f172a') : '#94a3b8'};">${escapeHtml(s.label)}</td>
+      <td valign="top" align="right" style="padding:4px 0 0;font-size:12px;color:${s.done ? '#64748b' : '#cbd5e1'};font-family:Consolas,'Courier New',monospace;white-space:nowrap;">${escapeHtml(timeText)}</td>
+    </tr>`;
+  };
+  const timelineHtml = timelineSteps.length
+    ? `
+          <tr>
+            <td style="padding:18px 28px 0;">
+              <div style="font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#64748b;margin-bottom:12px;">Hành trình đơn hàng</div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${timelineSteps.map(timelineRow).join('')}
+              </table>
+            </td>
+          </tr>`
+    : '';
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="vi">
@@ -546,6 +594,9 @@ const sendTrackingLinkEmail = async ({
               </table>
             </td>
           </tr>
+
+          <!-- Timeline -->
+          ${timelineHtml}
 
           <!-- CTA -->
           ${safeUrl ? `
