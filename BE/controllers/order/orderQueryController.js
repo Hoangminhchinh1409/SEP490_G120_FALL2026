@@ -11,7 +11,7 @@ const {
   mapOrderWithRelations,
 } = require("./orderQueryFormatter");
 const claimService = require("../../services/claimService");
-const { getOrderByToken, publicQuickLookupOrder } = require("./orderCustomerViewController");
+const { getOrderByToken, publicQuickLookupOrder, sendTrackingLinkFromLookup } = require("./orderCustomerViewController");
 const { getPublicCaptcha } = require("./orderPublicCaptchaController");
 
 // 1. LẤY TOÀN BỘ DANH SÁCH ĐƠN HÀNG
@@ -672,6 +672,7 @@ module.exports = {
   getAllOrders,
   getOrderByToken,
   publicQuickLookupOrder,
+  sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicCaptcha,

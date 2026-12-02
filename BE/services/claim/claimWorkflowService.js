@@ -13,6 +13,7 @@ const {
   serializeSurveyReportField,
   validateSurveyReportForApproval
 } = require('../../utils/surveyReportHelper');
+const { getSuggestedCompensationAmount } = require('../../utils/incidentCompensationRules');
 const {
   DEFAULT_CLAIM_WINDOW_DAYS,
   DEFAULT_LIABILITY_CAP,
@@ -86,6 +87,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   const contactHotline = payload.contact_hotline ? String(payload.contact_hotline).trim().slice(0, 20) : '1900 1234';
 
   let updateData;
+  let suggestedAmount = null;
   let emailResult = { sent: false, customer_email: detailedBefore.customer_email || null, email_type: null, error: null };
 
   if (isNeedInfo) {
@@ -138,6 +140,20 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
         ? Number(payload.damage_percentage)
         : null;
     const outcome = payload.outcome || payload.goods_handling_method || 'CUSTOMER_RETAIN';
+
+    // Mức hệ thống gợi ý (giá trị khai báo × % hư hỏng, áp trần). Duyệt khác mức này phải ghi lý do.
+    suggestedAmount = getSuggestedCompensationAmount({
+      declaredValue: detailedBefore.declared_value,
+      damagePercentage: damagePct,
+      handlingMethod: outcome,
+      liabilityCap: liabilityLimit
+    });
+    if (suggestedAmount !== null && Math.round(approvedAmount) !== suggestedAmount && !commentStr) {
+      throw createHttpError(
+        `Số tiền duyệt (${Math.round(approvedAmount).toLocaleString('vi-VN')} đ) khác mức hệ thống gợi ý (${suggestedAmount.toLocaleString('vi-VN')} đ). Bắt buộc nhập lý do điều chỉnh.`,
+        400
+      );
+    }
     const clauseRef = payload.contract_clause_ref
       ? String(payload.contract_clause_ref).trim()
       : 'Điều 8.2 - Bồi thường thiệt hại hàng hóa';
@@ -284,6 +300,8 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
         target_id: BigInt(numId),
         changes: {
           status: updateData.status,
+          requested_amount: Number(rawClaim.amount || 0),
+          suggested_amount: suggestedAmount,
           approved_amount: Number(updateData.approved_amount || 0),
           outcome: updateData.outcome || null,
           contract_clause_ref: updateData.contract_clause_ref || null,
@@ -314,6 +332,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
   return {
     claim: detailedAfter,
     email_result: emailResult,
+    suggested_amount: suggestedAmount,
     ...(isNeedInfo ? { code: 'MSG63' } : {})
   };
 };

@@ -33,6 +33,32 @@ function calculateCompensationAmount({ declaredValue = 0, damagePercentage = 0, 
 }
 
 /**
+ * 1b. Mức bồi thường hệ thống gợi ý (SRS BF-04: mặc định = giá trị khai báo × % hư hỏng, giới hạn BR-27).
+ * Trả về null khi chưa đủ dữ liệu để gợi ý: đơn chưa khai báo giá trị, hoặc chưa có % hư hỏng
+ * (trừ phương án thu hồi hàng, vốn đền 100% giá trị khai báo).
+ * @returns {number|null}
+ */
+function getSuggestedCompensationAmount({ declaredValue, damagePercentage, handlingMethod, liabilityCap }) {
+  const decVal = Number(declaredValue);
+  if (!Number.isFinite(decVal) || decVal <= 0) return null;
+
+  const method = handlingMethod === 'COMPANY_RECOVERY' ? 'COMPANY_RECOVERY' : 'CUSTOMER_RETAIN';
+  const hasPct =
+    damagePercentage !== null &&
+    damagePercentage !== undefined &&
+    String(damagePercentage).trim() !== '' &&
+    Number.isFinite(Number(damagePercentage));
+  if (method === 'CUSTOMER_RETAIN' && !hasPct) return null;
+
+  return calculateCompensationAmount({
+    declaredValue: decVal,
+    damagePercentage: hasPct ? Number(damagePercentage) : 0,
+    handlingMethod: method,
+    liabilityCap
+  });
+}
+
+/**
  * 2. Validate dữ liệu khi Manager đưa ra quyết định
  * @param {Object} payload
  */
@@ -151,6 +177,7 @@ function getNextIncidentStatus(currentStatus, action, options = {}) {
 
 module.exports = {
   calculateCompensationAmount,
+  getSuggestedCompensationAmount,
   validateCompensationDecision,
   checkIncidentRouteCompliance,
   getNextIncidentStatus

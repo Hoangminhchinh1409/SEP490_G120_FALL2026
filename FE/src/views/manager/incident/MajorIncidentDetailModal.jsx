@@ -5,7 +5,7 @@ import { managerApi } from '../../../api/managerApi';
 import { uploadApi, validateUploadFile } from '../../../api/uploadApi';
 import TripReplayModal from '../../../components/common/maps/TripReplayModal';
 import {
-  calculateAutoCompensation as calcCompensation,
+  getSuggestedCompensation,
   checkHasFrameworkContract,
   getEffectiveLiabilityCap,
   validateApprovalDecision,
@@ -299,14 +299,21 @@ export default function MajorIncidentDetailModal({
         : [];
   const incidentPhoto = incidentPhotosList[0] || null;
 
-  // Tính toán bồi thường theo hợp đồng (Mục 11 & Mục 13)
-  const calculateAutoCompensation = (pct, method) => {
-    return calcCompensation({
-      declaredValue: declaredValue || 0,
+  // Mức hệ thống gợi ý theo hợp đồng (Mục 11 & Mục 13) — cùng công thức với BE (decideClaim kiểm tra lại)
+  const suggestFor = (pct, method) =>
+    getSuggestedCompensation({
+      declaredValue,
       damagePercentage: pct,
-      handlingMethod: method,
+      handlingMethod: method || 'CUSTOMER_RETAIN',
       liabilityCap: effectiveLiabilityCap
     });
+  const suggestedAmount = suggestFor(damagePercentage, goodsHandlingMethod);
+
+  // Mỗi khi % hỏng / hướng xử lý đổi, điền lại số tiền duyệt bằng mức gợi ý (người duyệt vẫn sửa được kèm lý do)
+  const applySuggestion = (pct, method) => {
+    if (fault === 'CUSTOMER') return;
+    const next = suggestFor(pct, method);
+    if (next !== null) setCompensationAmount(next);
   };
 
   const handlePercentageChange = (val) => {
@@ -316,40 +323,21 @@ export default function MajorIncidentDetailModal({
     }
     const num = Number(val);
     setDamagePercentage(num);
-    if (fault !== 'CUSTOMER' && declaredValue !== null && declaredValue > 0) {
-      setCompensationAmount(
-        calculateAutoCompensation(num, goodsHandlingMethod || 'CUSTOMER_RETAIN')
-      );
-    }
+    applySuggestion(num, goodsHandlingMethod);
   };
 
   const handleHandlingMethodChange = (method) => {
     setGoodsHandlingMethod(method);
-    if (
-      fault !== 'CUSTOMER' &&
-      declaredValue !== null &&
-      declaredValue > 0 &&
-      damagePercentage !== null &&
-      damagePercentage !== undefined
-    ) {
-      setCompensationAmount(calculateAutoCompensation(damagePercentage, method));
-    }
+    applySuggestion(damagePercentage, method);
   };
 
   const handleFaultChange = (val) => {
     setFault(val);
     if (val === 'CUSTOMER') {
       setCompensationAmount(0);
-    } else if (
-      val === 'COMPANY' &&
-      (!compensationAmount || compensationAmount === 0) &&
-      declaredValue !== null &&
-      declaredValue > 0 &&
-      damagePercentage > 0
-    ) {
-      setCompensationAmount(
-        calculateAutoCompensation(damagePercentage, goodsHandlingMethod || 'CUSTOMER_RETAIN')
-      );
+    } else if (val === 'COMPANY' && (!compensationAmount || compensationAmount === 0)) {
+      const next = suggestFor(damagePercentage, goodsHandlingMethod);
+      if (next) setCompensationAmount(next);
     }
   };
 
@@ -652,6 +640,8 @@ export default function MajorIncidentDetailModal({
               hasFrameworkContract={hasFrameworkContract}
               effectiveLiabilityCap={effectiveLiabilityCap}
               declaredValue={declaredValue}
+              requestedClaimAmount={requestedClaimAmount}
+              suggestedAmount={suggestedAmount}
               customerEmailDisplay={customerEmailDisplay}
               handlePercentageChange={handlePercentageChange}
               handleFaultChange={handleFaultChange}

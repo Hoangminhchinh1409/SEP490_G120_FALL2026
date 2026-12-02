@@ -2,13 +2,50 @@ const prisma = require("../../config/prisma");
 const { serializePrisma } = require("../../utils/prismaHelper");
 const { parseOrderMeta } = require("../../services/orderHelperService");
 const claimService = require("../../services/claimService");
-const { verifyPublicCaptcha } = require("./orderPublicCaptchaController");
+const {
+  verifyPublicCaptcha,
+  signPublicToken,
+  verifyPublicToken,
+} = require("./orderPublicCaptchaController");
+// Gọi qua object module (không destructure) để test stub được hàm gửi mail
+const emailService = require("../../services/emailService");
+
+// Vé gửi link theo dõi: cấp sau khi tra cứu nhanh qua captcha + 2FA, chỉ chứa id đơn, hết hạn sau 10 phút
+const TRACKING_LINK_PURPOSE = "PUBLIC_TRACKING_LINK";
+const TRACKING_LINK_TTL_MS = 10 * 60 * 1000;
+const TRACKING_LINK_COOLDOWN_MS = 2 * 60 * 1000;
+const trackingLinkLastSentAt = new Map(); // orderId -> thời điểm gửi gần nhất (chặn spam hộp thư khách)
+
+// Email đã lưu của khách trong đơn — link chỉ gửi tới địa chỉ này, không gửi tới địa chỉ người tra cứu nhập
+const getRegisteredOrderEmail = (order, meta = {}) => {
+  const email = String(order?.customers?.email || meta.customer_email || "").trim();
+  return email.includes("@") ? email : null;
+};
+
+// "vuxtrung@gmail.com" -> "vu*****g@gmail.com"
+const maskEmail = (email) => {
+  const [local, domain] = String(email || "").split("@");
+  if (!local || !domain) return null;
+  const head = local.slice(0, Math.min(2, local.length - 1));
+  const tail = local.length > 3 ? local.slice(-1) : "";
+  return `${head}${"*".repeat(Math.max(3, local.length - head.length - tail.length))}${tail}@${domain}`;
+};
 const {
   orderRelationInclude,
   mapOrderWithRelations,
   INCIDENT_TYPE_LABELS,
   formatDisplayDateTime,
 } = require("./orderQueryFormatter");
+
+// Tổng giá trị khai báo các dòng hàng; null khi không dòng nào khai báo
+const sumDeclaredValue = (cargosList = []) => {
+  const values = cargosList
+    .map((c) => c?.declared_value)
+    .filter((v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)))
+    .map(Number);
+  const total = values.reduce((sum, v) => sum + v, 0);
+  return values.length > 0 && total > 0 ? total : null;
+};
 
 const resolveOrderIdFromIncidentToken = async (cleanToken) => {
   const incMatch = /^INC-(\d+)$/i.exec(cleanToken);
@@ -512,6 +549,11 @@ const getOrderByToken = async (req, res) => {
       claim_window_days: claimTracking.claim_window_days,
       claim_window_deadline: claimTracking.claim_window_deadline,
       claim_window_expired: claimTracking.claim_window_expired,
+      // Giá trị hàng do khách tự khai — chỉ trả khi còn được khiếu nại, để form hiện mức bồi thường tối đa.
+      // Không trả trần hợp đồng (SRS §3: trang công khai không hiện dữ liệu hợp đồng).
+      claim_declared_value: claimTracking.can_submit_claim
+        ? sumDeclaredValue(cargosList)
+        : null,
     };
 
     if (isPortalView) {
@@ -658,6 +700,29 @@ const publicQuickLookupOrder = async (req, res) => {
       milestones.push({ label, time: h.changed_at });
     }
 
+    // Đơn đã giao, còn hạn khiếu nại → cho phép yêu cầu gửi link trang theo dõi (có ô khiếu nại) về email đã lưu.
+    // Không trả link/token ở đây (SRS §3: tra cứu Home không hiện ô khiếu nại).
+    let claimLink = null;
+    const looksDelivered =
+      Boolean(rawOrder.is_closed) || /DELIVER|COMPLET|CLOSED/i.test(String(rawOrder.status || ""));
+    const claimWindow = looksDelivered
+      ? await claimService.getOrderClaimsForTracking(rawOrder)
+      : { can_submit_claim: false };
+    if (claimWindow.can_submit_claim) {
+      const registeredEmail = getRegisteredOrderEmail(rawOrder, meta);
+      claimLink = registeredEmail
+        ? {
+            available: true,
+            email_hint: maskEmail(registeredEmail),
+            claim_window_deadline: claimWindow.claim_window_deadline,
+            ticket: signPublicToken(
+              { purpose: TRACKING_LINK_PURPOSE, o: String(rawOrder.id) },
+              TRACKING_LINK_TTL_MS,
+            ),
+          }
+        : { available: false, reason: "NO_EMAIL" };
+    }
+
     return res.json({
       order: {
         order_code: rawOrder.order_code,
@@ -672,6 +737,7 @@ const publicQuickLookupOrder = async (req, res) => {
         vendor_tracking: rawOrder.vendor_tracking_code || null,
         milestones,
         updated_at: rawOrder.updated_at || rawOrder.created_at,
+        claim_link: claimLink,
       },
     });
   } catch (err) {
@@ -680,7 +746,110 @@ const publicQuickLookupOrder = async (req, res) => {
   }
 };
 
+// POST /orders/public-lookup/tracking-link — gửi link trang theo dõi /t/{token} về email đã lưu của khách.
+// Chỉ nhận vé do tra cứu nhanh cấp (đã qua captcha + mã đơn + SĐT/email).
+const sendTrackingLinkFromLookup = async (req, res) => {
+  try {
+    const ticket = verifyPublicToken(String(req.body?.ticket || ""), TRACKING_LINK_PURPOSE);
+    if (!ticket || !/^\d+$/.test(String(ticket.o || ""))) {
+      return res.status(400).json({
+        message: "Phiên tra cứu đã hết hạn. Vui lòng tra cứu lại đơn hàng.",
+      });
+    }
+
+    const orderId = BigInt(ticket.o);
+    const lastSent = trackingLinkLastSentAt.get(String(orderId));
+    if (lastSent && Date.now() - lastSent < TRACKING_LINK_COOLDOWN_MS) {
+      return res.status(429).json({
+        message: "Link vừa được gửi. Vui lòng kiểm tra hộp thư (kể cả thư rác) hoặc thử lại sau 2 phút.",
+        code: "MSG28",
+      });
+    }
+
+    const order = await prisma.orders.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        order_code: true,
+        status: true,
+        is_closed: true,
+        tracking_token: true,
+        receiver_name: true,
+        updated_at: true,
+        created_at: true,
+        order_notes: { orderBy: { id: "asc" }, select: { content: true, created_at: true } },
+        customers: { select: { email: true, company_name: true, contact_person: true } },
+      },
+    });
+    const trackingToken = String(order?.tracking_token || "").trim();
+    if (!order || !trackingToken) {
+      return res.status(404).json({ message: "Không tìm thấy đơn hàng.", code: "MSG20" });
+    }
+
+    const claimWindow = await claimService.getOrderClaimsForTracking(order);
+    if (!claimWindow.can_submit_claim) {
+      return res.status(400).json({
+        message: "Đơn hàng không còn trong thời hạn gửi yêu cầu bồi thường.",
+      });
+    }
+
+    const meta = parseOrderMeta(order);
+    const registeredEmail = getRegisteredOrderEmail(order, meta);
+    if (!registeredEmail) {
+      return res.status(400).json({
+        message: "Đơn hàng chưa có email liên hệ. Vui lòng gọi Hotline 1900 3133 để được hỗ trợ.",
+      });
+    }
+
+    const clientOrigin = process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:3000";
+    const sendRes = await emailService.sendTrackingLinkEmail({
+      customerEmail: registeredEmail,
+      customerName: order.customers?.company_name || order.receiver_name || "Quý khách hàng",
+      contactPerson: order.customers?.contact_person || "",
+      orderCode: order.order_code,
+      orderStatusLabel:
+        PUBLIC_STATUS_LABELS[String(order.status || "").toUpperCase()] || "Đã giao hàng",
+      deliveredAt: claimWindow.delivered_at,
+      trackingUrl: `${clientOrigin}/t/${trackingToken}`,
+      claimWindowDeadline: claimWindow.claim_window_deadline,
+    });
+    if (!sendRes?.success) {
+      return res.status(502).json({
+        message: "Chưa gửi được email. Vui lòng thử lại sau hoặc gọi Hotline 1900 3133.",
+        code: "MSG24",
+      });
+    }
+    trackingLinkLastSentAt.set(String(order.id), Date.now());
+
+    try {
+      await prisma.activity_logs.create({
+        data: {
+          actor_id: null,
+          actor_type: "GUEST",
+          action: "SEND_TRACKING_LINK",
+          target_type: "ORDER",
+          target_id: order.id,
+          changes: { email_hint: maskEmail(registeredEmail), source: "PUBLIC_QUICK_LOOKUP" },
+          reason: "Khách yêu cầu gửi link theo dõi / khiếu nại từ Tra cứu nhanh trên Trang chủ",
+          created_time: new Date(),
+        },
+      });
+    } catch (logErr) {
+      console.warn("sendTrackingLinkFromLookup activity_logs warning:", logErr.message);
+    }
+
+    return res.json({
+      message: `Đã gửi link theo dõi đơn hàng tới email ${maskEmail(registeredEmail)}.`,
+      email_hint: maskEmail(registeredEmail),
+    });
+  } catch (err) {
+    console.error("sendTrackingLinkFromLookup Error:", err);
+    return res.status(500).json({ message: "Lỗi khi gửi link theo dõi đơn hàng" });
+  }
+};
+
 module.exports = {
   getOrderByToken,
   publicQuickLookupOrder,
+  sendTrackingLinkFromLookup,
 };

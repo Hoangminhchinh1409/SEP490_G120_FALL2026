@@ -18,6 +18,7 @@ const {
   getAllOrders,
   getOrderByToken,
   publicQuickLookupOrder,
+  sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicCaptcha
@@ -69,6 +70,7 @@ module.exports = {
   getAllOrders,
   getOrderByToken,
   publicQuickLookupOrder,
+  sendTrackingLinkFromLookup,
   submitGuestClaimByToken,
   confirmGuestClaimPayment,
   getPublicCaptcha,

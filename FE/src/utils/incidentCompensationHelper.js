@@ -30,18 +30,45 @@ export function calculateAutoCompensation({
   const pct = Math.max(0, Math.min(100, Number(damagePercentage) || 0));
   const cap = Number(liabilityCap) || 500000000;
 
-  if (decVal <= 0 || pct <= 0) {
+  if (decVal <= 0) {
     return 0;
   }
 
   if (handlingMethod === 'COMPANY_RECOVERY') {
-    // Thu hồi hàng thanh lý -> Đền bù 100% giá trị khai báo, khống chế bởi trần HĐ
+    // Thu hồi hàng thanh lý -> Đền bù 100% giá trị khai báo, khống chế bởi trần HĐ (không phụ thuộc % hỏng)
     return Math.min(decVal, cap);
+  }
+
+  if (pct <= 0) {
+    return 0;
   }
 
   // Khách giữ lại hàng hỏng -> Đền bù theo tỷ lệ hư hỏng thực tế làm tròn đến 100.000đ
   const calculated = Math.round((decVal * (pct / 100)) / 100000) * 100000;
   return Math.min(calculated, cap);
+}
+
+/**
+ * Method 1.1b: Mức hệ thống gợi ý — khớp getSuggestedCompensationAmount ở BE (BE/utils/incidentCompensationRules.js).
+ * Trả về null khi chưa đủ dữ liệu: chưa khai báo giá trị, chưa chọn hướng xử lý,
+ * hoặc hướng "khách giữ hàng" mà chưa có % hư hỏng.
+ * @returns {number|null}
+ */
+export function getSuggestedCompensation({ declaredValue, damagePercentage, handlingMethod, liabilityCap } = {}) {
+  const decVal = Number(declaredValue);
+  if (!Number.isFinite(decVal) || decVal <= 0 || !handlingMethod) return null;
+  const hasPct =
+    damagePercentage !== null &&
+    damagePercentage !== undefined &&
+    String(damagePercentage).trim() !== '' &&
+    Number.isFinite(Number(damagePercentage));
+  if (handlingMethod !== 'COMPANY_RECOVERY' && !hasPct) return null;
+  return calculateAutoCompensation({
+    declaredValue: decVal,
+    damagePercentage: hasPct ? Number(damagePercentage) : 0,
+    handlingMethod,
+    liabilityCap
+  });
 }
 
 /**

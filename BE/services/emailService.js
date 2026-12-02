@@ -13,7 +13,8 @@ const {
   sendIncidentCompensationApprovalEmail,
   sendIncidentCompensationRejectionEmail,
   sendClaimPaymentRecordedEmail,
-  sendIncidentCargoAffectedEmail
+  sendIncidentCargoAffectedEmail,
+  sendTrackingLinkEmail
 } = require('./email/emailClaimTemplates');
 
 module.exports = {
@@ -27,6 +28,7 @@ module.exports = {
   sendIncidentCompensationRejectionEmail,
   sendClaimPaymentRecordedEmail,
   sendIncidentCargoAffectedEmail,
+  sendTrackingLinkEmail,
   sendOrderCancellationEmail,
   sendExtraFeeNotificationEmail
 };

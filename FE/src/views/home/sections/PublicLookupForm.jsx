@@ -1,6 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useState } from "react";
 import { orderApi } from "@/src/api/orderApi";
+import PublicLookupResult from "./PublicLookupResult";
 
 // Tra cứu nhanh trên Trang chủ: Mã đơn + SĐT/Email (2FA, BR-24) + Captcha.
 // Chỉ hiện trạng thái hiện tại và các mốc hành trình — không giá, MST, địa chỉ, chứng từ (SRS IV.2.3).
@@ -14,6 +15,9 @@ export default function PublicLookupForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [linkSending, setLinkSending] = useState(false);
+  const [linkSentMessage, setLinkSentMessage] = useState("");
+  const [linkError, setLinkError] = useState("");
 
   const loadCaptcha = useCallback(async () => {
     setCaptchaLoading(true);
@@ -53,6 +57,8 @@ export default function PublicLookupForm() {
     e.preventDefault();
     setError("");
     setResult(null);
+    setLinkSentMessage("");
+    setLinkError("");
     if (!orderCode.trim() || !contact.trim()) {
       setError("Vui lòng nhập Mã đơn hàng và SĐT hoặc Email khách hàng.");
       return;
@@ -81,6 +87,22 @@ export default function PublicLookupForm() {
   };
 
   const order = result?.order;
+  const claimLink = order?.claim_link || null;
+
+  // Gửi link trang theo dõi (có ô khiếu nại) tới email đã lưu của đơn — không hiện link ngay tại đây (SRS §3)
+  const handleSendTrackingLink = async () => {
+    if (!claimLink?.ticket) return;
+    setLinkError("");
+    setLinkSending(true);
+    try {
+      const data = await orderApi.requestTrackingLinkEmail(claimLink.ticket);
+      setLinkSentMessage(data?.message || "sent");
+    } catch (err) {
+      setLinkError(err?.message || "Chưa gửi được link. Vui lòng thử lại sau.");
+    } finally {
+      setLinkSending(false);
+    }
+  };
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-space-md">
@@ -211,35 +233,13 @@ export default function PublicLookupForm() {
       )}
 
       {order && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs text-emerald-950">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              Đơn hàng: <strong className="font-mono">{order.order_code}</strong> ({order.order_type})
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
-              {order.status_label || order.status}
-            </span>
-          </div>
-          {order.is_vendor && (
-            <div>
-              Đơn vị vận chuyển: <strong>{order.vendor_name || "Nhà xe đối tác ALS"}</strong>
-              {order.vendor_tracking ? ` • Mã vận đơn: ${order.vendor_tracking}` : ""}
-            </div>
-          )}
-          {Array.isArray(order.milestones) && order.milestones.length > 0 && (
-            <div className="pt-2 border-t border-emerald-200 space-y-1">
-              <div className="font-bold text-[11px] uppercase text-emerald-800">Các mốc hành trình:</div>
-              {order.milestones.map((m, idx) => (
-                <div key={idx} className="flex justify-between text-[11px]">
-                  <span className="font-semibold">{m.label}</span>
-                  <span className="text-emerald-700">
-                    {m.time ? new Date(m.time).toLocaleString("vi-VN") : ""}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <PublicLookupResult
+          order={order}
+          linkSending={linkSending}
+          linkSentMessage={linkSentMessage}
+          linkError={linkError}
+          onSendLink={handleSendTrackingLink}
+        />
       )}
     </form>
   );

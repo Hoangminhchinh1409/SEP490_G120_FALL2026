@@ -232,6 +232,19 @@ export const orderApi = {
     }
   },
 
+  // 9b. Khách hàng: Gửi link trang theo dõi (có ô khiếu nại) về email đã lưu, dùng vé do tra cứu nhanh cấp
+  requestTrackingLinkEmail: async (ticket) => {
+    try {
+      return await fetchWithoutAuth('/orders/public-lookup/tracking-link', {
+        method: 'POST',
+        body: JSON.stringify({ ticket })
+      });
+    } catch (error) {
+      console.error('orderApi.requestTrackingLinkEmail Error:', error);
+      throw error;
+    }
+  },
+
   // 10. Khách hàng: Đồng ý chốt giá cước thỏa thuận
   customerAgreeOrderPrice: async (token) => {
     try {

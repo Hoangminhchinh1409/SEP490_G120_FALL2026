@@ -129,6 +129,7 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
       approved_amount: 2000000,
       outcome: 'CUSTOMER_RETAIN',
       damage_percentage: 20,
+      comment: '[UNIT_TEST] Điều chỉnh theo biên bản giám định (có thể lệch mức gợi ý)',
       survey_org_name: 'Vinacontrol',
       survey_report_number: 'BB-TEST-001',
       survey_report_file_url: 'https://res.cloudinary.com/demo/raw/upload/bb-test-001.pdf'

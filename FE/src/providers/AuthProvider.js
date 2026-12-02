@@ -88,6 +88,13 @@ export const AuthProvider = ({ children }) => {
                 setLoading(false);
             }
 
+            // Trang theo dõi đơn của khách (/t/{token}) không dùng đăng nhập (SRS LI-02): bỏ gọi /auth/me
+            // để không phát sinh request + lỗi 401 trên trang công khai
+            if (typeof window !== "undefined" && window.location.pathname.startsWith("/t/")) {
+                setLoading(false);
+                return;
+            }
+
             try {
                 const data = await fetchWithAuth(
                     API_ENDPOINTS.AUTH.ME

@@ -198,6 +198,17 @@ export default function ClaimDetailModal({
                   {selectedClaim.outcome && ` · Phương án: ${selectedClaim.outcome === 'COMPANY_RECOVERY' ? 'ALS thu hồi hàng & Bồi thường 100%' : selectedClaim.outcome === 'CUSTOMER_RETAIN' ? 'Khách giữ hàng & Bồi thường phần hỏng' : selectedClaim.outcome}`}
                 </div>
               )}
+              {Number(selectedClaim.approved_amount || 0) > 0 && selectedClaim.suggested_amount !== null && selectedClaim.suggested_amount !== undefined && (
+                <div>
+                  <b>Mức hệ thống gợi ý:</b>{' '}
+                  <span className="font-mono font-bold">{Number(selectedClaim.suggested_amount).toLocaleString('vi-VN')} đ</span>
+                  {Number(selectedClaim.approved_amount) !== Number(selectedClaim.suggested_amount) && (
+                    <span className="text-amber-800">
+                      {' '}· Lệch {Math.abs(Number(selectedClaim.approved_amount) - Number(selectedClaim.suggested_amount)).toLocaleString('vi-VN')} đ (xem nhận xét)
+                    </span>
+                  )}
+                </div>
+              )}
               {selectedClaim.rejection_reason && (
                 <div className="text-red-800"><b>Lý do từ chối:</b> {selectedClaim.rejection_reason}</div>
               )}

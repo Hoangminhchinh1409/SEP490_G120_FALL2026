@@ -242,7 +242,7 @@ const decideIncidentCompensation = async (req, res) => {
       throw decideErr;
     }
 
-    const { claim, email_result: emailResult, code } = decision;
+    const { claim, email_result: emailResult, code, suggested_amount: suggestedAmount } = decision;
     const nowDate = new Date();
     const managerBigId = BigInt(Number(managerId || 1));
 
@@ -275,6 +275,7 @@ const decideIncidentCompensation = async (req, res) => {
           changes: {
             claim_id: claimId,
             claim_status: claim.status,
+            suggested_amount: suggestedAmount ?? null,
             approved_amount: Number(claim.approved_amount || 0),
             fault: fault || null,
             survey_org_name: claim.survey_org_name || null,

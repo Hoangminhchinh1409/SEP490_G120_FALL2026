@@ -103,4 +103,7 @@ module.exports = {
   getPublicCaptcha,
   verifyPublicCaptcha,
   createCaptchaChallenge,
+  // Dùng lại cho vé ngắn hạn khác của trang công khai (VD: vé gửi link theo dõi sau khi tra cứu)
+  signPublicToken: signToken,
+  verifyPublicToken: verifyToken,
 };

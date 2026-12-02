@@ -587,9 +587,207 @@ const sendIncidentCargoAffectedEmail = async ({
   }
 };
 
+/**
+ * Gửi link trang theo dõi đơn /t/{token} (có ô khiếu nại) khi khách yêu cầu từ Tra cứu nhanh trên Trang chủ.
+ * Chỉ gửi tới email đã lưu trong đơn.
+ */
+const sendTrackingLinkEmail = async ({
+  customerEmail,
+  customerName,
+  contactPerson,
+  orderCode,
+  orderStatusLabel = 'Đã giao hàng',
+  deliveredAt,
+  trackingUrl,
+  claimWindowDeadline,
+  hotline = '1900 3133'
+}) => {
+  const mailTransporter = await getTransporter();
+  const pad = (n) => String(n).padStart(2, '0');
+  // dd/MM/yyyy theo giờ Việt Nam (SRS V.3)
+  const formatVnDate = (value) => {
+    if (!value) return null;
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return null;
+    const vn = new Date(d.getTime() + 7 * 3600000);
+    return `${pad(vn.getUTCDate())}/${pad(vn.getUTCMonth() + 1)}/${vn.getUTCFullYear()}`;
+  };
+  const deadlineText = formatVnDate(claimWindowDeadline);
+  const deliveredText = formatVnDate(deliveredAt);
+  const remainingDays = claimWindowDeadline
+    ? Math.max(0, Math.ceil((new Date(claimWindowDeadline).getTime() - Date.now()) / 86400000))
+    : null;
+
+  const name = String(customerName || 'Quý khách hàng').trim();
+  const contact = String(contactPerson || '').trim();
+  const greetingName = contact && contact.toLowerCase() !== name.toLowerCase() ? `${name} (${contact})` : name;
+  const safeUrl = trackingUrl ? escapeHtml(trackingUrl) : '';
+  const safeHotline = escapeHtml(hotline);
+  const hotlineDigits = String(hotline).replace(/[^0-9]/g, '');
+
+  const summaryRow = (label, value, { valueStyle = '', isLast = false } = {}) => {
+    const border = isLast ? '' : 'border-bottom:1px solid #e2e8f0;';
+    return `
+    <tr>
+      <td style="padding:10px 0;${border}font-size:13px;color:#64748b;">${label}</td>
+      <td style="padding:10px 0;${border}font-size:13px;color:#0f172a;font-weight:700;text-align:right;${valueStyle}">${value}</td>
+    </tr>`;
+  };
+
+  const step = (num, title, desc) => `
+    <tr>
+      <td width="40" valign="top" style="padding:0 0 14px;">
+        <div style="width:28px;height:28px;line-height:28px;border-radius:14px;background:#fef3c7;color:#92400e;font-weight:800;font-size:13px;text-align:center;">${num}</div>
+      </td>
+      <td valign="top" style="padding:3px 0 14px;">
+        <div style="font-size:14px;font-weight:700;color:#0f172a;">${title}</div>
+        <div style="font-size:13px;color:#64748b;line-height:1.5;">${desc}</div>
+      </td>
+    </tr>`;
+
+  const htmlContent = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Link theo dõi đơn hàng #${escapeHtml(orderCode || '')}</title>
+</head>
+<body style="margin:0;padding:0;background:#eef2f7;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;">
+  <div style="display:none;max-height:0;overflow:hidden;">Link theo dõi đơn hàng #${escapeHtml(orderCode || '')} và gửi yêu cầu bồi thường${deadlineText ? ` trước ${deadlineText}` : ''}.</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">
+
+          <!-- Brand -->
+          <tr>
+            <td style="background:#0b1f3a;padding:20px 28px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="font-size:20px;font-weight:900;letter-spacing:1px;color:#ffffff;">NEX<span style="color:#f97316;">LOG</span></td>
+                  <td align="right" style="font-size:11px;color:#94a3b8;letter-spacing:1px;text-transform:uppercase;">ALS · Logistics Hàng không</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Title -->
+          <tr>
+            <td style="padding:28px 28px 8px;">
+              <div style="display:inline-block;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;padding:5px 10px;border-radius:999px;">Theo dõi &amp; khiếu nại</div>
+              <h1 style="margin:14px 0 6px;font-size:22px;line-height:1.35;color:#0f172a;">Link theo dõi đơn hàng của Quý khách</h1>
+              <p style="margin:0;font-size:14px;line-height:1.65;color:#475569;">
+                Kính gửi <b style="color:#0f172a;">${escapeHtml(greetingName)}</b>,<br>
+                Theo yêu cầu từ trang Tra cứu đơn hàng, NEXLOG gửi Quý khách link theo dõi đơn hàng. Tại trang này Quý khách xem được hành trình đơn hàng và gửi yêu cầu bồi thường nếu hàng hóa bị <b>hư hỏng, thiếu hoặc mất</b>.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Order summary -->
+          <tr>
+            <td style="padding:18px 28px 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+                <tr>
+                  <td style="padding:6px 18px 4px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                      ${summaryRow('Mã đơn hàng', `<span style="font-family:Consolas,'Courier New',monospace;font-size:15px;color:#1d4ed8;">#${escapeHtml(orderCode || '')}</span>`)}
+                      ${summaryRow('Trạng thái', `<span style="display:inline-block;background:#d1fae5;color:#047857;padding:3px 10px;border-radius:999px;font-size:12px;">${escapeHtml(orderStatusLabel)}</span>`)}
+                      ${deliveredText ? summaryRow('Ngày giao hàng', escapeHtml(deliveredText)) : ''}
+                      ${deadlineText
+                        ? summaryRow(
+                            'Hạn gửi yêu cầu bồi thường',
+                            `${escapeHtml(deadlineText)}${remainingDays !== null ? `<br><span style="font-size:12px;font-weight:600;color:#b45309;">còn ${remainingDays} ngày</span>` : ''}`,
+                            { valueStyle: 'color:#b45309;', isLast: true }
+                          )
+                        : ''}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- CTA -->
+          ${safeUrl ? `
+          <tr>
+            <td align="center" style="padding:26px 28px 6px;">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td align="center" style="background:#1d4ed8;border-radius:10px;">
+                    <a href="${safeUrl}" target="_blank" style="display:inline-block;padding:14px 30px;font-size:15px;font-weight:800;color:#ffffff;text-decoration:none;">Mở trang theo dõi &amp; gửi khiếu nại &rarr;</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:12px 0 0;font-size:12px;color:#94a3b8;line-height:1.5;">Nút không hoạt động? Sao chép link sau vào trình duyệt:<br>
+                <a href="${safeUrl}" target="_blank" style="color:#1d4ed8;word-break:break-all;">${safeUrl}</a>
+              </p>
+            </td>
+          </tr>` : ''}
+
+          <!-- Steps -->
+          <tr>
+            <td style="padding:24px 28px 4px;">
+              <div style="font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#64748b;margin-bottom:14px;">Cách gửi yêu cầu bồi thường</div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${step(1, 'Mở trang theo dõi đơn hàng', 'Bấm nút phía trên, kéo xuống mục <b>Khiếu nại &amp; Yêu cầu Bồi thường</b>, bấm <b>Gửi yêu cầu bồi thường</b>.')}
+                ${step(2, 'Điền thông tin thiệt hại', 'Chọn loại khiếu nại, mô tả tình trạng hàng hóa và đính kèm tối đa <b>5 ảnh</b> minh chứng.')}
+                ${step(3, 'Theo dõi kết quả', 'NEXLOG thẩm định và thông báo kết quả qua email; Quý khách xem trạng thái hồ sơ ngay trên trang theo dõi.')}
+              </table>
+            </td>
+          </tr>
+
+          <!-- Help -->
+          <tr>
+            <td style="padding:8px 28px 26px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;">
+                <tr>
+                  <td style="padding:14px 16px;font-size:13px;line-height:1.6;color:#78350f;">
+                    <b>Lưu ý bảo mật:</b> link chỉ dành cho đơn hàng của Quý khách, vui lòng không chuyển tiếp cho người khác.
+                    Nếu Quý khách không yêu cầu email này, có thể bỏ qua — không ai khác nhận được link.<br>
+                    Cần hỗ trợ? Gọi Hotline <a href="tel:${hotlineDigits}" style="color:#78350f;font-weight:800;">${safeHotline}</a> (24/7).
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 28px;text-align:center;font-size:11px;line-height:1.6;color:#94a3b8;">
+              <b style="color:#64748b;">Công ty Cổ phần Logistics Hàng không (ALS) — Hệ thống điều vận NEXLOG</b><br>
+              Ga Hàng hóa Kéo dài ALS, Cảng HKQT Nội Bài, Sóc Sơn, Hà Nội<br>
+              Email tự động, vui lòng không trả lời thư này.
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  try {
+    const fromAddress = process.env.SMTP_FROM || `ALS NEXLOG - Chăm sóc khách hàng <${process.env.SMTP_USER || 'support@nexlog.vn'}>`;
+    const info = await mailTransporter.sendMail({
+      from: fromAddress,
+      to: customerEmail,
+      subject: `[NEXLOG] Link theo dõi đơn hàng #${orderCode || ''}${deadlineText ? ` — gửi khiếu nại trước ${deadlineText}` : ''}`,
+      html: htmlContent
+    });
+    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
+    console.log('[EmailService] Tracking link email sent:', info.messageId, previewUrl || '');
+    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+  } catch (error) {
+    console.error('[EmailService] Error sending tracking link email:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 module.exports = {
   sendIncidentCompensationApprovalEmail,
   sendIncidentCompensationRejectionEmail,
   sendClaimPaymentRecordedEmail,
-  sendIncidentCargoAffectedEmail
+  sendIncidentCargoAffectedEmail,
+  sendTrackingLinkEmail
 };

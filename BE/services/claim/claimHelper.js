@@ -3,6 +3,7 @@ const cloudinaryService = require('../cloudinaryService');
 const { parseOrderMeta } = require('../orderHelperService');
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require('../../utils/prismaHelper');
 const { parseSurveyReportField } = require('../../utils/surveyReportHelper');
+const { getSuggestedCompensationAmount } = require('../../utils/incidentCompensationRules');
 
 const DEFAULT_CLAIM_WINDOW_DAYS = 14;
 const DEFAULT_LIABILITY_CAP = 500000000;
@@ -435,6 +436,13 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
   const liabilityLimit = contractCap > 0 ? contractCap : DEFAULT_LIABILITY_CAP;
   const requestedOrApproved = Math.max(Number(base.amount || 0), Number(base.approved_amount || 0));
   const isExceedingCap = requestedOrApproved > liabilityLimit;
+  // Mức hệ thống gợi ý theo % hư hỏng / phương án đã lưu; null khi chưa thẩm định hoặc chưa khai báo giá trị
+  const suggestedAmount = getSuggestedCompensationAmount({
+    declaredValue,
+    damagePercentage: base.damage_percentage,
+    handlingMethod: base.outcome,
+    liabilityCap: liabilityLimit
+  });
 
   const pickupPhotos = [];
   const sealPhotos = [];
@@ -543,6 +551,7 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
     contract_cap: contractCap,
     liability_limit: liabilityLimit,
     is_exceeding_cap: isExceedingCap,
+    suggested_amount: suggestedAmount,
     created_by_name: s.users_compensation_claims_created_byTousers?.full_name || base.submitted_by_name || 'Khách hàng (Guest)',
     reviewed_by_name: s.users_compensation_claims_reviewed_byTousers?.full_name || null,
     called_by_name: s.users_compensation_claims_called_byTousers?.full_name || null,

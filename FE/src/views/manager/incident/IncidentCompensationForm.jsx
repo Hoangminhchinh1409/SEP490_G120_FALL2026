@@ -37,6 +37,8 @@ export default function IncidentCompensationForm({
   hasFrameworkContract,
   effectiveLiabilityCap,
   declaredValue,
+  requestedClaimAmount = 0,
+  suggestedAmount = null,
   customerEmailDisplay,
   handlePercentageChange,
   handleFaultChange,
@@ -49,6 +51,10 @@ export default function IncidentCompensationForm({
   const surveyFileInputRef = useRef(null);
   const resolvedSurveyDisplay = currentData?.survey_org_report || surveyOrgReport || '';
   const resolvedSurveyFileUrl = currentData?.survey_report_file_url || surveyReportFileUrl || '';
+  const formatVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} đ`;
+  const hasApprovedAmount = compensationAmount !== null && compensationAmount !== undefined && compensationAmount !== '';
+  const deviationFromSuggested =
+    suggestedAmount !== null && hasApprovedAmount ? Number(compensationAmount) - suggestedAmount : 0;
   return (
     <>
       {/* THÔNG BÁO KHI HỒ SƠ ĐANG CHỜ BỔ SUNG THÔNG TIN / CHỨNG TỪ (NEED_INFO) */}
@@ -287,22 +293,35 @@ export default function IncidentCompensationForm({
         <span className="font-bold text-amber-950 uppercase text-xs tracking-wider block">
           Hạn mức và cách tính theo hợp đồng
         </span>
-        <div className="space-y-1 text-xs text-amber-950 leading-relaxed">
-          <div>
-            Hạn mức bồi thường áp dụng ({hasFrameworkContract ? 'Hợp đồng khung đối tác' : 'Khách vãng lai - NĐ 163/2017/NĐ-CP'}): <b className="font-mono font-bold">{effectiveLiabilityCap.toLocaleString('vi-VN')} đ</b>
+        {/* 3 con số đặt cạnh nhau: khách yêu cầu / hệ thống gợi ý / hạn mức */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-amber-950">
+          <div className="p-2.5 bg-white/70 rounded-xl border border-amber-200 space-y-0.5">
+            <span className="text-[11px] block">Khách yêu cầu</span>
+            <b className="font-mono text-sm block">
+              {Number(requestedClaimAmount) > 0 ? formatVnd(requestedClaimAmount) : 'Không nêu số tiền'}
+            </b>
           </div>
-          <div>
-            {declaredValue !== null && declaredValue !== undefined ? (
-              damagePercentage !== null && damagePercentage !== undefined ? (
-                <>
-                  Giá trị khai báo {Number(declaredValue).toLocaleString('vi-VN')} đ × {Number(damagePercentage)}% hỏng = <b className="font-mono font-bold text-error">{(Number(declaredValue) * (Number(damagePercentage) / 100)).toLocaleString('vi-VN')} đ</b>, {Number(compensationAmount || 0) <= effectiveLiabilityCap ? 'trong hạn mức.' : <span className="text-error font-bold">⚠ VƯỢT HẠN MỨC TRÁCH NHIỆM!</span>}
-                </>
-              ) : (
-                <span>Giá trị khai báo hàng hóa: <b className="font-mono font-bold">{Number(declaredValue).toLocaleString('vi-VN')} đ</b> (Vui lòng chọn tỷ lệ hàng hỏng bên dưới để hệ thống tính mức đề xuất).</span>
-              )
-            ) : (
-              <span>Giá trị khai báo hàng hóa: <b>Chưa khai báo</b>.</span>
-            )}
+          <div className="p-2.5 bg-white/70 rounded-xl border border-amber-200 space-y-0.5">
+            <span className="text-[11px] block">Hệ thống gợi ý</span>
+            <b className="font-mono text-sm block text-secondary">
+              {suggestedAmount !== null ? formatVnd(suggestedAmount) : '—'}
+            </b>
+            <span className="text-[11px] block leading-snug">
+              {declaredValue === null || declaredValue === undefined || Number(declaredValue) <= 0
+                ? 'Đơn chưa khai báo giá trị hàng, không tính được mức gợi ý.'
+                : suggestedAmount === null
+                  ? `Giá trị khai báo ${formatVnd(declaredValue)} — chọn % hư hỏng để tính.`
+                  : goodsHandlingMethod === 'COMPANY_RECOVERY'
+                    ? `100% giá trị khai báo ${formatVnd(declaredValue)}, áp trần.`
+                    : `${formatVnd(declaredValue)} × ${Number(damagePercentage)}%, làm tròn 100.000 đ, áp trần.`}
+            </span>
+          </div>
+          <div className="p-2.5 bg-white/70 rounded-xl border border-amber-200 space-y-0.5">
+            <span className="text-[11px] block">Hạn mức áp dụng</span>
+            <b className="font-mono text-sm block">{formatVnd(effectiveLiabilityCap)}</b>
+            <span className="text-[11px] block leading-snug">
+              {hasFrameworkContract ? 'Theo hợp đồng khung' : 'Khách vãng lai (mặc định)'}
+            </span>
           </div>
         </div>
       </div>
@@ -379,9 +398,19 @@ export default function IncidentCompensationForm({
               </Space.Compact>
             </div>
             <span className="text-[11px] text-on-surface-variant italic">
-              Mặc định theo hợp đồng, người duyệt có thể sửa kèm nhận xét.
+              Mặc định bằng mức hệ thống gợi ý, người duyệt có thể sửa kèm lý do.
             </span>
           </div>
+          {!isFormLocked && deviationFromSuggested !== 0 && (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug w-full sm:w-[420px]">
+              {deviationFromSuggested > 0 ? 'Cao hơn' : 'Thấp hơn'} mức gợi ý {formatVnd(Math.abs(deviationFromSuggested))} — ghi rõ lý do điều chỉnh trong ô Nhận xét.
+            </p>
+          )}
+          {!isFormLocked && hasApprovedAmount && Number(compensationAmount) > effectiveLiabilityCap && (
+            <p className="text-[11px] text-error bg-red-50 border border-red-200 rounded-lg px-2 py-1 leading-snug font-bold w-full sm:w-[420px]">
+              ⚠ Vượt hạn mức trách nhiệm {formatVnd(effectiveLiabilityCap)} — cần lý do ngoại lệ.
+            </p>
+          )}
         </div>
 
         {/* Mục 14: Nhận xét của người duyệt */}
