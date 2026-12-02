@@ -6,6 +6,7 @@ import { managerApi } from '../../api/managerApi';
 import ManagerKpiAndGaugesSection from './dashboard/ManagerKpiAndGaugesSection';
 import ManagerAnalyticsChartsSection from './dashboard/ManagerAnalyticsChartsSection';
 import ManagerDriversTab, { ManagerDriverTripsModal } from './dashboard/ManagerDriversTab';
+import ManagerDriverPayrollTab from './dashboard/ManagerDriverPayrollTab';
 import { downloadManagerReport } from './dashboard/managerReportExcel';
 
 const MANAGER_SWF_TTL_MS = 15000;
@@ -184,6 +185,7 @@ export default function ManagerDashboard() {
       const filename = await downloadManagerReport({
         dashboardData,
         drivers: driversPerformance,
+        driverSummary,
         period
       });
       message.success(`Đã xuất báo cáo ${filename}`);
@@ -308,7 +310,19 @@ export default function ManagerDashboard() {
           }`}
         >
           <span className="material-symbols-outlined text-[18px]">badge</span>
-          <span>Hiệu suất tài xế ({driversPerformance.length})</span>
+          <span>Hiệu suất tài xế</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('PAYROLL')}
+          className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            activeTab === 'PAYROLL'
+              ? 'bg-primary text-on-primary shadow-sm'
+              : 'text-on-surface-variant hover:bg-surface-container-low'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[18px]">payments</span>
+          <span>Lương tài xế</span>
         </button>
       </div>
 
@@ -349,6 +363,11 @@ export default function ManagerDashboard() {
           filteredDrivers={filteredDrivers}
           onSelectDriver={setSelectedDriverModal}
         />
+      )}
+
+      {/* TAB 3: BẢNG LƯƠNG TÀI XẾ NHÁP (thử nghiệm — SRS_PLAN G49) */}
+      {activeTab === 'PAYROLL' && (
+        <ManagerDriverPayrollTab key={period} period={period} displayPeriod={displayPeriod} />
       )}
 
       {/* Modal hiển thị danh sách chuyến của tài xế khi click tên tài xế */}

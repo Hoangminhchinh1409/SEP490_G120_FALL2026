@@ -523,7 +523,6 @@ const buildDriverSheet = (wb, ctx) => {
   // Chỉ tài xế có chuyến trong kỳ (dữ liệu cũ chưa có has_activity thì vẫn giữ)
   const drivers = (Array.isArray(ctx.drivers) ? ctx.drivers : []).filter((d) => d.has_activity !== false);
   const summary = ctx.driverSummary || {};
-  const tolerance = summary.on_time_tolerance_minutes || 30;
   const waitLimit = summary.wait_limit_minutes || 60;
   const ws = wb.addWorksheet(DRIVER_SHEET, { properties: { tabColor: { argb: 'FF047857' } }, views: [{ showGridLines: false }] });
   // [tiêu đề, độ rộng, khoá dữ liệu, định dạng, cộng tổng?]
@@ -541,15 +540,12 @@ const buildDriverSheet = (wb, ctx) => {
     ['Ngày có chạy', 11, 'working_days', NUM_FMT.int, true],
     ['Đêm qua đêm', 11, 'overnight_count', NUM_FMT.int, true],
     ['Giờ chạy chuyến', 13, 'trip_run_hours', NUM_FMT.hours, true],
-    ['Đúng giờ', 10],
-    ['Điểm đúng giờ / đo được', 13],
     [`Chờ > ${waitLimit} phút`, 11, 'wait_over_limit', NUM_FMT.int, true],
-    ['Chạm 4h (MSG44)', 12, 'continuous_driving_alerts', NUM_FMT.int, true],
+    ['Chạm 4h', 12, 'continuous_driving_alerts', NUM_FMT.int, true],
     ['Sự cố lỗi công ty', 12, 'incidents_company_fault', NUM_FMT.int, true],
     ['Khiếu nại đã duyệt', 12, 'claims_approved', NUM_FMT.int, true]
   ];
   const LAST = COLS.length;
-  const ON_TIME_COL = 14;
   ws.columns = COLS.map(([, width]) => ({ width }));
   let r = addBanner(ws, { title: 'BẢNG CÔNG CHUYẾN TÀI XẾ', subtitle: `Kỳ báo cáo: ${ctx.periodLabel} · ${drivers.length} tài xế có chạy`, meta: ctx.metaText, lastCol: LAST });
 
@@ -585,20 +581,9 @@ const buildDriverSheet = (wb, ctx) => {
       cell.numFmt = fmt;
       if (fmt === NUM_FMT.int) cell.alignment = { horizontal: 'center' };
     });
-    const onTime = row.getCell(ON_TIME_COL);
-    onTime.value = d.on_time_rate != null && Number.isFinite(Number(d.on_time_rate)) ? Number(d.on_time_rate) / 100 : '—';
-    onTime.alignment = { horizontal: 'center' };
-    row.getCell(ON_TIME_COL + 1).value = `${toNumber(d.on_time_stops)}/${toNumber(d.on_time_measured)}`;
-    row.getCell(ON_TIME_COL + 1).alignment = { horizontal: 'center' };
     styleBodyRow(row, i, LAST);
 
     // Tô màu các ô cần chú ý (sau styleBodyRow để không bị ghi đè)
-    if (typeof onTime.value === 'number') {
-      const rate = Number(d.on_time_rate);
-      if (rate >= 90) applyStatus(onTime, 'good');
-      else if (rate < 70) applyStatus(onTime, 'bad');
-      onTime.numFmt = NUM_FMT.percent;
-    }
     [['wait_over_limit', 'warn'], ['continuous_driving_alerts', 'bad'], ['incidents_company_fault', 'bad'], ['claims_approved', 'bad']]
       .forEach(([key, level]) => {
         if (toNumber(d[key]) > 0) applyStatus(row.getCell(COLS.findIndex((c) => c[2] === key) + 1), level);
@@ -629,11 +614,11 @@ const buildDriverSheet = (wb, ctx) => {
 
   r += 2;
   addNotes(ws, r, [
-    'Bảng công là số liệu đầu vào để kế toán tính lương; hệ thống không tính tiền lương (SRS LI-03).',
+    'Bảng công là số liệu đầu vào để tính lương tài xế.',
     'Chuyến HT tính theo ngày hoàn thành trong kỳ. Km theo kế hoạch tuyến: lái chính và lái phụ cùng xe đều nhận đủ km; thay tài xế giữa chuyến thì chia theo chặng ("Chạy 1 phần").',
     'Ngày có chạy: số ngày (giờ VN) tài xế có thao tác chạy chuyến. Đêm qua đêm: số lần chuyến kéo sang ngày hôm sau.',
     'Giờ chạy chuyến: từ lúc rời điểm lấy hàng đến lúc tới điểm giao cuối (theo thao tác tài xế, chưa phải giờ lái GPS). Chuyến có thao tác trải dài bất thường (> 72 giờ) không tính giờ chạy / số đêm — xem trên màn Hiệu suất tài xế.',
-    `Đúng giờ: đến điểm giao không quá ${tolerance} phút sau giờ kế hoạch; xanh ≥ 90%, đỏ < 70%. Sự cố: chỉ tính sự cố kết luận lỗi công ty. Khiếu nại: chỉ tính khiếu nại đã duyệt bồi thường.`
+    `Chờ > ${waitLimit} phút: số lần chờ tại điểm (Đến → Rời) quá ngưỡng cảnh báo. Chạm 4h: số chuyến tài xế lái liên tục quá 4 giờ. Sự cố: chỉ tính sự cố kết luận lỗi công ty. Khiếu nại: chỉ tính khiếu nại đã duyệt bồi thường.`
   ], LAST);
   setupPrint(ws, { landscape: true, repeatRow: headerRowNum });
   return ws;
@@ -647,7 +632,7 @@ const buildDriverSheet = (wb, ctx) => {
  * @param {object} params
  * @param {object} params.dashboardData - dữ liệu tab Tổng quan (kpiCards, fleetGauges, previous*, charts)
  * @param {Array}  params.drivers       - danh sách hiệu suất tài xế
- * @param {object} [params.driverSummary] - summary của API hiệu suất tài xế (ngưỡng đúng giờ / chờ tại điểm)
+ * @param {object} [params.driverSummary] - summary của API hiệu suất tài xế (ngưỡng chờ tại điểm)
  * @param {string} params.period        - "YYYY-MM"
  * @param {Date}   [params.exportedAt]
  */
@@ -684,6 +669,180 @@ export const downloadManagerReport = async (params) => {
   const wb = buildManagerReportWorkbook(ExcelJS, params);
   const buffer = await wb.xlsx.writeBuffer();
   const filename = buildReportFilename(params.period);
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
+};
+
+// ---------------------------------------------------------------------------
+// Bảng lương tài xế NHÁP (thử nghiệm — SRS_PLAN G49): file riêng, xuất từ tab "Lương tài xế (nháp)"
+// ---------------------------------------------------------------------------
+export const buildPayrollFilename = (period) => {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(period || ''));
+  return m ? `NEXLOG_LuongTaiXe_Nhap_Thang-${m[2]}-${m[1]}.xlsx` : 'NEXLOG_LuongTaiXe_Nhap.xlsx';
+};
+
+const ROLE_LABEL = { PRIMARY: 'Lái chính', SECONDARY: 'Lái phụ' };
+
+/**
+ * @param {object} params
+ * @param {object} params.payroll      - kết quả GET /manager/payroll (policy, drivers, summary)
+ * @param {object} [params.adjustments] - { [driver_id]: số tiền điều chỉnh ± } do Manager nhập trên màn hình
+ */
+export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, exportedAt = new Date() }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NEXLOG';
+  wb.company = 'NEXLOG';
+  const period = payroll?.period;
+  const periodLabel = formatPeriodLabel(period);
+  wb.title = `Bảng lương tài xế (nháp) ${periodLabel}`;
+  wb.created = exportedAt;
+  const policy = payroll?.policy || {};
+  const lines = Array.isArray(payroll?.drivers) ? payroll.drivers : [];
+  const adj = (id) => toNumber(adjustments?.[id]);
+  const pad = (n) => String(n).padStart(2, '0');
+  const meta = `Xuất lúc ${pad(exportedAt.getHours())}:${pad(exportedAt.getMinutes())} ${pad(exportedAt.getDate())}/${pad(exportedAt.getMonth() + 1)}/${exportedAt.getFullYear()}   ·   BẢN NHÁP — chưa duyệt, chưa chi trả`;
+
+  // Sheet 1 — Tổng hợp
+  const ws = wb.addWorksheet('Lương tài xế (nháp)', { properties: { tabColor: { argb: 'FFB45309' } }, views: [{ showGridLines: false }] });
+  const COLS = [
+    ['STT', 6],
+    ['Tài xế', 26],
+    ['SĐT', 13],
+    ['Ngày chạy', 10, 'working_days', NUM_FMT.int],
+    ['Lương ngày', 14, 'days_pay', NUM_FMT.vnd, true],
+    ['Chuyến tính công', 11],
+    ['Khoán chuyến', 14, 'trip_pay', NUM_FMT.vnd, true],
+    ['Đêm', 7, 'overnight_count', NUM_FMT.int],
+    ['Phụ cấp đêm', 13, 'overnight_pay', NUM_FMT.vnd, true],
+    ['Điều chỉnh (±)', 14, null, NUM_FMT.vnd, true],
+    ['Tổng (nháp)', 15, null, NUM_FMT.vnd, true],
+    ['Cần xem', 30]
+  ];
+  const LAST = COLS.length;
+  ws.columns = COLS.map(([, width]) => ({ width }));
+  let r = addBanner(ws, { title: 'BẢNG LƯƠNG TÀI XẾ (NHÁP)', subtitle: `Kỳ: ${periodLabel} · ${lines.length} tài xế`, meta, lastCol: LAST });
+  const headerRowNum = r;
+  ws.getRow(r).values = COLS.map(([t]) => t);
+  styleHeaderRow(ws.getRow(r));
+  ws.getRow(r).alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' };
+  r += 1;
+
+  if (lines.length === 0) {
+    ws.mergeCells(r, 1, r, LAST);
+    ws.getCell(r, 1).value = 'Không có tài xế nào có chuyến tính công trong kỳ.';
+    ws.getCell(r, 1).font = { name: FONT, size: 10, italic: true, color: { argb: COLORS.muted } };
+  } else {
+    const firstData = r;
+    lines.forEach((l, i) => {
+      const row = ws.getRow(r);
+      const a = adj(l.driver_id);
+      const review = [
+        l.incidents_company_fault ? `${l.incidents_company_fault} sự cố lỗi công ty` : null,
+        l.claims_approved ? `${l.claims_approved} khiếu nại đã duyệt` : null,
+        l.span_anomaly_trips ? `${l.span_anomaly_trips} chuyến bất thường` : null
+      ].filter(Boolean).join('; ');
+      row.getCell(1).value = i + 1;
+      row.getCell(1).alignment = { horizontal: 'center' };
+      row.getCell(2).value = l.name || '';
+      row.getCell(2).font = { name: FONT, size: 10, bold: true, color: { argb: COLORS.text } };
+      row.getCell(3).value = l.phone || '';
+      COLS.forEach(([, , key, fmt], idx) => {
+        if (!key) return;
+        row.getCell(idx + 1).value = toNumber(l[key]);
+        row.getCell(idx + 1).numFmt = fmt;
+      });
+      row.getCell(6).value = (l.trips || []).length;
+      row.getCell(6).alignment = { horizontal: 'center' };
+      row.getCell(10).value = a;
+      row.getCell(10).numFmt = NUM_FMT.vnd;
+      // Tổng = công thức để kế toán sửa điều chỉnh thì tự cộng lại
+      row.getCell(11).value = { formula: `E${r}+G${r}+I${r}+J${r}`, result: toNumber(l.gross_pay) + a };
+      row.getCell(11).numFmt = NUM_FMT.vnd;
+      row.getCell(11).font = { name: FONT, size: 10, bold: true, color: { argb: COLORS.text } };
+      row.getCell(12).value = review;
+      styleBodyRow(row, i, LAST);
+      if (review) applyStatus(row.getCell(12), 'warn');
+      r += 1;
+    });
+    const lastData = r - 1;
+    const total = ws.getRow(r);
+    ws.mergeCells(r, 1, r, 3);
+    total.getCell(1).value = `Tổng cộng (${lines.length} tài xế)`;
+    total.getCell(1).alignment = { horizontal: 'right' };
+    COLS.forEach(([, , key, fmt, summable], idx) => {
+      if (!summable) return;
+      const col = idx + 1;
+      const letter = ws.getColumn(col).letter;
+      let result = 0;
+      if (key) result = lines.reduce((s, l) => s + toNumber(l[key]), 0);
+      else if (col === 10) result = lines.reduce((s, l) => s + adj(l.driver_id), 0);
+      else result = lines.reduce((s, l) => s + toNumber(l.gross_pay) + adj(l.driver_id), 0);
+      total.getCell(col).value = { formula: `SUM(${letter}${firstData}:${letter}${lastData})`, result };
+      total.getCell(col).numFmt = fmt;
+    });
+    styleTotalRow(total, LAST);
+    ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: lastData, column: LAST } };
+    ws.views = [{ state: 'frozen', xSplit: 2, ySplit: headerRowNum, showGridLines: false }];
+  }
+
+  r += 2;
+  const money = (v) => `${toNumber(v).toLocaleString('vi-VN')} đ`;
+  addNotes(ws, r, [
+    'BẢN NHÁP thử nghiệm: hệ thống chưa lưu, chưa duyệt, không chi trả; chưa gồm thuế TNCN / BHXH / hoàn ứng phí đường.',
+    `Lương ngày = Ngày chạy × ${money(policy.daily_wage)}. Phụ cấp đêm = Đêm × ${money(policy.overnight_allowance)}.`,
+    `Khoán chuyến: chuyến dưới ${toNumber(policy.short_trip_threshold_km)} km = ${money(policy.short_trip_flat)}/chuyến; từ ${toNumber(policy.short_trip_threshold_km)} km = km kế hoạch × ${money(policy.long_trip_rate_per_km)}/km. Lái phụ nhận ${toNumber(policy.secondary_share_percent)}%; thay tài xế giữa chuyến thì nhận theo tỷ lệ km đã chạy.`,
+    'Điều chỉnh (±): Manager nhập tay (VD trừ lỗi tài xế sau khi xem cột "Cần xem"); tổng khoản trừ bồi thường không quá 30% lương tháng (Bộ luật Lao động 2019, Điều 102).'
+  ], LAST);
+  setupPrint(ws, { landscape: true, repeatRow: headerRowNum });
+
+  // Sheet 2 — Chi tiết từng chuyến
+  const ds = wb.addWorksheet('Chi tiết khoán chuyến', { views: [{ showGridLines: false }] });
+  const DCOLS = [['Tài xế', 24], ['Mã chuyến', 16], ['Lộ trình', 40], ['Vai trò', 10], ['Km kế hoạch', 12], ['Km tính', 11], ['Loại', 12], ['Tỷ lệ nhận', 10], ['Thành tiền', 14]];
+  ds.columns = DCOLS.map(([, width]) => ({ width }));
+  let dr = addBanner(ds, { title: 'CHI TIẾT KHOÁN CHUYẾN (NHÁP)', subtitle: `Kỳ: ${periodLabel}`, meta, lastCol: DCOLS.length });
+  ds.getRow(dr).values = DCOLS.map(([t]) => t);
+  styleHeaderRow(ds.getRow(dr));
+  dr += 1;
+  let idx = 0;
+  lines.forEach((l) => {
+    (l.trips || []).forEach((t) => {
+      const row = ds.getRow(dr);
+      row.getCell(1).value = l.name || '';
+      row.getCell(2).value = t.code || '';
+      row.getCell(3).value = t.route || '';
+      row.getCell(4).value = ROLE_LABEL[t.role] || t.role || '';
+      row.getCell(5).value = toNumber(t.planned_distance_km);
+      row.getCell(5).numFmt = NUM_FMT.km;
+      row.getCell(6).value = toNumber(t.km);
+      row.getCell(6).numFmt = NUM_FMT.km;
+      row.getCell(7).value = t.tier === 'LONG' ? 'Theo km' : 'Theo chuyến';
+      row.getCell(8).value = toNumber(t.share) * toNumber(t.role_factor);
+      row.getCell(8).numFmt = '0%';
+      row.getCell(9).value = toNumber(t.pay);
+      row.getCell(9).numFmt = NUM_FMT.vnd;
+      styleBodyRow(row, idx, DCOLS.length);
+      idx += 1;
+      dr += 1;
+    });
+  });
+  setupPrint(ds, { landscape: true });
+  return wb;
+};
+
+export const downloadPayrollReport = async (params) => {
+  const mod = await import('exceljs');
+  const ExcelJS = mod.default || mod;
+  const wb = buildPayrollWorkbook(ExcelJS, params);
+  const buffer = await wb.xlsx.writeBuffer();
+  const filename = buildPayrollFilename(params?.payroll?.period);
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

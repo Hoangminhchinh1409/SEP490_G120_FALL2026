@@ -107,11 +107,11 @@ export default function ManagerLayout({ children }) {
                 href={item.href}
                 className={`flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-colors ${
                   active
-                    ? 'bg-secondary text-on-secondary font-semibold shadow-[0_1px_3px_0_rgba(15,43,92,0.04)]'
+                    ? 'bg-primary-container text-on-primary font-semibold shadow-[0_2px_6px_0_rgba(15,43,92,0.22)]'
                     : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                 }`}
               >
-                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-on-secondary' : ''}`}>
+                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-on-primary' : ''}`}>
                   {item.icon}
                 </span>
                 <span>{item.name}</span>

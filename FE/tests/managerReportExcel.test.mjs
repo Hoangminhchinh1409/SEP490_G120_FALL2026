@@ -45,9 +45,10 @@ const sampleDashboard = {
 };
 
 const sampleDrivers = [
-  { id: 1, name: 'Nguyễn Văn A', phone: '0912345678', license_number: '010203040506', license_class: 'C', completed_trips: 12, total_distance_km: 845.5, estimated_trip_pay: 6200000, on_time_rate: 95, trip_run_hours: 40.5, trip_run_measured: 11, outside_radius_count: 0, incident_claim_text: '0 · 0' },
-  { id: 2, name: 'Trần Thị B', phone: '0987654321', license_number: '060504030201', license_class: 'FC', completed_trips: 8, total_distance_km: 512, estimated_trip_pay: 4100000, on_time_rate: 62, trip_run_hours: 25, trip_run_measured: 8, outside_radius_count: 3, incident_claim_text: '1 · 1' },
-  { id: 3, name: 'Lê Văn C', phone: '0901112223', license_number: '111222333444', license_class: 'B2', completed_trips: 0, total_distance_km: 0, estimated_trip_pay: 0, on_time_rate: null, trip_run_hours: 0, trip_run_measured: 0, outside_radius_count: 0, incident_claim_text: '0 · 0' }
+  { id: 1, name: 'Nguyễn Văn A', phone: '0912345678', license_number: '010203040506', license_class: 'C', has_activity: true, completed_trips: 12, completed_as_primary: 10, completed_as_secondary: 2, partial_trips: 0, total_distance_km: 845.5, working_days: 14, overnight_count: 2, trip_run_hours: 40.5, on_time_rate: 95, on_time_stops: 19, on_time_measured: 20, wait_over_limit: 0, continuous_driving_alerts: 0, incidents_company_fault: 0, claims_approved: 0 },
+  { id: 2, name: 'Trần Thị B', phone: '0987654321', license_number: '060504030201', license_class: 'FC', has_activity: true, completed_trips: 8, completed_as_primary: 8, completed_as_secondary: 0, partial_trips: 1, total_distance_km: 512, working_days: 9, overnight_count: 0, trip_run_hours: 25, on_time_rate: 62, on_time_stops: 5, on_time_measured: 8, wait_over_limit: 2, continuous_driving_alerts: 1, incidents_company_fault: 1, claims_approved: 1 },
+  { id: 3, name: 'Lê Văn C', phone: '0901112223', license_number: '111222333444', license_class: 'B2', has_activity: true, completed_trips: 0, completed_as_primary: 0, completed_as_secondary: 0, partial_trips: 0, total_distance_km: 0, working_days: 0, overnight_count: 0, trip_run_hours: 0, on_time_rate: null, on_time_stops: 0, on_time_measured: 0, wait_over_limit: 0, continuous_driving_alerts: 0, incidents_company_fault: 0, claims_approved: 0 },
+  { id: 4, name: 'Phạm Văn D', phone: '0900000000', license_number: '999', license_class: 'C', has_activity: false, completed_trips: 0, total_distance_km: 0 }
 ];
 
 const roundTrip = async (wb) => {
@@ -88,7 +89,7 @@ describe('buildManagerReportWorkbook', () => {
 
   it('produces a valid .xlsx with the 4 report sheets', async () => {
     const wb = await roundTrip(buildManagerReportWorkbook(ExcelJS, { dashboardData: sampleDashboard, drivers: sampleDrivers, period: '2026-11' }));
-    assert.deepEqual(wb.worksheets.map((ws) => ws.name), ['Tổng quan', 'Doanh thu theo ngày', 'Sự cố theo loại', 'Hiệu suất tài xế']);
+    assert.deepEqual(wb.worksheets.map((ws) => ws.name), ['Tổng quan', 'Doanh thu theo ngày', 'Sự cố theo loại', 'Bảng công chuyến']);
   });
 
   it('writes KPI values as real numbers with currency / percent formats and the comparison', async () => {
@@ -132,18 +133,25 @@ describe('buildManagerReportWorkbook', () => {
     assert.equal(damage.getCell(3).value.result, 0.75);
   });
 
-  it('lists every driver with filters, frozen header and a total row', async () => {
-    const wb = await roundTrip(buildManagerReportWorkbook(ExcelJS, { dashboardData: sampleDashboard, drivers: sampleDrivers, period: '2026-11' }));
-    const ws = wb.getWorksheet('Hiệu suất tài xế');
+  it('lists drivers with trips as a payroll-input sheet (no money columns), filters, frozen header and totals', async () => {
+    const wb = await roundTrip(buildManagerReportWorkbook(ExcelJS, { dashboardData: sampleDashboard, drivers: sampleDrivers, driverSummary: { wait_limit_minutes: 45 }, period: '2026-11' }));
+    const ws = wb.getWorksheet('Bảng công chuyến');
+    const header = findRow(ws, 'STT');
+    const titles = header.values.filter(Boolean);
+    assert.ok(titles.includes('Lái phụ') && titles.includes('Ngày có chạy') && titles.includes('Chờ > 45 phút'));
+    assert.ok(!titles.some((t) => /Ước tính|bán kính|lương/i.test(String(t))), 'no pay / radius columns');
     const b = findRow(ws, 2);
     assert.equal(b.getCell(2).value, 'Trần Thị B');
-    assert.equal(b.getCell(9).value, 0.62);
-    assert.equal(findRow(ws, 3).getCell(9).value, '—', 'no on-time data shows a dash, not 0%');
+    assert.ok(!titles.some((t) => /đúng giờ/i.test(String(t))), 'no on-time columns (G47)');
+    assert.equal(b.getCell(14).value, 2, 'column 14 is "Chờ > N phút"');
+    assert.equal(b.getCell(15).value, 1, 'column 15 is "Chạm 4h"');
+    assert.equal(findRow(ws, 4), null, 'drivers without trips are left out');
     assert.ok(ws.autoFilter, 'header has filters');
     assert.equal(ws.views[0].state, 'frozen');
     const total = findRow(ws, 'Tổng cộng (3 tài xế)');
     assert.equal(total.getCell(6).value.result, 20);
-    assert.equal(total.getCell(8).value.result, 10300000);
+    assert.equal(total.getCell(8).value.result, 2);
+    assert.equal(total.getCell(10).value.result, 1357.5);
   });
 
   it('still builds a readable file when the period has no data', async () => {
@@ -151,6 +159,6 @@ describe('buildManagerReportWorkbook', () => {
     const wb = await roundTrip(buildManagerReportWorkbook(ExcelJS, { dashboardData: empty, drivers: [], period: '2026-12' }));
     assert.equal(wb.worksheets.length, 4);
     assert.ok(findRow(wb.getWorksheet('Doanh thu theo ngày'), 'Chưa có số liệu doanh thu trong kỳ.'));
-    assert.ok(findRow(wb.getWorksheet('Hiệu suất tài xế'), 'Chưa có dữ liệu tài xế trong kỳ.'));
+    assert.ok(findRow(wb.getWorksheet('Bảng công chuyến'), 'Chưa có dữ liệu tài xế trong kỳ.'));
   });
 });

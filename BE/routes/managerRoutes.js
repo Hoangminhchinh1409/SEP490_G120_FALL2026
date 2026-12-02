@@ -3,6 +3,7 @@ const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 
 const fleetController = require('../controllers/fleet');
 const oversightController = require('../controllers/oversight/oversightController');
+const payrollController = require('../controllers/oversight/payrollController');
 const incidentController = require('../controllers/incident');
 const tripController = require('../controllers/trip/tripController');
 const contractController = require('../controllers/contract/contractController');
@@ -69,6 +70,10 @@ router.patch('/orders/:id/reassign', requireManagerOrAdmin, oversightController.
 router.get('/dashboard/stats', requireManagerOrAdmin, oversightController.getDashboardStats);
 router.get('/dashboard/overview', requireManagerOrAdmin, oversightController.getDashboardStats);
 router.get('/drivers/performance', requireManagerOrAdmin, oversightController.getDriverPerformance);
+// Bảng lương tài xế (nháp, thử nghiệm — SRS_PLAN G49)
+router.get('/payroll', requireManagerOrAdmin, payrollController.getDriverPayroll);
+router.get('/payroll/policy', requireManagerOrAdmin, payrollController.getPayrollPolicy);
+router.put('/payroll/policy', requireManagerOrAdmin, payrollController.updatePayrollPolicy);
 
 // NHÓM 3: MAJOR INCIDENTS & COMPENSATION CLAIMS
 router.get('/incidents', incidentRead, incidentController.getIncidents);

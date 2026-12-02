@@ -33,6 +33,20 @@ export const managerApi = {
     }
   },
 
+  // Bảng lương tài xế nháp (thử nghiệm — SRS_PLAN G49)
+  getDriverPayroll: async (period, options = {}) => {
+    const params = new URLSearchParams({ period });
+    if (options?.refresh) params.set('refresh', '1');
+    return fetchWithAuth(`/manager/payroll?${params.toString()}`);
+  },
+
+  updatePayrollPolicy: async (policy) => {
+    return fetchWithAuth('/manager/payroll/policy', {
+      method: 'PUT',
+      body: JSON.stringify({ policy })
+    });
+  },
+
   // 2. Lấy danh sách đội xe & tài xế
   getVehicles: async () => {
     try {
