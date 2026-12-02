@@ -712,20 +712,25 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
 
   // Sheet 1 — Tổng hợp
   const ws = wb.addWorksheet('Lương tài xế (nháp)', { properties: { tabColor: { argb: 'FFB45309' } }, views: [{ showGridLines: false }] });
+  // [tiêu đề, độ rộng, khoá dữ liệu, định dạng, cộng tổng?]
   const COLS = [
     ['STT', 6],
     ['Tài xế', 26],
     ['SĐT', 13],
-    ['Ngày chạy', 10, 'working_days', NUM_FMT.int],
-    ['Lương ngày', 14, 'days_pay', NUM_FMT.vnd, true],
-    ['Chuyến tính công', 11],
-    ['Khoán chuyến', 14, 'trip_pay', NUM_FMT.vnd, true],
-    ['Đêm', 7, 'overnight_count', NUM_FMT.int],
+    ['Chuyến hoàn thành', 11, 'completed_trips', NUM_FMT.int, true],
+    ['Km tính lương', 13, 'total_distance_km', NUM_FMT.km, true],
+    ['Tiền km', 14, 'km_pay', NUM_FMT.vnd, true],
+    ['Chuyến huỷ sau khi chạy', 12, 'cancelled_trips', NUM_FMT.int, true],
+    ['Tiền chuyến huỷ', 14, 'cancelled_pay', NUM_FMT.vnd, true],
+    ['Đêm', 7, 'overnight_count', NUM_FMT.int, true],
     ['Phụ cấp đêm', 13, 'overnight_pay', NUM_FMT.vnd, true],
     ['Điều chỉnh (±)', 14, null, NUM_FMT.vnd, true],
     ['Tổng (nháp)', 15, null, NUM_FMT.vnd, true],
-    ['Cần xem', 30]
+    ['Cần xem', 34]
   ];
+  const ADJ_COL = 11;
+  const TOTAL_COL = 12;
+  const REVIEW_COL = 13;
   const LAST = COLS.length;
   ws.columns = COLS.map(([, width]) => ({ width }));
   let r = addBanner(ws, { title: 'BẢNG LƯƠNG TÀI XẾ (NHÁP)', subtitle: `Kỳ: ${periodLabel} · ${lines.length} tài xế`, meta, lastCol: LAST });
@@ -737,7 +742,7 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
 
   if (lines.length === 0) {
     ws.mergeCells(r, 1, r, LAST);
-    ws.getCell(r, 1).value = 'Không có tài xế nào có chuyến tính công trong kỳ.';
+    ws.getCell(r, 1).value = 'Không có tài xế nào có chuyến được trả tiền trong kỳ.';
     ws.getCell(r, 1).font = { name: FONT, size: 10, italic: true, color: { argb: COLORS.muted } };
   } else {
     const firstData = r;
@@ -747,6 +752,7 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
       const review = [
         l.incidents_company_fault ? `${l.incidents_company_fault} sự cố lỗi công ty` : null,
         l.claims_approved ? `${l.claims_approved} khiếu nại đã duyệt` : null,
+        l.missing_km_trips ? `${l.missing_km_trips} chuyến thiếu km kế hoạch` : null,
         l.span_anomaly_trips ? `${l.span_anomaly_trips} chuyến bất thường` : null,
         l.trips_without_actions ? `${l.trips_without_actions} chuyến không có thao tác của tài xế` : null
       ].filter(Boolean).join('; ');
@@ -757,20 +763,20 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
       row.getCell(3).value = l.phone || '';
       COLS.forEach(([, , key, fmt], idx) => {
         if (!key) return;
-        row.getCell(idx + 1).value = toNumber(l[key]);
-        row.getCell(idx + 1).numFmt = fmt;
+        const cell = row.getCell(idx + 1);
+        cell.value = toNumber(l[key]);
+        cell.numFmt = fmt;
+        if (fmt === NUM_FMT.int) cell.alignment = { horizontal: 'center' };
       });
-      row.getCell(6).value = (l.trips || []).length;
-      row.getCell(6).alignment = { horizontal: 'center' };
-      row.getCell(10).value = a;
-      row.getCell(10).numFmt = NUM_FMT.vnd;
+      row.getCell(ADJ_COL).value = a;
+      row.getCell(ADJ_COL).numFmt = NUM_FMT.vnd;
       // Tổng = công thức để kế toán sửa điều chỉnh thì tự cộng lại
-      row.getCell(11).value = { formula: `E${r}+G${r}+I${r}+J${r}`, result: toNumber(l.gross_pay) + a };
-      row.getCell(11).numFmt = NUM_FMT.vnd;
-      row.getCell(11).font = { name: FONT, size: 10, bold: true, color: { argb: COLORS.text } };
-      row.getCell(12).value = review;
+      row.getCell(TOTAL_COL).value = { formula: `F${r}+H${r}+J${r}+K${r}`, result: toNumber(l.gross_pay) + a };
+      row.getCell(TOTAL_COL).numFmt = NUM_FMT.vnd;
+      row.getCell(TOTAL_COL).font = { name: FONT, size: 10, bold: true, color: { argb: COLORS.text } };
+      row.getCell(REVIEW_COL).value = review;
       styleBodyRow(row, i, LAST);
-      if (review) applyStatus(row.getCell(12), 'warn');
+      if (review) applyStatus(row.getCell(REVIEW_COL), 'warn');
       r += 1;
     });
     const lastData = r - 1;
@@ -784,10 +790,11 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
       const letter = ws.getColumn(col).letter;
       let result = 0;
       if (key) result = lines.reduce((s, l) => s + toNumber(l[key]), 0);
-      else if (col === 10) result = lines.reduce((s, l) => s + adj(l.driver_id), 0);
+      else if (col === ADJ_COL) result = lines.reduce((s, l) => s + adj(l.driver_id), 0);
       else result = lines.reduce((s, l) => s + toNumber(l.gross_pay) + adj(l.driver_id), 0);
       total.getCell(col).value = { formula: `SUM(${letter}${firstData}:${letter}${lastData})`, result };
       total.getCell(col).numFmt = fmt;
+      if (fmt === NUM_FMT.int) total.getCell(col).alignment = { horizontal: 'center' };
     });
     styleTotalRow(total, LAST);
     ws.autoFilter = { from: { row: headerRowNum, column: 1 }, to: { row: lastData, column: LAST } };
@@ -798,17 +805,18 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
   const money = (v) => `${toNumber(v).toLocaleString('vi-VN')} đ`;
   addNotes(ws, r, [
     'BẢN NHÁP thử nghiệm: hệ thống chưa lưu, chưa duyệt, không chi trả; chưa gồm thuế TNCN / BHXH / hoàn ứng phí đường.',
-    `Lương ngày = Ngày chạy × ${money(policy.daily_wage)}. Phụ cấp đêm = Đêm × ${money(policy.overnight_allowance)}.`,
-    `Khoán chuyến: chuyến dưới ${toNumber(policy.short_trip_threshold_km)} km = ${money(policy.short_trip_flat)}/chuyến; từ ${toNumber(policy.short_trip_threshold_km)} km = km kế hoạch × ${money(policy.long_trip_rate_per_km)}/km. Lái phụ nhận ${toNumber(policy.secondary_share_percent)}%; thay tài xế giữa chuyến thì nhận theo tỷ lệ km đã chạy.`,
+    `Tiền km = km kế hoạch (VietMap) của chuyến hoàn thành × ${money(policy.rate_per_km)}/km. Thay tài xế giữa chuyến thì mỗi người tính phần km đã chạy.`,
+    `Chuyến bị huỷ sau khi tài xế đã bắt đầu chạy: ${money(policy.cancelled_trip_flat)}/chuyến. Lái phụ nhận ${toNumber(policy.secondary_share_percent)}% (cả tiền km và tiền chuyến huỷ).`,
+    `Phụ cấp đêm = số đêm chuyến kéo qua ngày × ${money(policy.overnight_allowance)}.`,
     'Điều chỉnh (±): Manager nhập tay (VD trừ lỗi tài xế sau khi xem cột "Cần xem"); tổng khoản trừ bồi thường không quá 30% lương tháng (Bộ luật Lao động 2019, Điều 102).'
   ], LAST);
   setupPrint(ws, { landscape: true, repeatRow: headerRowNum });
 
   // Sheet 2 — Chi tiết từng chuyến
-  const ds = wb.addWorksheet('Chi tiết khoán chuyến', { views: [{ showGridLines: false }] });
-  const DCOLS = [['Tài xế', 24], ['Mã chuyến', 16], ['Lộ trình', 40], ['Vai trò', 10], ['Km kế hoạch', 12], ['Km tính', 11], ['Loại', 12], ['Tỷ lệ nhận', 10], ['Thành tiền', 14]];
+  const ds = wb.addWorksheet('Chi tiết chuyến', { views: [{ showGridLines: false }] });
+  const DCOLS = [['Tài xế', 24], ['Mã chuyến', 16], ['Lộ trình', 40], ['Loại', 12], ['Vai trò', 10], ['Km kế hoạch', 12], ['Km tính', 11], ['Tỷ lệ nhận', 10], ['Thành tiền', 14]];
   ds.columns = DCOLS.map(([, width]) => ({ width }));
-  let dr = addBanner(ds, { title: 'CHI TIẾT KHOÁN CHUYẾN (NHÁP)', subtitle: `Kỳ: ${periodLabel}`, meta, lastCol: DCOLS.length });
+  let dr = addBanner(ds, { title: 'CHI TIẾT TIỀN TỪNG CHUYẾN (NHÁP)', subtitle: `Kỳ: ${periodLabel}`, meta, lastCol: DCOLS.length });
   ds.getRow(dr).values = DCOLS.map(([t]) => t);
   styleHeaderRow(ds.getRow(dr));
   dr += 1;
@@ -816,20 +824,22 @@ export const buildPayrollWorkbook = (ExcelJS, { payroll, adjustments = {}, expor
   lines.forEach((l) => {
     (l.trips || []).forEach((t) => {
       const row = ds.getRow(dr);
+      const cancelled = t.kind === 'CANCELLED';
       row.getCell(1).value = l.name || '';
       row.getCell(2).value = t.code || '';
       row.getCell(3).value = t.route || '';
-      row.getCell(4).value = ROLE_LABEL[t.role] || t.role || '';
-      row.getCell(5).value = toNumber(t.planned_distance_km);
-      row.getCell(5).numFmt = NUM_FMT.km;
-      row.getCell(6).value = toNumber(t.km);
+      row.getCell(4).value = cancelled ? 'Huỷ sau khi chạy' : 'Hoàn thành';
+      row.getCell(5).value = ROLE_LABEL[t.role] || t.role || '';
+      row.getCell(6).value = toNumber(t.planned_distance_km);
       row.getCell(6).numFmt = NUM_FMT.km;
-      row.getCell(7).value = t.tier === 'LONG' ? 'Theo km' : 'Theo chuyến';
+      row.getCell(7).value = cancelled ? '—' : toNumber(t.km);
+      if (!cancelled) row.getCell(7).numFmt = NUM_FMT.km;
       row.getCell(8).value = toNumber(t.share) * toNumber(t.role_factor);
       row.getCell(8).numFmt = '0%';
       row.getCell(9).value = toNumber(t.pay);
       row.getCell(9).numFmt = NUM_FMT.vnd;
       styleBodyRow(row, idx, DCOLS.length);
+      if (cancelled) applyStatus(row.getCell(4), 'warn');
       idx += 1;
       dr += 1;
     });

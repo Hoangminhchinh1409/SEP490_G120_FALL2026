@@ -266,16 +266,14 @@ export function determineIncidentStatus(incident = {}) {
   const isNeedInfo = isPending && (claimStatus === 'NEED_INFO' || rawStatus === 'IN_PROGRESS');
 
   let badge = { color: 'orange', label: 'Chờ Quản lý xét duyệt' };
-  if (isClosedRejected || (isRejected && isDone)) {
+  if (isClosedRejected || isRejected) {
     badge = { color: 'red', label: 'Đã từ chối bồi thường (Đóng)' };
   } else if (isClosedCompensated) {
     badge = { color: 'green', label: 'Đã hoàn tất (Đóng)' };
   } else if (isPaid) {
     badge = { color: 'cyan', label: 'Đã chi trả (Chờ khách xác nhận)' };
   } else if (isApproved) {
-    badge = { color: 'blue', label: 'Đã duyệt (Chờ chi trả)' };
-  } else if (isRejected) {
-    badge = { color: 'red', label: 'Đã từ chối (Chờ ĐPV gọi khách)' };
+    badge = { color: 'blue', label: 'Đã duyệt (Chờ khách xác nhận)' };
   } else if (isNeedInfo) {
     badge = { color: 'gold', label: 'Chờ bổ sung hồ sơ' };
   }

@@ -4,11 +4,11 @@ const { parsePeriodRange } = require('./managerKpiService');
 /**
  * Bảng lương tài xế (NHÁP — thử nghiệm, chốt 02/12, xem SRS_PLAN G49).
  *
- * Lương = Lương ngày × Ngày có chạy
- *       + Khoán chuyến (chuyến ngắn: đơn giá cố định / chuyến; chuyến dài: km × đơn giá/km;
- *                       lái phụ nhận % tiền khoán; thay tài xế giữa chuyến thì chia theo tỷ lệ km đã chạy)
+ * Lương = Tiền km: chuyến hoàn thành × km kế hoạch VietMap (phần tài xế chạy) × đơn giá/km
+ *       + Chuyến huỷ sau khi tài xế đã bắt đầu chạy × mức cố định (mặc định 500.000 đ)
  *       + Phụ cấp đêm × Đêm qua đêm
- * (Không có thưởng đúng giờ — chốt 02/12: giờ kế hoạch từng điểm không đủ tin cậy, SRS_PLAN G47.)
+ * Lái phụ nhận % (tiền km và tiền chuyến huỷ). Thay tài xế giữa chuyến: km theo chặng đã chạy.
+ * Đã bỏ: lương ngày, khoán chuyến ngắn theo chuyến (chốt 02/12), thưởng đúng giờ (SRS_PLAN G47).
  * Số liệu đầu vào lấy từ bảng công chuyến (driverPerformanceService). Hệ thống không chi trả,
  * không tính thuế / BHXH; khoản trừ vi phạm do Manager điều chỉnh tay (chưa lưu ở bản thử nghiệm).
  */
@@ -17,20 +17,18 @@ const POLICY_KEY = 'driver_payroll_policy';
 const MAX_MONEY = 50000000;
 
 const DEFAULT_POLICY = Object.freeze({
-  daily_wage: 200000,
-  short_trip_threshold_km: 100,
-  short_trip_flat: 150000,
-  long_trip_rate_per_km: 2000,
+  rate_per_km: 2000,
+  cancelled_trip_flat: 500000,
   secondary_share_percent: 40,
   overnight_allowance: 100000
 });
+// Tên trường cũ đã lưu trong system_settings → tên mới
+const LEGACY_KEYS = { rate_per_km: 'long_trip_rate_per_km' };
 
 // [min, max, nhãn] cho từng trường chính sách
 const POLICY_RULES = {
-  daily_wage: [0, MAX_MONEY, 'Lương ngày'],
-  short_trip_threshold_km: [1, 2000, 'Ngưỡng chuyến ngắn (km)'],
-  short_trip_flat: [0, MAX_MONEY, 'Đơn giá chuyến ngắn'],
-  long_trip_rate_per_km: [0, 1000000, 'Đơn giá km chuyến dài'],
+  rate_per_km: [0, 1000000, 'Đơn giá mỗi km'],
+  cancelled_trip_flat: [0, MAX_MONEY, 'Tiền chuyến bị huỷ sau khi đã chạy'],
   secondary_share_percent: [0, 100, 'Tỷ lệ lái phụ (%)'],
   overnight_allowance: [0, MAX_MONEY, 'Phụ cấp đêm']
 };
@@ -74,8 +72,9 @@ async function getPolicy() {
   const merged = { ...DEFAULT_POLICY };
   if (stored && typeof stored === 'object') {
     Object.entries(POLICY_RULES).forEach(([key, [min, max]]) => {
-      const num = Number(stored[key]);
-      if (Number.isInteger(num) && num >= min && num <= max) merged[key] = num;
+      const raw = stored[key] ?? (LEGACY_KEYS[key] ? stored[LEGACY_KEYS[key]] : undefined);
+      const num = Number(raw);
+      if (raw !== undefined && raw !== null && Number.isInteger(num) && num >= min && num <= max) merged[key] = num;
     });
   }
   return {
@@ -113,44 +112,57 @@ async function savePolicy(input, actor = {}) {
   return { policy, is_default: false, updated_time: now.toISOString() };
 }
 
-/** Tiền khoán của 1 chuyến cho 1 tài xế. */
+const roleFactorOf = (trip, policy) => (trip.role === 'SECONDARY' ? policy.secondary_share_percent / 100 : 1);
+
+/** Tiền của 1 chuyến hoàn thành cho 1 tài xế: km (phần tài xế chạy) × đơn giá/km × tỷ lệ vai trò. */
 function computeTripPay(trip, policy) {
   const planned = Number(trip.planned_distance_km) || 0;
   const km = Number(trip.km) || 0;
-  const isShort = planned <= 0 || planned < policy.short_trip_threshold_km;
-  const fullTripPay = isShort ? policy.short_trip_flat : planned * policy.long_trip_rate_per_km;
-  // Thay tài xế giữa chuyến: chỉ nhận phần km đã chạy
-  const share = planned > 0 ? Math.min(1, km / planned) : 1;
-  const roleFactor = trip.role === 'SECONDARY' ? policy.secondary_share_percent / 100 : 1;
+  const roleFactor = roleFactorOf(trip, policy);
   return {
-    tier: isShort ? 'SHORT' : 'LONG',
-    full_trip_pay: Math.round(fullTripPay),
-    share: Math.round(share * 1000) / 1000,
+    kind: 'COMPLETED',
+    share: planned > 0 ? Math.round(Math.min(1, km / planned) * 1000) / 1000 : 1,
     role_factor: roleFactor,
-    pay: Math.round(fullTripPay * share * roleFactor)
+    missing_km: !(planned > 0),
+    pay: Math.round(km * policy.rate_per_km * roleFactor)
+  };
+}
+
+/** Tiền của 1 chuyến bị huỷ sau khi tài xế đã bắt đầu chạy: mức cố định × tỷ lệ vai trò. */
+function computeCancelledTripPay(trip, policy) {
+  const roleFactor = roleFactorOf(trip, policy);
+  return {
+    kind: 'CANCELLED',
+    share: 1,
+    role_factor: roleFactor,
+    missing_km: false,
+    pay: Math.round(policy.cancelled_trip_flat * roleFactor)
   };
 }
 
 /** Phần tính thuần: bảng công (output của getDriverPerformance) + chính sách → bảng lương nháp. */
 function computePayroll(performance, policy) {
-  // Chỉ tài xế có chuyến tính công hoặc có ngày chạy trong kỳ
+  // Chỉ tài xế có chuyến được trả tiền trong kỳ
   const drivers = (performance?.drivers || []).filter((d) =>
-    d.has_activity && ((d.working_days || 0) > 0 || (d.trips || []).some((t) => t.counted)));
+    d.has_activity && (d.trips || []).some((t) => t.counted || t.cancelled_after_start));
   const lines = drivers.map((d) => {
     const tripLines = (d.trips || [])
-      .filter((t) => t.counted)
+      .filter((t) => t.counted || t.cancelled_after_start)
       .map((t) => ({
         id: t.id,
         code: t.code,
         route: t.route,
         completed_at: t.completed_at,
+        planned_start: t.planned_start,
         role: t.role,
         planned_distance_km: t.planned_distance_km,
         km: t.km,
-        ...computeTripPay(t, policy)
+        ...(t.counted ? computeTripPay(t, policy) : computeCancelledTripPay(t, policy))
       }));
-    const daysPay = (d.working_days || 0) * policy.daily_wage;
-    const tripPay = tripLines.reduce((acc, t) => acc + t.pay, 0);
+    const completedLines = tripLines.filter((t) => t.kind === 'COMPLETED');
+    const cancelledLines = tripLines.filter((t) => t.kind === 'CANCELLED');
+    const kmPay = completedLines.reduce((acc, t) => acc + t.pay, 0);
+    const cancelledPay = cancelledLines.reduce((acc, t) => acc + t.pay, 0);
     const overnightPay = (d.overnight_count || 0) * policy.overnight_allowance;
     return {
       driver_id: d.id,
@@ -158,22 +170,23 @@ function computePayroll(performance, policy) {
       phone: d.phone,
       license_number: d.license_number,
       license_class: d.license_class,
-      working_days: d.working_days || 0,
       overnight_count: d.overnight_count || 0,
-      completed_trips: d.completed_trips || 0,
+      completed_trips: completedLines.length,
       completed_as_secondary: d.completed_as_secondary || 0,
       partial_trips: d.partial_trips || 0,
       total_distance_km: d.total_distance_km || 0,
+      cancelled_trips: cancelledLines.length,
       // Thông tin để Manager cân nhắc điều chỉnh tay (không tự trừ tiền)
       incidents_company_fault: d.incidents_company_fault || 0,
       claims_approved: d.claims_approved || 0,
       continuous_driving_alerts: d.continuous_driving_alerts || 0,
       span_anomaly_trips: d.span_anomaly_trips || 0,
       trips_without_actions: d.trips_without_actions || 0,
-      days_pay: daysPay,
-      trip_pay: tripPay,
+      missing_km_trips: completedLines.filter((t) => t.missing_km).length,
+      km_pay: kmPay,
+      cancelled_pay: cancelledPay,
       overnight_pay: overnightPay,
-      gross_pay: daysPay + tripPay + overnightPay,
+      gross_pay: kmPay + cancelledPay + overnightPay,
       trips: tripLines
     };
   });
@@ -183,12 +196,15 @@ function computePayroll(performance, policy) {
     drivers: lines,
     summary: {
       driver_count: lines.length,
-      days_pay: sum('days_pay'),
-      trip_pay: sum('trip_pay'),
+      km_pay: sum('km_pay'),
+      cancelled_pay: sum('cancelled_pay'),
+      cancelled_trips: sum('cancelled_trips'),
+      total_distance_km: Math.round(sum('total_distance_km') * 10) / 10,
       overnight_pay: sum('overnight_pay'),
       gross_pay: sum('gross_pay'),
       drivers_need_review: lines.filter((l) =>
-        l.span_anomaly_trips > 0 || l.trips_without_actions > 0 || l.incidents_company_fault > 0 || l.claims_approved > 0).length
+        l.span_anomaly_trips > 0 || l.trips_without_actions > 0 || l.missing_km_trips > 0 ||
+        l.incidents_company_fault > 0 || l.claims_approved > 0).length
     }
   };
 }
@@ -221,6 +237,7 @@ module.exports = {
   getPolicy,
   savePolicy,
   computeTripPay,
+  computeCancelledTripPay,
   computePayroll,
   getPayroll
 };

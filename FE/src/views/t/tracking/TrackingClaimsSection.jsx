@@ -200,7 +200,9 @@ function ClaimCard({ claim, token, confirming, onConfirmMoneyReceived, onOpenSup
             ? 'Quý khách đã xác nhận nhận đủ tiền bồi thường.'
             : claim.close_method === 'AUTO_7_DAYS'
               ? 'Hệ thống tự đóng sau 7 ngày không có phản hồi.'
-              : 'Điều phối viên đã gọi điện thông báo kết quả cho Quý khách.'}
+              : claim.close_method === 'MANAGER_REJECTED'
+                ? 'Yêu cầu bồi thường đã bị từ chối và hồ sơ đã được đóng.'
+                : 'Điều phối viên đã gọi điện thông báo kết quả cho Quý khách.'}
           {claim.closed_at ? ` (${formatDateTime(claim.closed_at)})` : ''}
         </div>
       )}

@@ -181,7 +181,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
       : 'Điều 4.2 - Miễn trừ trách nhiệm theo Hợp đồng';
 
     updateData = {
-      status: 'REJECTED',
+      status: 'CLOSED_REJECTED',
       approved_amount: 0n,
       rejection_reason: rejectionReason,
       assessment_result: assessmentResult,
@@ -190,6 +190,8 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
       reviewed_by: reviewerBigId,
       reviewed_time: now,
       review_comment: String(payload.comment || rejectionReason).trim(),
+      closed_at: now,
+      close_method: 'MANAGER_REJECTED',
       updated_at: now
     };
   }
@@ -205,7 +207,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     const incidentSync = isNeedInfo
       ? { status: 'IN_PROGRESS', updated_at: now }
       : {
-          status: isApprove ? 'APPROVED' : 'REJECTED',
+          status: isApprove ? 'APPROVED' : 'CLOSED_REJECTED',
           approved_compensation_amount: updateData.approved_amount,
           rejection_reason: isApprove ? null : updateData.rejection_reason,
           contract_clause_ref: updateData.contract_clause_ref,
@@ -213,6 +215,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
           ...(updateData.outcome ? { goods_handling_method: updateData.outcome } : {}),
           resolved_by: reviewerBigId,
           resolved_time: now,
+          ...(!isApprove ? { closed_by: reviewerBigId, closed_at: now } : {}),
           updated_at: now
         };
     await prisma.incidents.update({
@@ -319,14 +322,14 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     console.warn('[claimService] decideClaim activity_logs warning:', logErr.message);
   }
 
-  // Nhắc Điều phối viên gọi điện thông báo khách hàng / bổ sung thông tin (BF-04)
+  // Thông báo cho Điều phối viên biết kết quả thẩm định
   await notifyDispatchers({
     claimId: numId,
     message: isNeedInfo
       ? `[${detailedAfter.claim_code}] Quản lý yêu cầu BỔ SUNG THÔNG TIN/CHỨNG TỪ cho đơn ${detailedAfter.order_code}: ${updateData.review_comment}`
       : isApprove
-      ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để mở khóa thanh toán.`
-      : `[${detailedAfter.claim_code}] Quản lý đã TỪ CHỐI bồi thường cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện thông báo lý do cho khách hàng (${detailedAfter.contact_phone || 'chưa có SĐT'}) và ghi nhận cuộc gọi để đóng hồ sơ.`
+      ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Đang chờ khách hàng xác nhận đã nhận tiền.`
+      : `[${detailedAfter.claim_code}] Quản lý đã TỪ CHỐI bồi thường và đóng hồ sơ cho đơn ${detailedAfter.order_code}.`
   });
 
   return {

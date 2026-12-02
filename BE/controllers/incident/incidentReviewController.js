@@ -329,8 +329,8 @@ const decideIncidentCompensation = async (req, res) => {
     const msg = isNeedInfo
       ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin.`
       : isApprove
-        ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${emailResult?.sent ? ` và gửi email tới ${emailResult.customer_email}` : ''} — Chờ Điều phối viên gọi điện khách hàng.`
-        : `Đã từ chối bồi thường${emailResult?.sent ? ` và gửi email thông báo tới ${emailResult.customer_email}` : ''} — Chờ Điều phối viên gọi điện thông báo khách hàng.`;
+        ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${emailResult?.sent ? ` và gửi email tới ${emailResult.customer_email}` : ''} — Đang chờ khách hàng xác nhận đã nhận tiền.`
+        : `Đã từ chối bồi thường${emailResult?.sent ? ` và gửi email thông báo tới ${emailResult.customer_email}` : ''} — Hồ sơ đã được đóng (kết thúc xử lý).`;
 
     return res.json({
       message: msg,
