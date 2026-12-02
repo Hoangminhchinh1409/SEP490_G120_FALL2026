@@ -214,7 +214,16 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       isCustomerContext: true,
       splitVehicles
     });
-  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues]);
+  }, [
+    totals.actualWeight,
+    totals.chargeableWeight,
+    cargoItems,
+    watchedValues?.vehicle_type_required,
+    watchedValues?.request_split_trucks,
+    watchedValues?.split_truck_count,
+    watchedValues?.split_target_vehicle,
+    watchedValues?.split_vehicles
+  ]);
 
   // Ước tính giá cước chính xác theo Biểu giá chuẩn ALS
   const hasBothLocations = Boolean(
