@@ -357,7 +357,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         message.error('Tổng khối lượng đơn hàng phải lớn hơn 0 kg.');
         return;
       }
-      // BR-01 / MSG52: form công khai tối đa 4.000 kg khối lượng thực; lô lớn hơn do Điều phối viên tạo trực tiếp
+      // BR-01 / MSG52: form công khai tối đa 30.000 kg (30 tấn) khối lượng thực; lô lớn hơn do Điều phối viên tạo trực tiếp
       if ((parseFloat(totals.actualWeight) || 0) > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG) {
         message.error(MSG52_TEXT);
         return;

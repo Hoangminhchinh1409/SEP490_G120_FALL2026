@@ -63,7 +63,7 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     });
   };
 
-  it('Wave 1: BR-01 rejects dangerous cargo, MSG52 rejects >4000kg, volumetric divisor is 5000, and 2FA lookup verifies order + phone/email', async () => {
+  it('Wave 1: BR-01 rejects dangerous cargo, MSG52 rejects >30000kg, volumetric divisor is 5000, and 2FA lookup verifies order + phone/email', async () => {
     const dangerousRes = orderCreationHelper.validateConsultationOrderInput({
       customer_name: 'Cong ty A',
       customer_phone: '0987654321',
@@ -92,7 +92,7 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
       pickup_location_id: 1,
       delivery_location_id: 2,
       cargo_name: 'May moc cong nghiep',
-      weight: 4500
+      weight: 30500
     });
     assert.ok(heavyRes.error);
     assert.equal(heavyRes.code, 'MSG52');

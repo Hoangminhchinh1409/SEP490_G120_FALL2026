@@ -63,7 +63,7 @@ describe('BUG-07/12/13 updateAgreedPrice', () => {
   });
 });
 
-describe('BUG-01 public form 4.000 kg limit (BR-01, MSG52)', () => {
+describe('BUG-01 public form 30.000 kg limit (BR-01, MSG52)', () => {
   const { validateConsultationOrderInput } = require('../controllers/order/orderCreationHelper');
   const base = {
     customer_name: 'TEST E2E Cong ty A', customer_phone: '0987654321', customer_email: 'a@example.com',
@@ -72,19 +72,19 @@ describe('BUG-01 public form 4.000 kg limit (BR-01, MSG52)', () => {
   };
   const withItems = (items) => validateConsultationOrderInput({ ...base, items });
 
-  it('accepts exactly 4.000 kg of actual weight across lines', () => {
+  it('accepts exactly 30.000 kg of actual weight across lines', () => {
     const res = withItems([
-      { cargo_name: 'Linh kien', weight: 1250, package_count: 2 },
-      { cargo_name: 'May moc', weight: 1500, package_count: 1 }
+      { cargo_name: 'Linh kien', weight: 10000, package_count: 2 },
+      { cargo_name: 'May moc', weight: 10000, package_count: 1 }
     ]);
     assert.equal(res.error, undefined, res.error);
-    assert.equal(res.totalActualWeight, 4000);
+    assert.equal(res.totalActualWeight, 30000);
   });
 
-  it('rejects anything above 4.000 kg with MSG52', () => {
-    const res = withItems([{ cargo_name: 'May moc', weight: 4000.5, package_count: 1 }]);
+  it('rejects anything above 30.000 kg with MSG52', () => {
+    const res = withItems([{ cargo_name: 'May moc', weight: 30000.5, package_count: 1 }]);
     assert.equal(res.code, 'MSG52');
-    const res2 = withItems([{ cargo_name: 'Thep', weight: 2001, package_count: 2 }]);
+    const res2 = withItems([{ cargo_name: 'Thep', weight: 15001, package_count: 2 }]);
     assert.equal(res2.code, 'MSG52');
   });
 });
@@ -144,7 +144,7 @@ describe('Consultation form input validation (01/12)', () => {
     assert.match(run({ items: [{ ...item, package_count: 10001 }] }).error, /tối đa 10\.000/);
     assert.match(run({ items: [{ ...item, package_count: 1e15 }] }).error, /tối đa/);
     assert.equal(run({ items: [{ ...item, weight: 0.1, package_count: 10000 }] }).error, undefined);
-    assert.equal(run({ items: [{ ...item, weight: 4001 }] }).code, 'MSG52');
+    assert.equal(run({ items: [{ ...item, weight: 30001 }] }).code, 'MSG52');
     assert.match(run({ items: [{ ...item, package_unit: 'Tấn' }] }).error, /Đơn vị tính/);
     assert.equal(run({ items: [{ ...item, package_unit: 'Thùng' }] }).items[0].package_unit, 'Thùng');
     assert.match(run({ items: [{ ...item, cargo_type: 'ABC' }] }).error, /Loại hàng/);

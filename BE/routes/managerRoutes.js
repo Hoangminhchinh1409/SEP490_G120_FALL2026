@@ -44,6 +44,8 @@ router.post('/trucks', requireManagerOrAdmin, fleetController.createTruck);
 router.put('/trucks/:id', requireManagerOrAdmin, fleetController.updateTruck);
 router.patch('/trucks/:id/status', requireManagerOrAdmin, fleetController.updateTruckStatus);
 router.delete('/trucks/:id', requireManagerOrAdmin, fleetController.deleteTruck);
+router.patch('/trucks/:id/odometer', requireManagerOrAdmin, fleetController.updateTruckOdometer);
+router.post('/trucks/:id/maintenance', requireManagerOrAdmin, fleetController.recordTruckMaintenance);
 
 router.post('/drivers', requireManagerOrAdmin, fleetController.createDriver);
 router.put('/drivers/:id', requireManagerOrAdmin, fleetController.updateDriverProfile);

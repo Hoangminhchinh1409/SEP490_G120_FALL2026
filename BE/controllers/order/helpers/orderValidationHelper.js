@@ -129,7 +129,7 @@ const containsDangerousCargo = (body = {}) => {
   return false;
 };
 
-const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
+const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 30000;
 const CONSULTATION_NOTES_MAX_LENGTH = 1000;
 const SPLIT_REASON_MAX_LENGTH = 255;
 const SPLIT_TRUCK_MIN = 2;
@@ -678,11 +678,11 @@ const validateConsultationOrderInput = (body = {}) => {
   if (effectiveWeight <= 0) {
     return { error: "Trọng lượng hàng hóa không hợp lệ (phải lớn hơn 0 kg)" };
   }
-  // BR-01 / MSG52: form công khai chỉ nhận tổng khối lượng thực ≤ 4.000 kg (chốt 01/12).
+  // BR-01 / MSG52: form công khai chỉ nhận tổng khối lượng thực ≤ 30.000 kg (30 tấn).
   // Đơn lớn hơn (tách nhiều xe, tới 500 tấn) do Dispatcher tạo trực tiếp qua validateDirectOrderInput.
   if (totalActualWeight > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG) {
     return {
-      error: "Đơn hàng trên 4.000 kg. Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.",
+      error: "Đơn hàng trên 30.000 kg (30 tấn). Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.",
       code: "MSG52",
     };
   }

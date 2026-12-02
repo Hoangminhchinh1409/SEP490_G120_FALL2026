@@ -1,5 +1,6 @@
 const prisma = require('../../config/prisma');
 const fleetService = require('../../services/fleetService');
+const truckMaintenanceService = require('../../services/fleet/truckMaintenanceService');
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require('../../utils/prismaHelper');
 const {
   normalizeDriverProfileStatus,
@@ -132,6 +133,13 @@ const getVehicles = async (req, res) => {
         status: t.status,
         is_inspection_expired: isInspectionExpired
       };
+    });
+
+    const maintenanceMap = await truckMaintenanceService.getMaintenanceMap(
+      new Map(formattedTrucks.map((t) => [String(t.id), t.status]))
+    );
+    formattedTrucks.forEach((t) => {
+      Object.assign(t, maintenanceMap.get(String(t.id)) || {});
     });
 
     const formattedDrivers = serializePrisma(driversResult || []).map((dp, idx) => {
@@ -457,6 +465,32 @@ const deleteTruck = async (req, res) => {
   }
 };
 
+// ==========================================
+// BẢO DƯỠNG ĐỊNH KỲ THEO SỐ KM
+// ==========================================
+
+const updateTruckOdometer = async (req, res) => {
+  try {
+    const bigId = toBigInt(req.params.id);
+    if (bigId === null) return res.status(404).json({ message: 'Không tìm thấy xe tải.' });
+    const result = await truckMaintenanceService.updateOdometer(bigId.toString(), req.body || {});
+    return res.json(result);
+  } catch (error) {
+    return sendSafeError(res, error, 'Lỗi khi cập nhật số km của xe', 'updateTruckOdometer');
+  }
+};
+
+const recordTruckMaintenance = async (req, res) => {
+  try {
+    const bigId = toBigInt(req.params.id);
+    if (bigId === null) return res.status(404).json({ message: 'Không tìm thấy xe tải.' });
+    const result = await truckMaintenanceService.recordMaintenance(bigId.toString(), req.body || {});
+    return res.status(201).json(result);
+  } catch (error) {
+    return sendSafeError(res, error, 'Lỗi khi ghi nhận bảo dưỡng', 'recordTruckMaintenance');
+  }
+};
+
 module.exports = {
   getFleetTrucks,
   createFleetTruck,
@@ -465,5 +499,7 @@ module.exports = {
   createTruck,
   updateTruck,
   updateTruckStatus,
-  deleteTruck
+  deleteTruck,
+  updateTruckOdometer,
+  recordTruckMaintenance
 };

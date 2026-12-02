@@ -5,9 +5,9 @@ export const CARGO_UNIT_MAX_LENGTH = 50;
 export const CARGO_DIMENSION_MAX_CM = 1200;
 export const DECLARED_VALUE_MAX_VND = 1000000000000;
 
-// Form công khai tối đa 4.000 kg (MSG52) nên 1 kiện cũng không thể nặng hơn; số kiện đủ rộng cho hàng nhỏ
+// Form công khai tối đa 30.000 kg (30 tấn, MSG52) nên 1 kiện cũng không thể nặng hơn; số kiện đủ rộng cho hàng nhỏ
 export const CARGO_PACKAGE_COUNT_MAX = 10000;
-export const CARGO_UNIT_WEIGHT_MAX_KG = 4000;
+export const CARGO_UNIT_WEIGHT_MAX_KG = 30000;
 
 export const CARGO_UNIT_OPTIONS = ['Kiện', 'Thùng', 'Hộp', 'Pallet', 'Bao', 'Cuộn', 'Chiếc', 'Bộ', 'Chuyến'];
 

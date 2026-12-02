@@ -16,7 +16,9 @@ const {
   createTruck,
   updateTruck,
   updateTruckStatus,
-  deleteTruck
+  deleteTruck,
+  updateTruckOdometer,
+  recordTruckMaintenance
 } = require('./fleetTruckController');
 const {
   getFleetDrivers,
@@ -69,6 +71,8 @@ module.exports = {
   updateTruck,
   updateTruckStatus,
   deleteTruck,
+  updateTruckOdometer,
+  recordTruckMaintenance,
   createDriver,
   updateDriverProfile,
 

@@ -17,9 +17,9 @@ import NumericInput from './NumericInput';
 
 const { Option } = Select;
 
-// BR-01 / MSG52: form công khai nhận tối đa 4.000 kg khối lượng thực (khớp BE orderCreationHelper)
-export const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 4000;
-export const MSG52_TEXT = 'Đơn hàng trên 4.000 kg. Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.';
+// BR-01 / MSG52: form công khai nhận tối đa 30.000 kg (30 tấn) khối lượng thực (khớp BE orderValidationHelper)
+export const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 30000;
+export const MSG52_TEXT = 'Đơn hàng trên 30.000 kg (30 tấn). Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.';
 
 const FieldError = ({ message }) =>
   message ? <div className="text-[10px] text-red-500 mt-0.5 leading-tight">{message}</div> : null;

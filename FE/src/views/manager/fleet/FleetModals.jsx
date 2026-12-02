@@ -1,5 +1,6 @@
 import React from 'react';
-import { Modal, Form, Input, Select, DatePicker } from 'antd';
+import { Modal, Form, Input, Select, DatePicker, Alert } from 'antd';
+import dayjs from 'dayjs';
 
 const positiveNumberRule = (label) => ({
   validator: (_, val) => {
@@ -41,13 +42,16 @@ export function FleetTruckModal({
   submitting,
   isReadOnly = false
 }) {
+  const watchedInspection = Form.useWatch('inspection_expiry', form);
+  const inspectionExpired = Boolean(watchedInspection) && dayjs(watchedInspection).isBefore(dayjs(), 'day');
+  const truckOnTrip = String(editingTruck?.status || '').trim().toUpperCase() === 'ON_TRIP';
   return (
     <Modal
       title={
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <span className="material-symbols-outlined text-blue-600">local_shipping</span>
           <span className="font-bold text-slate-900 text-base">
-            {editingTruck ? `Cập nhật thông tin Xe tải ${editingTruck.plate_number}` : 'Khai báo thông số Xe tải mới'}
+            {editingTruck ? `${isReadOnly ? 'Thông tin xe' : 'Sửa thông tin xe'} ${editingTruck.plate_number}` : 'Thêm xe tải mới'}
           </span>
         </div>
       }
@@ -61,7 +65,7 @@ export function FleetTruckModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Form.Item
             name="plate_number"
-            label={<span className="font-semibold text-slate-700">Biển số xe (Plate number - Bắt buộc)</span>}
+            label={<span className="font-semibold text-slate-700">Biển số xe</span>}
             rules={[{ required: true, message: 'Vui lòng nhập biển số xe' }, plateRule]}
           >
             <Input placeholder="VD: 29H-889.99" className="h-10 rounded-lg uppercase font-mono font-bold" />
@@ -180,13 +184,22 @@ export function FleetTruckModal({
           <Form.Item
             name="status"
             label={<span className="font-semibold text-slate-700">Trạng thái xe</span>}
-            rules={[{ required: true }]}
+            rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
+            extra={
+              truckOnTrip
+                ? 'Xe đang chạy chuyến — trạng thái sẽ tự cập nhật khi kết thúc chuyến.'
+                : inspectionExpired
+                  ? 'Đăng kiểm đã hết hạn nên không thể đặt Sẵn sàng.'
+                  : undefined
+            }
           >
             <Select
               className="h-10"
+              disabled={truckOnTrip}
               options={[
-                { value: 'AVAILABLE', label: 'Sẵn sàng' },
-                { value: 'MAINTENANCE', label: 'Bảo dưỡng' },
+                ...(truckOnTrip ? [{ value: 'ON_TRIP', label: 'Đang chạy chuyến' }] : []),
+                { value: 'AVAILABLE', label: 'Sẵn sàng', disabled: inspectionExpired },
+                { value: 'MAINTENANCE', label: 'Bảo dưỡng / Sửa chữa' },
                 { value: 'INACTIVE', label: 'Ngưng hoạt động' }
               ]}
             />
@@ -225,13 +238,16 @@ export function FleetDriverModal({
   submitting,
   isReadOnly = false
 }) {
+  const watchedExpiry = Form.useWatch('expiry', form);
+  const watchedDriverStatus = Form.useWatch('status', form);
+  const licenseExpired = Boolean(watchedExpiry) && dayjs(watchedExpiry).isBefore(dayjs(), 'day');
   return (
     <Modal
       title={
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <span className="material-symbols-outlined text-emerald-600">badge</span>
           <span className="font-bold text-slate-900 text-base">
-            {editingDriver ? `Hồ sơ Tài xế: ${editingDriver.name}` : 'Thêm mới Tài xế vào Đội xe'}
+            {editingDriver ? `Hồ sơ tài xế: ${editingDriver.full_name || editingDriver.name}` : 'Thêm tài xế mới'}
           </span>
         </div>
       }
@@ -310,6 +326,16 @@ export function FleetDriverModal({
         >
           <DatePicker className="w-full h-10 rounded-lg" format="DD/MM/YYYY" placeholder="Chọn ngày hết hạn" />
         </Form.Item>
+
+        {licenseExpired && watchedDriverStatus !== 'INACTIVE' && watchedDriverStatus !== 'RESTING' && (
+          <Alert
+            type="warning"
+            showIcon
+            className="mb-4"
+            title="Giấy phép lái xe đã hết hạn"
+            description="Tài xế không được lái xe khi GPLX hết hạn. Hãy cập nhật ngày hết hạn mới hoặc chuyển hồ sơ sang Tạm dừng."
+          />
+        )}
 
         {editingDriver && (
           <Form.Item

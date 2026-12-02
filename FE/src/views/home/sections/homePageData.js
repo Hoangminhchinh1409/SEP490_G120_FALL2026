@@ -155,7 +155,7 @@ export const FAQ_ITEMS = [
   {
     question: "Hệ thống nhận những loại hàng nào?",
     answer:
-      "Hàng nhập khẩu và xuất khẩu, tối đa 4.000 kg mỗi đơn. Hệ thống không nhận hàng nguy hiểm.",
+      "Hàng nhập khẩu và xuất khẩu, tối đa 30.000 kg (30 tấn) mỗi đơn. Hệ thống không nhận hàng nguy hiểm.",
   },
   {
     question: "Giá cước được chốt như thế nào?",

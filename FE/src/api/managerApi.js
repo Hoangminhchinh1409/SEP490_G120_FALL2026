@@ -438,6 +438,32 @@ export const managerApi = {
     }
   },
 
+  // Cập nhật số km trên đồng hồ / chu kỳ bảo dưỡng của xe
+  updateTruckOdometer: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/trucks/${id}/odometer`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) console.error('managerApi.updateTruckOdometer Error:', error);
+      throw error;
+    }
+  },
+
+  // Ghi nhận một lần bảo dưỡng đã hoàn thành
+  recordTruckMaintenance: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/trucks/${id}/maintenance`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) console.error('managerApi.recordTruckMaintenance Error:', error);
+      throw error;
+    }
+  },
+
   updateDriverProfile: async (id, payload) => {
     try {
       const data = await fetchWithAuth(`/manager/drivers/${id}`, {
