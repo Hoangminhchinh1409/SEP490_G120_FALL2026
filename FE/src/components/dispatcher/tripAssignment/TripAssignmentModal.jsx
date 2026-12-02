@@ -258,12 +258,8 @@ function TripAssignmentModalContent({
 
   const defaultOption = useMemo(() => {
     const available = filteredFleetOptions.find((o) => !o.disabled);
-    return (
-      available?.value ||
-      filteredFleetOptions[0]?.value ||
-      internalFleetOptions[0]?.value
-    );
-  }, [filteredFleetOptions, internalFleetOptions]);
+    return available?.value || undefined;
+  }, [filteredFleetOptions]);
 
   const [selectedTruckPlateState, setSelectedTruckPlate] =
     useState(defaultOption);
@@ -902,15 +898,11 @@ function TripAssignmentModalContent({
                               .map((s) => s?.driver_name)
                               .filter(Boolean),
                           );
-                          const matchingTrucks = trucks.filter(
+                          const selectableTrucks = trucks.filter(
                             (t) =>
                               !chosenOtherPlates.has(t.plate) &&
                               Math.abs((t.payload_kg || t.allowed_payload || 0) - slotSpec.maxPayloadKg) < 200,
                           );
-                          const selectableTrucks =
-                            matchingTrucks.length > 0
-                              ? matchingTrucks
-                              : trucks.filter((t) => !chosenOtherPlates.has(t.plate));
                           const selectableDrivers = drivers.filter(
                             (d) => !chosenOtherDrivers.has(d.name),
                           );
@@ -935,7 +927,12 @@ function TripAssignmentModalContent({
                                   </span>
                                   <Select
                                     className="w-full text-xs"
-                                    placeholder={`Chọn ${slotSpec.shortLabel}...`}
+                                    placeholder={
+                                      selectableTrucks.length > 0
+                                        ? `Chọn ${slotSpec.shortLabel}...`
+                                        : `Hết ${slotSpec.shortLabel} trống`
+                                    }
+                                    notFoundContent={`Không còn ${slotSpec.shortLabel} khả dụng trong đội xe nội bộ`}
                                     value={currentSlot.truck_plate}
                                     onChange={(val) =>
                                       setSplitSlotAssignments((prev) => {

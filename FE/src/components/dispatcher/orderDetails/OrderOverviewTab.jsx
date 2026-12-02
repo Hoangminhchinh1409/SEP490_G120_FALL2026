@@ -773,9 +773,19 @@ export default function OrderOverviewTab({
           <div className="space-y-2">
             {order.items.map((item, idx) => {
               const count = Number(item.package_count || item.quantity) || 1;
-              const unitW = Number(item.weight) || 0;
-              const totalW = unitW * count;
-              const unit = item.package_unit || item.package_type || 'Kiện';
+              const rawTotalW = Number(item.actual_weight_kg ?? item.total_weight_kg ?? item.weight_kg ?? 0);
+              const rawUnitW = Number(item.weight_per_unit ?? item.weight ?? 0);
+              let totalW = rawTotalW > 0 ? rawTotalW : (rawUnitW > 0 ? rawUnitW * count : 0);
+              if (totalW <= 0 && order.items.length === 1) {
+                totalW = Number(order.weight || order.weight_kg || 0);
+              }
+              const unitW =
+                rawUnitW > 0
+                  ? rawUnitW
+                  : count > 0 && totalW > 0
+                    ? Math.round((totalW / count) * 10) / 10
+                    : 0;
+              const unit = item.package_unit || item.package_type || item.unit || 'Kiện';
               const l = item.length_cm || item.length || 0;
               const w = item.width_cm || item.width || 0;
               const h = item.height_cm || item.height || 0;

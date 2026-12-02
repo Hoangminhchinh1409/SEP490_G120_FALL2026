@@ -28,9 +28,9 @@ const uploadContractFile = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
 
-    // Đơn đặt qua Website bắt buộc khách hàng tự ký & tải bản scan hợp đồng qua link gửi trong Email
+    // Đơn đặt qua Website bắt buộc khách hàng tự ký & tải bản scan hợp đồng qua link gửi trong Email (chỉ chặn Điều phối, vẫn cho phép Khách tải lên qua customerUploadContractFile)
     const srcNorm = String(currentOrder.source || '').trim().toUpperCase();
-    if (srcNorm === 'WEB' || srcNorm === 'HOMEPAGE') {
+    if (!req._isCustomerContractUpload && (srcNorm === 'WEB' || srcNorm === 'HOMEPAGE')) {
       return res.status(403).json({
         message: 'Đơn đặt qua Website bắt buộc khách hàng tự ký và tải bản scan hợp đồng PDF qua link gửi trong Email. Vui lòng gửi Email Hợp đồng cho khách hàng!'
       });
@@ -419,6 +419,7 @@ const customerUploadContractFile = async (req, res) => {
       return res.status(404).json({ message: 'Liên kết đơn hàng không hợp lệ hoặc đã hết hạn.' });
     }
     req.params.id = String(order.id);
+    req._isCustomerContractUpload = true;
     return uploadContractFile(req, res);
   } catch (err) {
     console.error('customerUploadContractFile Error:', err);
