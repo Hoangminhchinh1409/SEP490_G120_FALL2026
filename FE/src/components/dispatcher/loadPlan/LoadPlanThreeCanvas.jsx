@@ -10,7 +10,8 @@ export function LoadPlanThreeCanvas({
   setSelectedBlockId,
   onResetViewRef,
   canEditLayout = false,
-  onMoveBlock = null
+  onMoveBlock = null,
+  isDark = false
 }) {
   const containerRef = useRef(null);
   const sceneRef = useRef(null);
@@ -29,6 +30,12 @@ export function LoadPlanThreeCanvas({
   }, [canEditLayout, onMoveBlock, visibleBlocks]);
 
   useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(isDark ? 0x0b1730 : 0xf1f5f9);
+    }
+  }, [isDark]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
@@ -37,7 +44,7 @@ export function LoadPlanThreeCanvas({
 
     // 1. Tạo Scene & Phông nền sáng tương phản cao
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf1f5f9); // Nền xám xanh sáng làm nổi khối
+    scene.background = new THREE.Color(isDark ? 0x0b1730 : 0xf1f5f9); // Nền tối cho Driver Dark Mode hoặc sáng cho Dispatcher/Light
     sceneRef.current = scene;
 
     // 2. Camera phối cảnh góc nhìn sắc nét
@@ -343,6 +350,12 @@ export function LoadPlanThreeCanvas({
   }, [truck?.length_cm, truck?.width_cm, truck?.height_cm]);
 
   // Vẽ các khối kiện hàng 3D khi visibleBlocks hoặc selectedBlockId thay đổi
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(isDark ? 0x0b1730 : 0xf1f5f9);
+    }
+  }, [isDark]);
+
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;

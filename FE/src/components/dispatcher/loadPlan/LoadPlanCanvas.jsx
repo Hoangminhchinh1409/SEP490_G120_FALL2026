@@ -37,7 +37,8 @@ export function LoadPlanCanvas({
   setCameraAngle,
   onResetViewRef,
   canEditLayout = false,
-  onMoveBlock = null
+  onMoveBlock = null,
+  isDark = false
 }) {
   const svgW = 740;
   const svgH = 340;
@@ -53,6 +54,7 @@ export function LoadPlanCanvas({
         onResetViewRef={onResetViewRef}
         canEditLayout={canEditLayout}
         onMoveBlock={onMoveBlock}
+        isDark={isDark}
       />
     );
   }
