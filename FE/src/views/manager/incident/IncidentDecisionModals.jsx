@@ -13,7 +13,6 @@ export default function IncidentDecisionModals({
   setRejectionReason,
   contactHotline,
   setContactHotline,
-  onPreviewRejectionEmail,
   isRequestInfoModalOpen,
   setIsRequestInfoModalOpen,
   handleConfirmRequestMoreInfo,
@@ -83,17 +82,6 @@ export default function IncidentDecisionModals({
               onChange={(e) => setContactHotline(e.target.value)}
               className="h-10 rounded-xl text-xs font-mono font-bold"
             />
-          </div>
-
-          <div className="pt-1 flex justify-end">
-            <button
-              type="button"
-              onClick={onPreviewRejectionEmail}
-              className="h-8.5 px-3.5 rounded-xl bg-red-50 hover:bg-red-100 text-error font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer border border-red-200 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[16px]">mail</span>
-              <span>Xem trước bản Email Từ chối sẽ gửi khách</span>
-            </button>
           </div>
         </div>
       </Modal>

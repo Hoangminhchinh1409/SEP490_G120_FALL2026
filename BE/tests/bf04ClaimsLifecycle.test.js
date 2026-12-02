@@ -261,7 +261,8 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
           amount: 800000,
           reason: '[UNIT_TEST] Valid guest claim within 14 days',
           submitted_by_name: 'Unit Test Guest',
-          submitted_by_phone: '0909998888'
+          submitted_by_phone: '0909998888',
+          evidence_photos: ['https://res.cloudinary.com/demo/image/upload/sample.jpg']
         });
         createdClaimIds.push(guestClaim.id);
         assert.equal(guestClaim.status, 'PENDING');

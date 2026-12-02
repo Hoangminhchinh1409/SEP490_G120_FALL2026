@@ -21,7 +21,6 @@ import IncidentEvidenceSection from './IncidentEvidenceSection';
 import IncidentCompensationForm from './IncidentCompensationForm';
 import IncidentDecisionModals from './IncidentDecisionModals';
 import IncidentContractViewerModal from './IncidentContractViewerModal';
-import IncidentEmailPreviewModal from './IncidentEmailPreviewModal';
 
 export default function MajorIncidentDetailModal({
   open,
@@ -52,9 +51,6 @@ export default function MajorIncidentDetailModal({
   const [isRequestInfoModalOpen, setIsRequestInfoModalOpen] = useState(false);
   const [isContractViewerOpen, setIsContractViewerOpen] = useState(false);
   const [contractViewerTab, setContractViewerTab] = useState('FRAMEWORK'); // 'FRAMEWORK' | 'ORDER_TRIP'
-  const [isEmailPreviewOpen, setIsEmailPreviewOpen] = useState(false);
-  const [emailPreviewType, setEmailPreviewType] = useState('APPROVAL'); // 'APPROVAL' | 'REJECTION'
-  const [sendingEmail, setSendingEmail] = useState(false);
 
   // Rejection modal inputs (Mục 15)
   const [rejectionReason, setRejectionReason] = useState('');
@@ -484,46 +480,6 @@ export default function MajorIncidentDetailModal({
     }
   };
 
-  // Gửi trực tiếp hoặc gửi lại Email thông báo tới Khách hàng
-  const handleSendEmailToCustomer = async () => {
-    if (!customerEmailDisplay) {
-      message.warning('Đơn hàng chưa có email khách hàng để gửi thông báo.');
-      return;
-    }
-    try {
-      setSendingEmail(true);
-      const incId = currentData.id || currentData.raw_id;
-      const res = await managerApi.sendIncidentEmail(incId, {
-        email_type: emailPreviewType,
-        approved_amount: compensationAmount,
-        damage_percentage: damagePercentage,
-        goods_handling_method: goodsHandlingMethod,
-        contract_clause_ref: emailPreviewType === 'REJECTION' ? rejectionClause : contractClauseRef,
-        survey_org_report: surveyOrgReport,
-        survey_report_file_url: surveyReportFileUrl,
-        resolution_note: resolutionNote,
-        rejection_reason: rejectionReason || currentData.rejection_reason || resolutionNote,
-        contact_hotline: contactHotline
-      });
-      message.success(res?.message || `Đã gửi email thông báo tới ${customerEmailDisplay} thành công!`);
-      if (res?.email_result?.sent) {
-        setDetail((prev) => ({
-          ...(prev || currentData),
-          email_sent: true,
-          customer_email: res.email_result.customer_email || customerEmailDisplay,
-          email_sent_at: res.email_result.email_sent_at || new Date().toISOString(),
-          email_type: res.email_result.email_type || emailPreviewType
-        }));
-      }
-      onSuccess?.();
-    } catch (error) {
-      console.error('Lỗi gửi email cho khách hàng:', error);
-      message.error(error.message || 'Không thể gửi email tới khách hàng');
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
   return (
     <>
       <Modal
@@ -686,10 +642,6 @@ export default function MajorIncidentDetailModal({
         setRejectionReason={setRejectionReason}
         contactHotline={contactHotline}
         setContactHotline={setContactHotline}
-        onPreviewRejectionEmail={() => {
-          setEmailPreviewType('REJECTION');
-          setIsEmailPreviewOpen(true);
-        }}
         isRequestInfoModalOpen={isRequestInfoModalOpen}
         setIsRequestInfoModalOpen={setIsRequestInfoModalOpen}
         handleConfirmRequestMoreInfo={handleConfirmRequestMoreInfo}
@@ -722,36 +674,6 @@ export default function MajorIncidentDetailModal({
         currentData={currentData}
       />
 
-      {/* MODAL XEM TRƯỚC THIẾT KẾ EMAIL GỬI KHÁCH HÀNG */}
-      <IncidentEmailPreviewModal
-        open={isEmailPreviewOpen}
-        onClose={() => setIsEmailPreviewOpen(false)}
-        emailPreviewType={emailPreviewType}
-        setEmailPreviewType={setEmailPreviewType}
-        isReadOnly={isReadOnly}
-        sendingEmail={sendingEmail}
-        onSendEmail={handleSendEmailToCustomer}
-        currentData={currentData}
-        customerEmailDisplay={customerEmailDisplay}
-        compensationAmount={compensationAmount}
-        incidentCode={incidentCode}
-        orderCode={orderCode}
-        customerName={customerName}
-        contactPerson={contactPerson}
-        goodsHandlingMethod={goodsHandlingMethod}
-        contractClauseRef={contractClauseRef}
-        claimCode={claimCode}
-        tripCode={tripCode}
-        incidentTitle={incidentTitle}
-        cargoDescription={cargoDescription}
-        declaredValue={declaredValue}
-        damagePercentage={damagePercentage}
-        surveyOrgReport={surveyOrgReport}
-        resolutionNote={resolutionNote}
-        contactHotline={contactHotline}
-        rejectionClause={rejectionClause}
-        rejectionReason={rejectionReason}
-      />
     </>
   );
 }
