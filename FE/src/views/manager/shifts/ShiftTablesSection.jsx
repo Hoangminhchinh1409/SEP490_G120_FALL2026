@@ -201,7 +201,7 @@ export default function ShiftTablesSection({
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
             <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700">
-              🟢 Sẵn sàng: {okCount}
+              🟢 Còn giờ lái: {okCount}
             </span>
             <span className="px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800">
               ⚠️ Sắp chạm trần: {warnCount}
@@ -304,7 +304,7 @@ export default function ShiftTablesSection({
                           </Tag>
                         ) : (
                           <Tag color="success" className="font-bold !m-0">
-                            🟢 Sẵn sàng nhận chuyến
+                            🟢 Còn giờ lái
                           </Tag>
                         )}
                       </td>
