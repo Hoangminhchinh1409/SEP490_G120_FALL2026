@@ -25,8 +25,6 @@ import OrderFormPricingSection from './OrderFormPricingSection';
 import OrderFormDocumentsSection from './OrderFormDocumentsSection';
 import { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
 
-const CUSTOMS_SERVICE_FEE = 500000; // Phí dịch vụ làm thủ tục hải quan hộ (VNĐ)
-
 const OrderFormModal = ({ open, onCancel, onSubmit }) => {
   const [form] = Form.useForm();
   const [dbLocations, setDbLocations] = useState([]);
@@ -36,9 +34,6 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
   const [deliveryMode, setDeliveryMode] = useState('CUSTOM');
   const [selectedPickupPreset, setSelectedPickupPreset] = useState(undefined);
   const [selectedDeliveryPreset, setSelectedDeliveryPreset] = useState(undefined);
-
-  // Tích chọn làm thủ tục hải quan hộ
-  const [customsServiceRequired, setCustomsServiceRequired] = useState(false);
 
   const [pickupCoords, setPickupCoords] = useState(null);
   const [deliveryCoords, setDeliveryCoords] = useState(null);
@@ -336,19 +331,13 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
       timeSlot: watchedValues?.operating_time_slot || 'FULL_DAY',
       pickupAddress: watchedValues?.pickup_address || '',
       deliveryAddress: watchedValues?.delivery_address || '',
-      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true,
-      customsServiceRequired: customsServiceRequired
+      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true
     });
   }, [
     hasBothLocations,
     routeInfo.distanceKm,
     totals.chargeableWeight,
-    watchedValues?.vehicle_type_required,
-    watchedValues?.operating_time_slot,
-    watchedValues?.pickup_address,
-    watchedValues?.delivery_address,
-    watchedValues?.loading_unloading_required,
-    customsServiceRequired
+    watchedValues
   ]);
 
   const estimatedBaselineRate = estimatedPricing.totalRate || 0;
@@ -479,7 +468,6 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
     const defaultAlsId = defaultAls ? (defaultAls.raw_id || defaultAls.id) : undefined;
     setSelectedPickupPreset(defaultAlsId);
     setSelectedDeliveryPreset(defaultAlsId);
-    setCustomsServiceRequired(false);
     setCargoErrors({});
     onCancel();
   };
@@ -491,12 +479,12 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
         message.error('Vui lòng kiểm tra lại thông tin hàng hóa còn trống hoặc chưa hợp lệ!');
         return;
       }
-      // Validate tải trọng: Tổng tải trọng thực tế hoặc tải trọng quy đổi tính cước không được vượt quá tải trọng xe
+      // Validate tải trọng: Nếu đi 1 xe thì kiểm tra tải trọng 1 xe; nếu tách N xe thì kiểm tra theo tổng sức chứa N xe ở vehicleRecommendation
       const selectedVehicleKey = fieldValues.vehicle_type_required || 'TRUCK_2.5T';
       const vehicleSpec = getVehicleSpecByKey(selectedVehicleKey);
       const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
 
-      if (vehicleSpec && effectiveWeight > vehicleSpec.maxPayloadKg) {
+      if (!fieldValues.request_split_trucks && vehicleSpec && effectiveWeight > vehicleSpec.maxPayloadKg) {
         const recommendedName = vehicleRecommendation?.recommendedSpec?.label || 'loại xe có tải trọng lớn hơn';
         message.error(
           `Lô hàng (${effectiveWeight.toLocaleString('vi-VN')} kg) vượt quá tải trọng tối đa của ${vehicleSpec.label} (${vehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg). Vui lòng chọn ${recommendedName} phù hợp hơn!`
@@ -504,10 +492,12 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
         return;
       }
 
-      // Validate kích thước lòng thùng & thể tích xếp hàng 3D: Không cho phép chọn loại xe quá nhỏ không thể xếp vừa toàn bộ kiện hàng
+      // Validate kích thước lòng thùng & thể tích xếp hàng 3D (hỗ trợ cả đơn 1 xe và đơn tách N xe)
       if (vehicleRecommendation && vehicleRecommendation.status === 'UNDER_CAPACITY') {
         message.error(
-          `Loại xe đã chọn (${vehicleRecommendation.customerSpec.label}) không đủ không gian chứa toàn bộ các kiện hàng. Vui lòng chọn ${vehicleRecommendation.recommendedSpec.label} để đảm bảo xếp đủ hàng!`
+          vehicleRecommendation.isMultiTruck
+            ? vehicleRecommendation.reason
+            : `Loại xe đã chọn (${vehicleRecommendation.customerSpec.label}) không đủ không gian chứa toàn bộ các kiện hàng. Vui lòng chọn ${vehicleRecommendation.recommendedSpec.label} để đảm bảo xếp đủ hàng!`
         );
         return;
       }
@@ -567,8 +557,8 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
         flight_datetime: fieldValues.flight_datetime || null,
         export_pickup_suggestion: exportPickupSuggestion?.latestPickupFormatted || null,
         shipping_direction: shippingDirection,
-        customs_service_required: customsServiceRequired,
-        customs_fee: customsServiceRequired ? CUSTOMS_SERVICE_FEE : 0,
+        customs_service_required: false,
+        customs_fee: 0,
         items: cargoItems,
         cargo_name: cargoDescription,
         cargo_type: primaryItem.cargo_type || 'GENERAL',
@@ -588,12 +578,19 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
         estimated_baseline_rate: estimatedBaselineRate,
         documents: documents,
         request_split_trucks: Boolean(fieldValues.request_split_trucks),
-        split_details: fieldValues.request_split_trucks ? {
-          split_count: fieldValues.split_truck_count || 2,
-          vehicle_target: fieldValues.split_target_vehicle || 'TRUCK_2.5T',
-          vehicle_target_label: getVehicleSpecByKey(fieldValues.split_target_vehicle || 'TRUCK_2.5T')?.label || fieldValues.split_target_vehicle || 'Xe tải 2.5 tấn',
-          reason: fieldValues.split_reason || 'Đường kho hẹp/cấm xe tải lớn'
-        } : null,
+        split_details: fieldValues.request_split_trucks ? (() => {
+          const cnt = Math.max(2, Math.min(10, Number(fieldValues.split_truck_count) || 2));
+          const fallbackVeh = fieldValues.split_target_vehicle || 'TRUCK_2.5T';
+          const rawList = Array.isArray(fieldValues.split_vehicles) ? fieldValues.split_vehicles : [];
+          const splitVehicles = Array.from({ length: cnt }, (_, idx) => rawList[idx] || fallbackVeh);
+          return {
+            split_count: cnt,
+            vehicle_target: splitVehicles[0] || fallbackVeh,
+            split_vehicles: splitVehicles,
+            vehicle_target_label: splitVehicles.map((k, idx) => `Xe ${idx + 1}: ${getVehicleSpecByKey(k)?.shortLabel || k}`).join(', '),
+            reason: fieldValues.split_reason || 'Đường kho hẹp/cấm xe tải lớn'
+          };
+        })() : null,
         created_at: new Date().toISOString()
       });
       handleReset();
@@ -700,8 +697,6 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
         />
 
         <OrderFormPricingSection
-          customsServiceRequired={customsServiceRequired}
-          setCustomsServiceRequired={setCustomsServiceRequired}
           estimatedPricing={estimatedPricing}
           estimatedBaselineRate={estimatedBaselineRate}
           routeInfo={routeInfo}
@@ -745,7 +740,6 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
           weight: parseFloat(totals.actualWeight) || 0,
           chargeable_weight: parseFloat(totals.chargeableWeight) || 0,
           package_count: totals.totalCount || 0,
-          customs_service_required: customsServiceRequired,
           items: cargoItems
         }}
         onApplyRecommendations={handleApplyAssistantDocs}

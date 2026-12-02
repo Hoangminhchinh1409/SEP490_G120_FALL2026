@@ -1,8 +1,24 @@
 import React from 'react';
-import { Form, Input, Select, Button, Checkbox } from 'antd';
+import { Form, Input, InputNumber, Select, Button, Checkbox } from 'antd';
 import { Truck, Split, Info } from 'lucide-react';
 
 const { Option } = Select;
+
+const renderSplitVehicleOptions = () => (
+  <>
+    <Option value="VAN_500KG">Xe Van 500kg</Option>
+    <Option value="TRUCK_1.25T">Xe tải 1.25 tấn</Option>
+    <Option value="TRUCK_1.9T">Xe tải 1.9 tấn</Option>
+    <Option value="TRUCK_2.5T">Xe tải 2.5 tấn</Option>
+    <Option value="TRUCK_3.5T">Xe tải 3.5 tấn</Option>
+    <Option value="TRUCK_5T">Xe tải 5 tấn</Option>
+    <Option value="TRUCK_8T">Xe tải 8 tấn</Option>
+    <Option value="TRUCK_15T">Xe tải 15 tấn</Option>
+    <Option value="CONTAINER_20DC">Container 20ft</Option>
+    <Option value="CONTAINER_40GP">Container 40ft GP</Option>
+    <Option value="CONTAINER_40HC">Container 40ft HC</Option>
+  </>
+);
 
 export default function OrderFormVehicleSection({
   shippingDirection,
@@ -102,7 +118,9 @@ export default function OrderFormVehicleSection({
                 </div>
               )}
             </div>
-            {form && vehicleRecommendation.recommendedVehicleKey !== (watchedValues?.vehicle_type_required || 'TRUCK_2.5T') && (
+            {form &&
+              !vehicleRecommendation.isMultiTruck &&
+              vehicleRecommendation.recommendedVehicleKey !== (watchedValues?.vehicle_type_required || 'TRUCK_2.5T') && (
               <Button
                 size="small"
                 type="primary"
@@ -116,14 +134,14 @@ export default function OrderFormVehicleSection({
           </div>
         )}
 
-        {/* TUỲ CHỌN TÁCH SANG NHIỀU XE TẢI NHỎ KHI TẠO ĐƠN TRỰC TIẾP */}
-        <div className="mt-3 p-3 bg-gradient-to-r from-indigo-50/80 to-purple-50/60 rounded-xl border border-indigo-200 space-y-2.5">
+        {/* TUỲ CHỌN TÁCH NHIỀU XE (ĐỒNG BỘ VỚI FORM KHÁCH HÀNG) */}
+        <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-indigo-200 space-y-2.5">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <Form.Item name="request_split_trucks" valuePropName="checked" className="mb-0">
               <Checkbox className="text-xs font-bold text-indigo-950">
                 <span className="flex items-center gap-1.5">
                   <Split size={14} className="text-indigo-600 inline" />
-                  Yêu cầu chia đi nhiều xe tải nhỏ (Đường/kho khách hẹp, cấm xe tải lớn)
+                  Yêu cầu tách nhiều xe
                 </span>
               </Checkbox>
             </Form.Item>
@@ -131,69 +149,109 @@ export default function OrderFormVehicleSection({
 
           <Form.Item
             noStyle
-            shouldUpdate={(prev, cur) => prev.request_split_trucks !== cur.request_split_trucks}
+            shouldUpdate={(prev, cur) =>
+              prev.request_split_trucks !== cur.request_split_trucks ||
+              prev.split_truck_count !== cur.split_truck_count ||
+              prev.split_target_vehicle !== cur.split_target_vehicle
+            }
           >
             {({ getFieldValue }) => {
               const isSplitting = getFieldValue('request_split_trucks');
               if (!isSplitting) return null;
+              const splitCnt = Math.max(2, Math.min(10, Number(getFieldValue('split_truck_count')) || 2));
+              const defaultVeh = getFieldValue('split_target_vehicle') || 'TRUCK_2.5T';
 
               return (
                 <div className="pt-2 border-t border-indigo-150 space-y-2.5 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <Form.Item
-                      label={<span className="text-xs font-semibold">Loại xe tải nhỏ dự kiến:</span>}
+                      label={<span className="text-xs font-semibold">Số lượng xe cần tách:</span>}
+                      name="split_truck_count"
+                      initialValue={2}
+                      rules={[
+                        { required: true, message: 'Nhập số xe cần tách' },
+                        {
+                          validator: (_, v) =>
+                            v === null || v === undefined || (Number(v) >= 2 && Number(v) <= 10)
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Số xe từ 2 đến 10'))
+                        }
+                      ]}
+                      className="mb-0"
+                    >
+                      <InputNumber min={2} max={10} className="w-full text-xs" />
+                    </Form.Item>
+
+                    <Form.Item
+                      label={<span className="text-xs font-semibold">Loại xe mặc định áp nhanh:</span>}
                       name="split_target_vehicle"
                       initialValue="TRUCK_2.5T"
                       className="mb-0"
                     >
-                      <Select className="text-xs w-full">
-                        <Option value="TRUCK_1.25T">🚐 Xe tải 1.25 tấn</Option>
-                        <Option value="TRUCK_1.5T">🚐 Xe tải 1.5 tấn</Option>
-                        <Option value="TRUCK_2.5T">🚛 Xe tải 2.5 tấn</Option>
-                        <Option value="TRUCK_3.5T">🚛 Xe tải 3.5 tấn</Option>
-                      </Select>
-                    </Form.Item>
-
-                    <Form.Item
-                      label={<span className="text-xs font-semibold">Số lượng xe dự kiến:</span>}
-                      name="split_truck_count"
-                      initialValue={2}
-                      className="mb-0"
-                    >
-                      <Select className="text-xs w-full">
-                        <Option value={2}>2 xe nhỏ</Option>
-                        <Option value={3}>3 xe nhỏ</Option>
-                        <Option value={4}>4 xe nhỏ</Option>
+                      <Select
+                        className="text-xs w-full"
+                        onChange={(val) => {
+                          if (!form) return;
+                          const nextArr = Array.from({ length: splitCnt }, () => val);
+                          form.setFieldsValue({ split_vehicles: nextArr });
+                        }}
+                      >
+                        {renderSplitVehicleOptions()}
                       </Select>
                     </Form.Item>
                   </div>
 
+                  {/* Chọn loại xe độc lập cho từng xe #1 .. #N */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-indigo-950">
+                      Chọn loại xe cho từng xe tách:
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {Array.from({ length: splitCnt }).map((_, vIdx) => (
+                        <Form.Item
+                          key={vIdx}
+                          label={<span className="text-[11px] font-semibold">Xe #{vIdx + 1}:</span>}
+                          name={['split_vehicles', vIdx]}
+                          initialValue={defaultVeh}
+                          className="mb-0"
+                        >
+                          <Select className="text-xs w-full">
+                            {renderSplitVehicleOptions()}
+                          </Select>
+                        </Form.Item>
+                      ))}
+                    </div>
+                  </div>
+
                   <Form.Item
-                    label={<span className="text-xs font-semibold">Lý do chia nhiều xe nhỏ:</span>}
+                    label={<span className="text-xs font-semibold">Lý do tách nhiều xe:</span>}
                     name="split_reason"
                     initialValue="Cổng kho / cung đường vào kho hẹp, xe to không vào được"
                     className="mb-0"
                   >
                     <Select className="text-xs w-full">
                       <Option value="Cổng kho / cung đường vào kho hẹp, xe to không vào được">
-                        Đường/cổng kho hẹp, cấm xe to
+                        Ngõ nhỏ / cổng kho hẹp, xe lớn không vào được
+                      </Option>
+                      <Option value="Khối lượng lô hàng lớn vượt tải trọng tối đa 1 xe/container">
+                        Khối lượng hàng lớn vượt tải trọng 1 xe
                       </Option>
                       <Option value="Tuyến đường có biển giới hạn tải trọng xe trên 2.5T - 5T">
                         Tuyến đường giới hạn tải trọng
                       </Option>
                       <Option value="Quy định khung giờ cấm xe tải trọng lớn vào khu vực nội thành">
-                        Khung giờ cấm xe tải trọng lớn
+                        Khung giờ cấm xe tải trọng lớn vào nội thành
                       </Option>
-                      <Option value="Khách hàng yêu cầu giao chia nhỏ về các địa điểm kho khác nhau">
-                        Giao chia nhỏ về các kho nhánh
+                      <Option value="Cần giao hàng chia nhỏ về các kho nhánh khác nhau">
+                        Cần chia nhỏ giao về nhiều kho nhánh khác nhau
                       </Option>
                     </Select>
                   </Form.Item>
 
-                  <div className="p-2 bg-indigo-100/70 rounded-lg text-[11px] text-indigo-900 flex items-start gap-1.5">
+                  <div className="p-2 bg-indigo-50 rounded-lg text-[11px] text-indigo-900 flex items-start gap-1.5 border border-indigo-100">
                     <Info size={14} className="text-indigo-600 shrink-0 mt-0.5" />
                     <span>
-                      Sau khi tạo đơn, hệ thống sẽ tự động ghi nhận cấu hình chia xe này và hiển thị nút <b>&quot;Mở chia tách xe ngay&quot;</b> trong hồ sơ chi tiết để Điều phối viên phân bổ hàng hóa cho từng xe.
+                      Hệ thống sẽ giữ nguyên <b>1 đơn hàng duy nhất</b>, hiển thị đủ <b>{splitCnt} sơ đồ xếp hàng 3D</b> (xếp đầy xe lớn trước → xe nhỏ sau) và phân bổ đủ <b>{splitCnt} xe + {splitCnt} tài xế</b> khi xếp chuyến.
                     </span>
                   </div>
                 </div>
@@ -213,9 +271,8 @@ export default function OrderFormVehicleSection({
                 Tổng tham chiếu: {estimatedPricing.totalRate.toLocaleString('vi-VN')} đ
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-600">
-              <div>• Cước vận tải xe: <b className="text-gray-800">{estimatedPricing.baseTransportFee.toLocaleString('vi-VN')} đ</b></div>
-              <div>• Phí hải quan: <b className="text-gray-800">{estimatedPricing.customsFee > 0 ? `${estimatedPricing.customsFee.toLocaleString('vi-VN')} đ` : '0 đ'}</b></div>
+            <div className="text-[11px] text-gray-600">
+              <div>• Cước vận tải xe (đã bao gồm thủ tục hải quan): <b className="text-gray-800">{estimatedPricing.baseTransportFee.toLocaleString('vi-VN')} đ</b></div>
             </div>
           </div>
         )}

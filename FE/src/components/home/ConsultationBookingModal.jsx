@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Modal, Form, Input, Checkbox, Button, message, Result } from 'antd';
-import { Send, User, ShieldCheck } from 'lucide-react';
+import { Modal, Form, Input, Button, message, Result } from 'antd';
+import { Send, User } from 'lucide-react';
 import { orderApi } from '../../api/orderApi';
 import { 
   calculateRouteEstimate, 
@@ -28,7 +28,6 @@ import { normalizePhoneInput, normalizeTaxCode } from './consultation/inputNorma
 import { validateVietnamAddressText } from '../common/inputs/LocationSearchInput';
 import { checkAddressLocated } from '../../utils/addressValidation';
 
-const CUSTOMS_SERVICE_FEE = 500000;
 const NOTES_MAX_LENGTH = 1000;
 const EMAIL_MAX_LENGTH = 100;
 
@@ -44,7 +43,6 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
   const [deliveryMode, setDeliveryMode] = useState('CUSTOM');
   const [selectedPickupPreset, setSelectedPickupPreset] = useState(undefined);
   const [selectedDeliveryPreset, setSelectedDeliveryPreset] = useState(undefined);
-  const [customsServiceRequired, setCustomsServiceRequired] = useState(false);
   
   // Khởi tạo tọa độ mặc định ban đầu: Ga ALS Nội Bài
   const [pickupCoords, setPickupCoords] = useState({ lat: 21.2187, lng: 105.8042 });
@@ -214,16 +212,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       isCustomerContext: true,
       splitVehicles
     });
-  }, [
-    totals.actualWeight,
-    totals.chargeableWeight,
-    cargoItems,
-    watchedValues?.vehicle_type_required,
-    watchedValues?.request_split_trucks,
-    watchedValues?.split_truck_count,
-    watchedValues?.split_target_vehicle,
-    watchedValues?.split_vehicles
-  ]);
+  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues]);
 
   // Ước tính giá cước chính xác theo Biểu giá chuẩn ALS
   const hasBothLocations = Boolean(
@@ -243,19 +232,13 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       timeSlot: watchedValues?.operating_time_slot || 'FULL_DAY',
       pickupAddress: watchedValues?.pickup_address || (form.getFieldValue('pickup_address') || ''),
       deliveryAddress: watchedValues?.delivery_address || (form.getFieldValue('delivery_address') || ''),
-      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true,
-      customsServiceRequired: customsServiceRequired
+      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true
     });
   }, [
     hasBothLocations,
     routeInfo.distanceKm,
     totals.chargeableWeight,
-    watchedValues?.vehicle_type_required,
-    watchedValues?.operating_time_slot,
-    watchedValues?.pickup_address,
-    watchedValues?.delivery_address,
-    watchedValues?.loading_unloading_required,
-    customsServiceRequired,
+    watchedValues,
     form
   ]);
 
@@ -436,8 +419,8 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         flight_datetime: formValues.flight_datetime || null,
         export_pickup_suggestion: exportPickupSuggestion?.latestPickupFormatted || null,
         shipping_direction: shippingDirection,
-        customs_service_required: customsServiceRequired,
-        customs_fee: customsServiceRequired ? CUSTOMS_SERVICE_FEE : 0,
+        customs_service_required: false,
+        customs_fee: 0,
         estimated_price: estimatedPricing.totalRate,
         items: cargoItems.map((it) => ({
           ...it,
@@ -502,7 +485,6 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
     const defaultAlsId = defaultAls ? (defaultAls.raw_id || defaultAls.id) : undefined;
     setSelectedPickupPreset(defaultAlsId);
     setSelectedDeliveryPreset(defaultAlsId);
-    setCustomsServiceRequired(false);
     setPickupCoords({ lat: 21.2187, lng: 105.8042 });
     setDeliveryCoords(null);
     setCargoItems([
@@ -701,22 +683,6 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               handleUpdateCargoItem={handleUpdateCargoItem}
               cargoErrors={cargoErrors}
             />
-
-            {/* ── PHẦN 5: Dịch vụ Hải quan ── */}
-            <div className="bg-gradient-to-r from-blue-50/70 to-indigo-50/70 p-3 rounded-xl border border-blue-200 mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-blue-600 text-white rounded-lg">
-                  <ShieldCheck size={16} />
-                </div>
-                <span className="text-xs font-bold text-gray-800">
-                  Dịch vụ làm thủ tục hải quan
-                </span>
-              </div>
-
-              <div>
-                <Checkbox checked={customsServiceRequired} onChange={(e) => setCustomsServiceRequired(e.target.checked)} />
-              </div>
-            </div>
 
             {/* Ghi chú thêm */}
             <Form.Item

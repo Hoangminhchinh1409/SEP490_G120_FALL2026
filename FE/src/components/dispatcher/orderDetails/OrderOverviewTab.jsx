@@ -553,10 +553,6 @@ export default function OrderOverviewTab({
                                   <span className="font-semibold text-gray-800">{(pricingBreakdown.baseFare || 0).toLocaleString()} đ</span>
                                 </div>
                               )}
-                              <div className="flex justify-between items-center text-gray-600">
-                                <span>{pricingBreakdown?.isMultiTruck ? '• Phí dịch vụ hải quan (1 lần/đơn):' : '2. Phí dịch vụ làm thủ tục hải quan:'}</span>
-                                <span className="font-semibold text-gray-800">{(pricingBreakdown.customsFee || 0).toLocaleString()} đ</span>
-                              </div>
                               <div className="border-t border-gray-200 pt-1.5 mt-1 flex justify-between items-center text-gray-500 text-[10px]">
                                 <span>{pricingBreakdown?.isMultiTruck ? `Tổng dự toán cả ${pricingBreakdown.splitCount} xe:` : 'Tổng dự toán hệ thống:'}</span>
                                 <span className="font-bold text-gray-700">{(pricingBreakdown.totalRaw || 0).toLocaleString()} đ</span>
@@ -733,19 +729,6 @@ export default function OrderOverviewTab({
           </div>
         </div>
       </div>
-
-      {/* Dịch vụ hải quan do khách hàng yêu cầu */}
-      {order.customs_service_required && (
-        <div className="p-3 bg-cyan-50/80 rounded-xl border border-cyan-200 text-xs text-cyan-950 flex items-center justify-between gap-2">
-          <div>
-            <b>Khách hàng yêu cầu dịch vụ làm thủ tục hải quan</b>
-            <span className="text-cyan-800 ml-1.5">
-              (Phí dịch vụ dự kiến: {Number(order.customs_fee || 500000).toLocaleString('vi-VN')} VNĐ)
-            </span>
-          </div>
-          <Tag color="cyan" className="m-0 font-bold">Hải quan</Tag>
-        </div>
-      )}
 
       {/* 4 Chỉ số hàng hóa */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

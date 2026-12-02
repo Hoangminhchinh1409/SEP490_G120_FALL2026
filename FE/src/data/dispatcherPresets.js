@@ -148,14 +148,15 @@ export const calculateAlsPricing = ({
   // 2. Phí bốc xếp (Tùy case phát sinh thực tế -> chuyển sang ghi nhận phụ phí phát sinh)
   const loadingFee = 0;
 
-  // 3. Phí dịch vụ làm thủ tục hải quan
-  const customsFee = customsServiceRequired ? 500000: 0;
+  // 3. Gộp sẵn phí thủ tục hải quan (500.000 đ) vào luôn giá cước xe
+  baseTransportFee += 500000;
+  const customsFee = 0;
 
   return {
     baseTransportFee,
     loadingFee,
     customsFee,
-    totalRate: baseTransportFee + loadingFee + customsFee,
+    totalRate: baseTransportFee + loadingFee,
     isFixedRoute,
     routeName: matchedFixedRoute ? matchedFixedRoute.name: 'Vận chuyển nội địa theo khoảng cách'
   };
