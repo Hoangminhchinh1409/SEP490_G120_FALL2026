@@ -197,16 +197,24 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
 
   const watchedValues = Form.useWatch([], form);
 
-  // Phân tích gợi ý loại xe tự động (truyền cờ isCustomerContext: true để câu thông báo xưng hô đúng với khách)
+  // Phân tích gợi ý loại xe tự động (nếu khách chọn tách N xe -> đánh giá theo TỔNG sức chứa N xe)
   const vehicleRecommendation = useMemo(() => {
+    const isSplit = Boolean(watchedValues?.request_split_trucks);
+    const splitCnt = Math.max(2, Math.min(10, Number(watchedValues?.split_truck_count) || 2));
+    const fallbackVeh = watchedValues?.split_target_vehicle || watchedValues?.vehicle_type_required || 'TRUCK_2.5T';
+    const rawSplitList = Array.isArray(watchedValues?.split_vehicles) ? watchedValues.split_vehicles : [];
+    const splitVehicles = isSplit
+      ? Array.from({ length: splitCnt }, (_, idx) => rawSplitList[idx] || fallbackVeh)
+      : [];
     return analyzeVehicleRecommendation({
       actualWeightKg: parseFloat(totals.actualWeight) || 0,
       chargeableWeightKg: parseFloat(totals.chargeableWeight) || 0,
       items: cargoItems.map((it) => ({ ...it, package_count: clampPackageCount(it.package_count) })),
       customerRequestedVehicle: watchedValues?.vehicle_type_required || 'TRUCK_2.5T',
-      isCustomerContext: true
+      isCustomerContext: true,
+      splitVehicles
     });
-  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues?.vehicle_type_required]);
+  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues]);
 
   // Ước tính giá cước chính xác theo Biểu giá chuẩn ALS
   const hasBothLocations = Boolean(

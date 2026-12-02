@@ -46,6 +46,8 @@ export default function OrderOverviewTab({
   setAdjustmentReason,
   proposedVehicleType,
   setProposedVehicleType,
+  proposedSplitVehicles = [],
+  setProposedSplitVehicles,
   vehicleAnalysisNote,
   setVehicleAnalysisNote,
   vehicleRecommendation,
@@ -394,28 +396,28 @@ export default function OrderOverviewTab({
       {/* Banner hướng dẫn luồng xử lý đối với đơn DRAFT */}
       {order.status === 'DRAFT' && (
         <div className="space-y-2">
-          {/* Thông báo nếu khách yêu cầu chia xe ngay từ lúc tạo đơn */}
+          {/* Thông báo nếu khách yêu cầu chia xe ngay từ lúc tạo đơn (giữ nguyên 1 đơn duy nhất, không tách hủy thành -1/-2) */}
           {(order.request_split_trucks || order.web_workflow?.request_split_trucks || order.split_details || order.web_workflow?.split_details) && (
             <div className="p-3.5 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border-2 border-indigo-300 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs">
               <div className="space-y-1">
                 <span className="font-bold text-indigo-950 text-sm flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[18px] text-indigo-600">call_split</span>
-                  Khách hàng đã tích chọn &quot;Yêu cầu chia đi nhiều xe tải nhỏ&quot; khi tạo đơn:
+                  Đơn hàng tách nhiều xe (giữ nguyên 1 đơn duy nhất — xếp đầy xe lớn trước → xe nhỏ sau):
                 </span>
                 <div className="text-indigo-900 text-xs">
-                  • Mong muốn chia thành: <b>{(order.split_details || order.web_workflow?.split_details)?.split_count || 2} xe {(order.split_details || order.web_workflow?.split_details)?.vehicle_target_label || '2.5 tấn'}</b>
+                  • Phương án: <b>{vehicleRecommendation?.recommendedSpec?.label || `${(order.split_details || order.web_workflow?.split_details)?.split_count || 2} xe`}</b>
                 </div>
                 <div className="text-gray-600 text-[11px]">
                   • Lý do: <i>&ldquo;{(order.split_details || order.web_workflow?.split_details)?.reason || 'Đường kho hẹp / cấm xe to'}&rdquo;</i>
                 </div>
               </div>
-              {onOpenSplitModal && (
+              {onOpen3DModal && (
                 <Button
                   type="primary"
-                  onClick={onOpenSplitModal}
+                  onClick={() => onOpen3DModal(proposedVehicleType)}
                   className="bg-indigo-600 hover:bg-indigo-700 font-bold text-xs"
                 >
-                  Mở chia tách xe ngay
+                  Xem mô phỏng 3D từng xe
                 </Button>
               )}
             </div>
@@ -439,6 +441,8 @@ export default function OrderOverviewTab({
       <OrderVehicleRecommendationBox
         proposedVehicleType={proposedVehicleType}
         setProposedVehicleType={setProposedVehicleType}
+        proposedSplitVehicles={proposedSplitVehicles}
+        setProposedSplitVehicles={setProposedSplitVehicles}
         vehicleRecommendation={vehicleRecommendation}
         currentProposedSpec={currentProposedSpec}
         customerInitialSpec={customerInitialSpec}
@@ -503,14 +507,22 @@ export default function OrderOverviewTab({
               <div>
                 <div className="text-xs font-bold text-gray-800 flex items-center gap-2 flex-wrap">
                   <span>Giá cước thỏa thuận (kèm phương án xe):</span>
-                  <Tag color="geekblue" className="m-0 text-[10px] font-semibold">
-                    Phương án xe: {currentProposedSpec.label}
+                  <Tag color={pricingBreakdown?.isMultiTruck ? 'purple' : 'geekblue'} className="m-0 text-[10px] font-semibold">
+                    {pricingBreakdown?.isMultiTruck
+                      ? `Tổng cả ${pricingBreakdown.splitCount} xe: ${pricingBreakdown.splitSummaryLabel}`
+                      : `Phương án xe: ${currentProposedSpec.label}`}
                   </Tag>
                 </div>
                 <div className="text-[11px] text-gray-400 mt-0.5">
                   {canEditPrice ? (
                     <span className="flex items-center gap-1 flex-wrap">
-                      <span>Cước phí chốt với khách theo <b>{currentProposedSpec.shortLabel}</b> (Giá gợi ý hệ thống:</span>
+                      <span>
+                        {pricingBreakdown?.isMultiTruck ? (
+                          <>Tổng cước phí chốt cho <b>cả {pricingBreakdown.splitCount} xe</b> (Giá gợi ý hệ thống:</>
+                        ) : (
+                          <>Cước phí chốt với khách theo <b>{currentProposedSpec.shortLabel}</b> (Giá gợi ý hệ thống:</>
+                        )}
+                      </span>
                       <Popover
                         title={
                           <div className="flex items-center gap-1.5 font-bold text-xs text-indigo-700 py-0.5 border-b border-indigo-50">
@@ -521,19 +533,32 @@ export default function OrderOverviewTab({
                           <div className="text-xs space-y-2.5 p-1 w-80">
                             <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-100 space-y-1.5 font-mono text-[11px]">
                               <div className="flex justify-between items-center text-gray-700 font-semibold border-b border-gray-200 pb-1 mb-1">
-                                <span>Loại xe: {currentProposedSpec.label}</span>
+                                <span>
+                                  {pricingBreakdown?.isMultiTruck
+                                    ? `Phương án: Tách ${pricingBreakdown.splitCount} xe`
+                                    : `Loại xe: ${currentProposedSpec.label}`}
+                                </span>
                                 <span className="text-indigo-600">{pricingBreakdown.timeSlot === 'AFTERNOON' ? 'Ca chiều (12-17h)' : 'Ca ngày (8-17h)'}</span>
                               </div>
+                              {pricingBreakdown?.isMultiTruck ? (
+                                pricingBreakdown.perTruckBreakdown.map((t) => (
+                                  <div key={`truck-fare-${t.index}`} className="flex justify-between items-center text-gray-600">
+                                    <span>• Xe #{t.index} ({t.shortLabel}):</span>
+                                    <span className="font-semibold text-gray-800">{(t.baseFare || 0).toLocaleString()} đ</span>
+                                  </div>
+                                ))
+                              ) : (
+                                <div className="flex justify-between items-center text-gray-600">
+                                  <span>1. {pricingBreakdown.isFixedRoute ? `Tuyến cố định (${pricingBreakdown.routeName}):` : `Cước vận tải (${pricingBreakdown.dist} km):`}</span>
+                                  <span className="font-semibold text-gray-800">{(pricingBreakdown.baseFare || 0).toLocaleString()} đ</span>
+                                </div>
+                              )}
                               <div className="flex justify-between items-center text-gray-600">
-                                <span>1. {pricingBreakdown.isFixedRoute ? `Tuyến cố định (${pricingBreakdown.routeName}):` : `Cước vận tải (${pricingBreakdown.dist} km):`}</span>
-                                <span className="font-semibold text-gray-800">{(pricingBreakdown.baseFare || 0).toLocaleString()} đ</span>
-                              </div>
-                              <div className="flex justify-between items-center text-gray-600">
-                                <span>2. Phí dịch vụ làm thủ tục hải quan:</span>
+                                <span>{pricingBreakdown?.isMultiTruck ? '• Phí dịch vụ hải quan (1 lần/đơn):' : '2. Phí dịch vụ làm thủ tục hải quan:'}</span>
                                 <span className="font-semibold text-gray-800">{(pricingBreakdown.customsFee || 0).toLocaleString()} đ</span>
                               </div>
                               <div className="border-t border-gray-200 pt-1.5 mt-1 flex justify-between items-center text-gray-500 text-[10px]">
-                                <span>Tổng dự toán hệ thống:</span>
+                                <span>{pricingBreakdown?.isMultiTruck ? `Tổng dự toán cả ${pricingBreakdown.splitCount} xe:` : 'Tổng dự toán hệ thống:'}</span>
                                 <span className="font-bold text-gray-700">{(pricingBreakdown.totalRaw || 0).toLocaleString()} đ</span>
                               </div>
                             </div>

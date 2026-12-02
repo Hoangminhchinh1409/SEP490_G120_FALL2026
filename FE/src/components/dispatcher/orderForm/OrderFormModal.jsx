@@ -291,15 +291,23 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
 
   const watchedValues = Form.useWatch([], form);
 
-  // Phân tích loại xe tối ưu theo tải trọng & kích thước hàng
+  // Phân tích loại xe tối ưu theo tải trọng & kích thước hàng (hỗ trợ tổng sức chứa N xe nếu tách xe)
   const vehicleRecommendation = useMemo(() => {
+    const isSplit = Boolean(watchedValues?.request_split_trucks);
+    const splitCnt = Math.max(2, Math.min(10, Number(watchedValues?.split_truck_count) || 2));
+    const fallbackVeh = watchedValues?.split_target_vehicle || watchedValues?.vehicle_type_required || 'TRUCK_2.5T';
+    const rawSplitList = Array.isArray(watchedValues?.split_vehicles) ? watchedValues.split_vehicles : [];
+    const splitVehicles = isSplit
+      ? Array.from({ length: splitCnt }, (_, idx) => rawSplitList[idx] || fallbackVeh)
+      : [];
     return analyzeVehicleRecommendation({
       actualWeightKg: parseFloat(totals.actualWeight) || 0,
       chargeableWeightKg: parseFloat(totals.chargeableWeight) || 0,
       items: cargoItems,
-      customerRequestedVehicle: watchedValues?.vehicle_type_required || 'TRUCK_2.5T'
+      customerRequestedVehicle: watchedValues?.vehicle_type_required || 'TRUCK_2.5T',
+      splitVehicles
     });
-  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues?.vehicle_type_required]);
+  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues]);
 
   // Tính lộ trình & cước phí
   const routeInfo = useMemo(() => {

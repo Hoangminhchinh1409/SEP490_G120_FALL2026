@@ -350,7 +350,8 @@ const createTrip = async (payload, userId = 1) => {
       .trim()
       .toUpperCase()
       .replace(/\s+/g, "_");
-    if (normSt !== "READY_FOR_PLANNING") {
+    const allowSplitContinuation = Boolean(payload?.allow_multi_truck_split);
+    if (normSt !== "READY_FOR_PLANNING" && !(allowSplitContinuation && normSt === "ASSIGNED")) {
       const err = new Error(
         `Chỉ có thể lập chuyến cho đơn hàng đang ở trạng thái READY_FOR_PLANNING (đơn ${o.order_code || o.id} hiện ở trạng thái: ${o.status}).`,
       );

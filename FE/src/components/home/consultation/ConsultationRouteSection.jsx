@@ -200,12 +200,13 @@ export function ConsultationRouteSection({
                       { required: true, message: 'Vui lòng chọn ngày & giờ máy bay hạ cánh' },
                       { validator: validateArrivalDateRule }
                     ]}
+                    getValueProps={() => ({ value: arrivalDayjsValue })}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DD') : undefined)}
                     className="mb-0"
                   >
                     <DatePicker
                       showTime={{ format: 'HH:mm' }}
                       format="DD/MM/YYYY HH:mm"
-                      value={arrivalDayjsValue}
                       disabledDate={(current) => current && current < dayjs().startOf('day')}
                       placeholder="Chọn ngày & giờ máy bay hạ cánh..."
                       className="w-full text-xs bg-white"

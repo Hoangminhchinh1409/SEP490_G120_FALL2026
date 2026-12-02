@@ -94,7 +94,13 @@ export const orderApi = {
           agreed_price: agreedPrice,
           adjustment_reason: adjustmentReason,
           proposed_vehicle_type: extraOptions.proposed_vehicle_type || null,
-          vehicle_analysis_note: extraOptions.vehicle_analysis_note || null
+          vehicle_analysis_note: extraOptions.vehicle_analysis_note || null,
+          ...(extraOptions.request_split_trucks !== undefined
+            ? { request_split_trucks: Boolean(extraOptions.request_split_trucks) }
+            : {}),
+          ...(extraOptions.split_details !== undefined
+            ? { split_details: extraOptions.split_details }
+            : {})
         })
       });
       invalidateOrdersCache();

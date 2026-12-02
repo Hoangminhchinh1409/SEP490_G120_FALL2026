@@ -7,6 +7,7 @@ import {
   getCoordsFromAddress,
   calculateAlsPricing,
   analyzeVehicleRecommendation,
+  sortVehiclesLargestFirst,
   getVehicleSpecByKey,
   VEHICLE_SPECS
 } from '../../../data/dispatcherPresets';
@@ -90,6 +91,17 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
   const [vehicleAnalysisNote, setVehicleAnalysisNote] = useState(
     order.vehicle_analysis_note || order.web_workflow?.vehicle_analysis_note || ''
   );
+  const [proposedSplitVehicles, setProposedSplitVehicles] = useState(() => {
+    const rawSplit = order.split_details || order.web_workflow?.split_details || null;
+    if (Array.isArray(rawSplit?.split_vehicles) && rawSplit.split_vehicles.length >= 2) {
+      return sortVehiclesLargestFirst(rawSplit.split_vehicles);
+    }
+    if (Number(rawSplit?.split_count) >= 2) {
+      const target = rawSplit.vehicle_target || order.vehicle_type_required || 'TRUCK_2.5T';
+      return Array.from({ length: Number(rawSplit.split_count) }, () => target);
+    }
+    return [];
+  });
 
   // State Modal mô phỏng xếp xe 3D
   const [is3DModalOpen, setIs3DModalOpen] = useState(false);
@@ -153,8 +165,12 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
   const [newFeeAmount, setNewFeeAmount] = useState(0);
   const [newFeeReason, setNewFeeReason] = useState('');
 
-  // Phân tích gợi ý chọn xe
+  // Phân tích gợi ý chọn xe (nếu đơn tách nhiều xe -> đánh giá theo tổng sức chứa N xe)
   const vehicleRecommendation = useMemo(() => {
+    const splitVehicles =
+      Array.isArray(proposedSplitVehicles) && proposedSplitVehicles.length >= 2
+        ? sortVehiclesLargestFirst(proposedSplitVehicles)
+        : [];
     return analyzeVehicleRecommendation({
       actualWeightKg: parseFloat(order.weight || order.weight_kg || 0),
       chargeableWeightKg: parseFloat(
@@ -166,11 +182,12 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       package_count: parseInt(order.package_count, 10) || 1,
       items: order.items || [],
       customerRequestedVehicle:
-        order.customer_requested_vehicle || order.vehicle_type_required || 'TRUCK_2.5T'
+        order.customer_requested_vehicle || order.vehicle_type_required || 'TRUCK_2.5T',
+      splitVehicles
     });
-  }, [order]);
+  }, [order, proposedSplitVehicles]);
 
-  // Tính giá cước sàn gợi ý
+  // Tính giá cước sàn gợi ý (nếu tách N xe -> cộng cước vận tải của đủ N xe + 1 lần phí hải quan/bốc xếp của đơn)
   const pricingBreakdown = useMemo(() => {
     const dist = parseFloat(routeInfo.distanceKm) || 35.5;
     const weight = parseFloat(
@@ -181,6 +198,60 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
     const timeSlot = order.operating_time_slot || 'FULL_DAY';
     const isUnloading = order.loading_unloading_required === true;
     const isCustoms = order.customs_service_required === true;
+
+    const sortedSplit =
+      Array.isArray(proposedSplitVehicles) && proposedSplitVehicles.length >= 2
+        ? sortVehiclesLargestFirst(proposedSplitVehicles)
+        : [];
+
+    if (sortedSplit.length >= 2) {
+      const perTruckBreakdown = sortedSplit.map((vKey, idx) => {
+        const res = calculateAlsPricing({
+          distanceKm: dist,
+          chargeableWeightKg: Math.round(weight / sortedSplit.length),
+          vehicleType: vKey,
+          timeSlot,
+          pickupAddress: order.pickup || order.pickup_address || '',
+          deliveryAddress: order.dropoff || order.delivery_address || '',
+          loadingUnloadingRequired: idx === 0 ? isUnloading : false,
+          customsServiceRequired: idx === 0 ? isCustoms : false
+        });
+        const spec = getVehicleSpecByKey(vKey);
+        return {
+          index: idx + 1,
+          vehicleType: vKey,
+          label: spec?.label || vKey,
+          shortLabel: spec?.shortLabel || spec?.label || vKey,
+          baseFare: res.baseTransportFee,
+          isFixedRoute: res.isFixedRoute,
+          routeName: res.routeName,
+          loadingFee: res.loadingFee,
+          customsFee: res.customsFee
+        };
+      });
+      const totalBaseFare = perTruckBreakdown.reduce((s, t) => s + (t.baseFare || 0), 0);
+      const loadingFee = perTruckBreakdown[0]?.loadingFee || 0;
+      const customsFee = perTruckBreakdown[0]?.customsFee || 0;
+      const totalRate = totalBaseFare + loadingFee + customsFee;
+
+      return {
+        dist,
+        weight,
+        vehicleType: sortedSplit[0],
+        timeSlot,
+        isMultiTruck: true,
+        splitCount: sortedSplit.length,
+        splitSummaryLabel: perTruckBreakdown.map((t) => t.shortLabel).join(' + '),
+        perTruckBreakdown,
+        isFixedRoute: perTruckBreakdown[0]?.isFixedRoute || false,
+        routeName: perTruckBreakdown[0]?.routeName || '',
+        baseFare: totalBaseFare,
+        loadingFee,
+        customsFee,
+        totalRaw: totalRate,
+        totalRounded: totalRate
+      };
+    }
 
     const alsPricing = calculateAlsPricing({
       distanceKm: dist,
@@ -198,6 +269,10 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       weight,
       vehicleType,
       timeSlot,
+      isMultiTruck: false,
+      splitCount: 1,
+      splitSummaryLabel: '',
+      perTruckBreakdown: [],
       isFixedRoute: alsPricing.isFixedRoute,
       routeName: alsPricing.routeName,
       baseFare: alsPricing.baseTransportFee,
@@ -206,7 +281,7 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       totalRaw: alsPricing.totalRate,
       totalRounded: alsPricing.totalRate
     };
-  }, [routeInfo, order, proposedVehicleType]);
+  }, [routeInfo, order, proposedVehicleType, proposedSplitVehicles]);
 
   const estimatedBaselineRate = pricingBreakdown.totalRounded;
 
@@ -280,32 +355,55 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
         .uploadOrderDocuments(order.id || order.order_id, documents)
         .catch(console.error);
 
+      const sortedSplit =
+        Array.isArray(proposedSplitVehicles) && proposedSplitVehicles.length >= 2
+          ? sortVehiclesLargestFirst(proposedSplitVehicles)
+          : [];
+      const isSplitPlan = sortedSplit.length >= 2;
+      const finalSplitDetails = isSplitPlan
+        ? {
+            split_count: sortedSplit.length,
+            vehicle_target: sortedSplit[0],
+            split_vehicles: sortedSplit,
+            reason:
+              (order.split_details || order.web_workflow?.split_details)?.reason ||
+              'Điều phối viên bổ sung phương án tách nhiều xe'
+          }
+        : null;
+      const primaryVehicleType = isSplitPlan ? sortedSplit[0] : proposedVehicleType;
+
       const res = await orderApi.updateAgreedPrice(
         order.id || order.order_id,
         currentAgreedPrice,
         adjustmentReason.trim(),
         {
-          proposed_vehicle_type: proposedVehicleType,
-          vehicle_analysis_note: vehicleAnalysisNote.trim()
+          proposed_vehicle_type: primaryVehicleType,
+          vehicle_analysis_note: vehicleAnalysisNote.trim(),
+          request_split_trucks: isSplitPlan,
+          split_details: finalSplitDetails
         }
       );
 
       const isWebOrder = order.source === 'HOMEPAGE' || Boolean(order.customer_email);
-      const selectedSpec = getVehicleSpecByKey(proposedVehicleType) || VEHICLE_SPECS[1];
+      const selectedSpec = getVehicleSpecByKey(primaryVehicleType) || VEHICLE_SPECS[1];
       const updatedOrder = {
         ...order,
         status: isWebOrder ? 'DRAFT' : 'CONFIRMED',
         agreed_price: currentAgreedPrice,
-        vehicle_type_required: proposedVehicleType,
-        proposed_vehicle_type: proposedVehicleType,
+        vehicle_type_required: primaryVehicleType,
+        proposed_vehicle_type: primaryVehicleType,
         vehicle_analysis_note: vehicleAnalysisNote.trim(),
+        request_split_trucks: isSplitPlan,
+        split_details: finalSplitDetails,
         documents: documents,
         web_workflow: res?.web_workflow || {
           ...(order.web_workflow || {}),
           stage: 'PRICE_AGREED_BY_DISPATCHER',
           agreed_price: currentAgreedPrice,
-          proposed_vehicle_type: proposedVehicleType,
+          proposed_vehicle_type: primaryVehicleType,
           vehicle_analysis_note: vehicleAnalysisNote.trim(),
+          request_split_trucks: isSplitPlan,
+          split_details: finalSplitDetails,
           adjustment_reason: adjustmentReason.trim() || order.web_workflow?.adjustment_reason
         }
       };
@@ -418,6 +516,8 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
           setAdjustmentReason={setAdjustmentReason}
           proposedVehicleType={proposedVehicleType}
           setProposedVehicleType={setProposedVehicleType}
+          proposedSplitVehicles={proposedSplitVehicles}
+          setProposedSplitVehicles={setProposedSplitVehicles}
           vehicleAnalysisNote={vehicleAnalysisNote}
           setVehicleAnalysisNote={setVehicleAnalysisNote}
           vehicleRecommendation={vehicleRecommendation}
@@ -622,17 +722,19 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       />
 
       {/* Modal Tách đơn sang nhiều xe nhỏ theo chuẩn BR-29 */}
-      <SplitOrderModal
-        open={splitModalOpen}
-        order={order}
-        onCancel={() => setSplitModalOpen(false)}
-        onSuccess={() => {
-          onCancel?.();
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
-          }
-        }}
-      />
+      {splitModalOpen && (
+        <SplitOrderModal
+          open={splitModalOpen}
+          order={order}
+          onCancel={() => setSplitModalOpen(false)}
+          onSuccess={() => {
+            onCancel?.();
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
+            }
+          }}
+        />
+      )}
 
       <DocumentAssistantDrawer
         open={assistantDrawerOpen}
@@ -643,30 +745,54 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       />
 
       {/* Modal Mô phỏng xếp hàng 3D trong bước chốt xe với khách */}
-      {is3DModalOpen && (
-        <LoadPlan3DModal
-          open={is3DModalOpen}
-          onClose={() => setIs3DModalOpen(false)}
-          trip={{
-            id: `PREVIEW-${order.id || order.order_id}`,
-            trip_code: `XEM-XE-${selected3DVehicleType || proposedVehicleType}`,
-            truck_model:
-              getVehicleSpecByKey(selected3DVehicleType || proposedVehicleType)?.label ||
-              'Xe tải ALS',
-            plate: 'XE-DU-KIEN',
-            truck_length_cm:
-              getVehicleSpecByKey(selected3DVehicleType || proposedVehicleType)?.length_cm || 420,
-            truck_width_cm:
-              getVehicleSpecByKey(selected3DVehicleType || proposedVehicleType)?.width_cm || 190,
-            truck_height_cm:
-              getVehicleSpecByKey(selected3DVehicleType || proposedVehicleType)?.height_cm || 190,
-            max_payload:
-              getVehicleSpecByKey(selected3DVehicleType || proposedVehicleType)?.maxPayloadKg ||
-              2500,
-            order: order
-          }}
-        />
-      )}
+      {is3DModalOpen && (() => {
+        const sortedSplit3D =
+          Array.isArray(proposedSplitVehicles) && proposedSplitVehicles.length >= 2
+            ? sortVehiclesLargestFirst(proposedSplitVehicles)
+            : [];
+        const previewOrder =
+          sortedSplit3D.length >= 2
+            ? {
+                ...order,
+                request_split_trucks: true,
+                split_details: {
+                  ...(order.split_details || order.web_workflow?.split_details || {}),
+                  split_count: sortedSplit3D.length,
+                  vehicle_target: sortedSplit3D[0],
+                  split_vehicles: sortedSplit3D
+                }
+              }
+            : {
+                ...order,
+                request_split_trucks: false,
+                split_details: null
+              };
+        const previewPrimaryVeh = sortedSplit3D[0] || selected3DVehicleType || proposedVehicleType;
+        return (
+          <LoadPlan3DModal
+            open={is3DModalOpen}
+            onClose={() => setIs3DModalOpen(false)}
+            trip={{
+              id: `PREVIEW-${order.id || order.order_id}`,
+              trip_code: `XEM-XE-${previewPrimaryVeh}`,
+              truck_model:
+                getVehicleSpecByKey(previewPrimaryVeh)?.label ||
+                'Xe tải ALS',
+              plate: 'XE-DU-KIEN',
+              truck_length_cm:
+                getVehicleSpecByKey(previewPrimaryVeh)?.length_cm || 420,
+              truck_width_cm:
+                getVehicleSpecByKey(previewPrimaryVeh)?.width_cm || 190,
+              truck_height_cm:
+                getVehicleSpecByKey(previewPrimaryVeh)?.height_cm || 190,
+              max_payload:
+                getVehicleSpecByKey(previewPrimaryVeh)?.maxPayloadKg ||
+                2500,
+              order: previewOrder
+            }}
+          />
+        );
+      })()}
     </>
   );
 }

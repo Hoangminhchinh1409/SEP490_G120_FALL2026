@@ -247,7 +247,7 @@ function SplitOrderModalContent({ open, order, onCancel, onSuccess }) {
           onChange={(v) => handleUpdateSplitField(record.id, 'agreed_price', v)}
           className="w-full text-xs font-semibold text-emerald-700"
           formatter={value => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-          addonAfter="đ"
+          suffix="đ"
         />
       )
     }

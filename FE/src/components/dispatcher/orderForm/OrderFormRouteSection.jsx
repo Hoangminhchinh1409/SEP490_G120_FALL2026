@@ -162,17 +162,18 @@ export default function OrderFormRouteSection({
                   <Form.Item
                     name="flight_arrival_date"
                     rules={[{ required: true, message: 'Vui lòng chọn ngày & giờ máy bay hạ cánh' }]}
+                    getValueProps={(val) => {
+                      const t = form.getFieldValue('flight_arrival_time') || '09:00';
+                      return {
+                        value: val && dayjs(`${val} ${t}`).isValid() ? dayjs(`${val} ${t}`) : null
+                      };
+                    }}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DD') : undefined)}
                     className="mb-0"
                   >
                     <DatePicker
                       showTime={{ format: 'HH:mm' }}
                       format="DD/MM/YYYY HH:mm"
-                      value={
-                        form.getFieldValue('flight_arrival_date') &&
-                        dayjs(`${form.getFieldValue('flight_arrival_date')} ${form.getFieldValue('flight_arrival_time') || '09:00'}`).isValid()
-                          ? dayjs(`${form.getFieldValue('flight_arrival_date')} ${form.getFieldValue('flight_arrival_time') || '09:00'}`)
-                          : null
-                      }
                       disabledDate={(current) => current && current < dayjs().startOf('day')}
                       placeholder="Chọn ngày & giờ máy bay hạ cánh..."
                       className="w-full text-xs bg-white"

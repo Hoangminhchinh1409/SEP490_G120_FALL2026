@@ -7,6 +7,7 @@ import {
   Box
 } from 'lucide-react';
 import { calculate3DLoadPlan } from '../../../utils/loadPlanAlgorithm';
+import { sortVehiclesLargestFirst, getVehicleSpecByKey } from '../../../data/dispatcherPresets';
 import { LoadPlanCanvas } from './LoadPlanCanvas';
 
 export default function LoadPlan3DModal({ open, trip, onClose }) {
@@ -29,11 +30,70 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
 
   const splitVehiclesList = useMemo(() => {
     const primaryOrd = trip?.order || trip?.orders?.[0] || {};
-    const list = primaryOrd?.split_details?.split_vehicles || primaryOrd?.web_workflow?.split_details?.split_vehicles;
-    return Array.isArray(list) ? list : [];
+    const rawList =
+      primaryOrd?.split_details?.split_vehicles ||
+      primaryOrd?.web_workflow?.split_details?.split_vehicles;
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      // Sắp xếp xe TO HƠN TRƯỚC -> xe NHỎ HƠN SAU
+      return sortVehiclesLargestFirst(rawList);
+    }
+    const splitCnt = Number(
+      trip?.vehicle_count ||
+      primaryOrd?.split_details?.split_count ||
+      primaryOrd?.web_workflow?.split_details?.split_count ||
+      primaryOrd?.split_truck_count ||
+      0
+    );
+    if (splitCnt >= 2) {
+      const targetVeh =
+        primaryOrd?.split_details?.vehicle_target ||
+        primaryOrd?.web_workflow?.split_details?.vehicle_target ||
+        primaryOrd?.vehicle_type_required ||
+        'TRUCK_2.5T';
+      return Array.from({ length: Math.min(10, splitCnt) }, () => targetVeh);
+    }
+    return [];
   }, [trip]);
 
   const activeVehicleKeyOverride = splitVehiclesList[activeVehicleIdx] || null;
+
+  const buildSpecForVehicleKey = (vehKey, fallbackSpec) => {
+    if (!vehKey) return fallbackSpec;
+    const k = String(vehKey).toUpperCase();
+    const mapDims = {
+      'TRUCK_1.25T': { l: 310, w: 160, h: 160, p: 1250, label: 'Xe tải 1.25 tấn' },
+      'TRUCK_1.5T': { l: 340, w: 170, h: 170, p: 1500, label: 'Xe tải 1.5 tấn' },
+      'TRUCK_2.5T': { l: 420, w: 190, h: 190, p: 2500, label: 'Xe tải 2.5 tấn' },
+      'TRUCK_3.5T': { l: 500, w: 205, h: 205, p: 3500, label: 'Xe tải 3.5 tấn' },
+      'TRUCK_5T': { l: 620, w: 220, h: 220, p: 5000, label: 'Xe tải 5 tấn' },
+      'TRUCK_8T': { l: 780, w: 235, h: 240, p: 8000, label: 'Xe tải 8 tấn' },
+      'CONTAINER_20': { l: 590, w: 235, h: 239, p: 20000, label: 'Container 20ft' },
+      'CONTAINER_40': { l: 1200, w: 235, h: 239, p: 38000, label: 'Container 40ft' }
+    };
+    const matched = mapDims[k];
+    if (matched) {
+      return {
+        ...fallbackSpec,
+        length_cm: matched.l,
+        width_cm: matched.w,
+        height_cm: matched.h,
+        max_payload: matched.p,
+        model_label: matched.label
+      };
+    }
+    const preset = getVehicleSpecByKey(vehKey);
+    if (preset) {
+      return {
+        ...fallbackSpec,
+        length_cm: preset.length_cm,
+        width_cm: preset.width_cm,
+        height_cm: preset.height_cm,
+        max_payload: preset.maxPayloadKg,
+        model_label: preset.shortLabel || preset.label
+      };
+    }
+    return fallbackSpec;
+  };
 
   const truckSpec = useMemo(() => {
     // 0. Nếu đơn tách nhiều xe với từng loại xe khác nhau -> áp dụng đúng kích thước thùng của Xe #activeVehicleIdx
@@ -165,45 +225,200 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
     }
     message.info('Đã đặt lại về sơ đồ xếp tự động.');
   };
-  const autoPlan = useMemo(() => {
-    if (!open) return null;
+  // Thuật toán xếp FULL xe trước rồi mới sang xe sau (thứ tự: xe to hơn trước -> xe nhỏ hơn sau)
+  const multiVehiclePlans = useMemo(() => {
+    if (!open) return [];
     const rawOrderList =
       trip?.orders && Array.isArray(trip.orders) && trip.orders.length > 0
         ? trip.orders
         : trip?.order
           ? [trip.order]
           : [];
+
     if (totalVehicleCount <= 1) {
-      return calculate3DLoadPlan(rawOrderList, truckSpec);
+      const singlePlan = calculate3DLoadPlan(rawOrderList, truckSpec);
+      return [{
+        plan: singlePlan,
+        spec: truckSpec,
+        loadedPackages: singlePlan?.summary?.packedPackagesCount || 0,
+        loadedWeightKg: singlePlan?.summary?.totalWeight || 0,
+        label: truckSpec?.model_label || trip?.truck_model || 'Xe 1'
+      }];
     }
-    // Chia đều số kiện & trọng lượng đơn hàng cho từng xe (Xe 1/N .. Xe N/N) để mô phỏng riêng từng thùng xe
-    const slicedOrders = rawOrderList.map((o) => {
-      const totalPkgs = Math.max(1, Number(o.package_count || 1));
-      const basePkgs = Math.floor(totalPkgs / totalVehicleCount);
-      const extraPkg = safeVehicleIdx < (totalPkgs % totalVehicleCount) ? 1 : 0;
-      const slicePkgs = Math.max(1, basePkgs + extraPkg);
-      const ratio = totalPkgs > 0 ? slicePkgs / totalPkgs : 1 / totalVehicleCount;
-      const sliceItems = Array.isArray(o.items)
-        ? o.items.map((it) => {
-            const itCount = Math.max(1, Number(it.package_count || 1));
-            const itBase = Math.floor(itCount / totalVehicleCount);
-            const itExtra = safeVehicleIdx < (itCount % totalVehicleCount) ? 1 : 0;
-            return {
-              ...it,
-              package_count: Math.max(1, itBase + itExtra)
-            };
-          })
-        : o.items;
-      return {
-        ...o,
-        package_count: slicePkgs,
-        weight: Math.round(Number(o.weight || o.actual_weight_kg || 0) * ratio),
-        actual_weight_kg: Math.round(Number(o.actual_weight_kg || o.weight || 0) * ratio),
-        items: sliceItems
+
+    const primaryOrder = rawOrderList[0] || {};
+    let remainingItems =
+      Array.isArray(primaryOrder.items) && primaryOrder.items.length > 0
+        ? primaryOrder.items.map((it, idx) => ({
+            ...it,
+            _itemIdx: idx,
+            package_count: Math.max(1, parseInt(it.package_count, 10) || 1),
+            unit_weight:
+              Number(it.weight) > 0
+                ? Number(it.weight)
+                : Number(primaryOrder.weight || primaryOrder.actual_weight_kg || 0) /
+                  Math.max(1, Number(primaryOrder.package_count || 1))
+          }))
+        : [
+            {
+              _itemIdx: 0,
+              cargo_name: primaryOrder.cargo_name || primaryOrder.cargo_type || 'Hàng hóa',
+              cargo_type: primaryOrder.cargo_type || 'GENERAL',
+              package_count: Math.max(1, parseInt(primaryOrder.package_count, 10) || 1),
+              package_unit: primaryOrder.package_unit || 'Kiện',
+              length_cm: Number(primaryOrder.length_cm) || 80,
+              width_cm: Number(primaryOrder.width_cm) || 60,
+              height_cm: Number(primaryOrder.height_cm) || 60,
+              unit_weight:
+                Number(primaryOrder.weight || primaryOrder.actual_weight_kg || 0) /
+                Math.max(1, parseInt(primaryOrder.package_count, 10) || 1)
+            }
+          ];
+
+    const plans = [];
+
+    for (let vIdx = 0; vIdx < totalVehicleCount; vIdx++) {
+      const vehKey = splitVehiclesList[vIdx] || null;
+      const vehSpec = buildSpecForVehicleKey(vehKey, truckSpec);
+      const maxPayload = Number(vehSpec.max_payload || 2500);
+      const vehLabel =
+        vehSpec.model_label ||
+        (vehKey ? getVehicleSpecByKey(vehKey)?.shortLabel || vehKey : `Xe #${vIdx + 1}`);
+
+      const totalRemainingPkgs = remainingItems.reduce((s, it) => s + it.package_count, 0);
+      if (totalRemainingPkgs <= 0) {
+        const emptyPlan = calculate3DLoadPlan([], vehSpec);
+        plans.push({
+          plan: emptyPlan,
+          spec: vehSpec,
+          loadedPackages: 0,
+          loadedWeightKg: 0,
+          label: vehLabel
+        });
+        continue;
+      }
+
+      const candidateItems = [];
+      const weightDeferredItems = [];
+      let accWeight = 0;
+
+      for (const it of remainingItems) {
+        if (it.package_count <= 0) continue;
+        const unitW = Math.max(0.01, Number(it.unit_weight || 0));
+        const maxByWeight = Math.floor((maxPayload - accWeight) / unitW);
+        const takeCount =
+          vIdx === totalVehicleCount - 1
+            ? it.package_count
+            : Math.max(0, Math.min(it.package_count, maxByWeight));
+        const deferCount = it.package_count - takeCount;
+
+        if (takeCount > 0) {
+          candidateItems.push({ ...it, package_count: takeCount, weight: it.unit_weight });
+          accWeight += takeCount * unitW;
+        }
+        if (deferCount > 0) {
+          weightDeferredItems.push({ ...it, package_count: deferCount });
+        }
+      }
+
+      if (candidateItems.length === 0) {
+        const emptyPlan = calculate3DLoadPlan([], vehSpec);
+        plans.push({
+          plan: emptyPlan,
+          spec: vehSpec,
+          loadedPackages: 0,
+          loadedWeightKg: 0,
+          label: vehLabel
+        });
+        remainingItems = weightDeferredItems;
+        continue;
+      }
+
+      const candidatePkgs = candidateItems.reduce((s, it) => s + it.package_count, 0);
+      const candidateOrder = {
+        ...primaryOrder,
+        package_count: candidatePkgs,
+        weight: Math.round(accWeight),
+        actual_weight_kg: Math.round(accWeight),
+        items: candidateItems
       };
-    });
-    return calculate3DLoadPlan(slicedOrders, truckSpec);
-  }, [open, trip, truckSpec, totalVehicleCount, safeVehicleIdx]);
+
+      const simPlan = calculate3DLoadPlan([candidateOrder], vehSpec);
+      const overflowCount = Array.isArray(simPlan?.overflowBlocks) ? simPlan.overflowBlocks.length : 0;
+
+      if (overflowCount > 0 && vIdx < totalVehicleCount - 1) {
+        let toMove = overflowCount;
+        const keptForThisTruck = [];
+        const movedToNextTruck = [];
+
+        for (let i = candidateItems.length - 1; i >= 0; i--) {
+          const it = candidateItems[i];
+          if (toMove <= 0) {
+            keptForThisTruck.unshift(it);
+          } else if (it.package_count <= toMove) {
+            movedToNextTruck.unshift({ ...it });
+            toMove -= it.package_count;
+          } else {
+            keptForThisTruck.unshift({ ...it, package_count: it.package_count - toMove });
+            movedToNextTruck.unshift({ ...it, package_count: toMove });
+            toMove = 0;
+          }
+        }
+
+        const keptPkgs = keptForThisTruck.reduce((s, it) => s + it.package_count, 0);
+        const keptWeight = Math.round(
+          keptForThisTruck.reduce((s, it) => s + it.package_count * it.unit_weight, 0)
+        );
+        const finalPlan =
+          keptPkgs > 0
+            ? calculate3DLoadPlan(
+                [
+                  {
+                    ...primaryOrder,
+                    package_count: keptPkgs,
+                    weight: keptWeight,
+                    actual_weight_kg: keptWeight,
+                    items: keptForThisTruck
+                  }
+                ],
+                vehSpec
+              )
+            : calculate3DLoadPlan([], vehSpec);
+
+        plans.push({
+          plan: finalPlan,
+          spec: vehSpec,
+          loadedPackages: keptPkgs,
+          loadedWeightKg: keptWeight,
+          label: vehLabel
+        });
+
+        const mergedNext = [...movedToNextTruck];
+        for (const wd of weightDeferredItems) {
+          const existing = mergedNext.find((m) => m._itemIdx === wd._itemIdx);
+          if (existing) {
+            existing.package_count += wd.package_count;
+          } else {
+            mergedNext.push({ ...wd });
+          }
+        }
+        remainingItems = mergedNext;
+      } else {
+        plans.push({
+          plan: simPlan,
+          spec: vehSpec,
+          loadedPackages: candidatePkgs,
+          loadedWeightKg: Math.round(accWeight),
+          label: vehLabel
+        });
+        remainingItems = weightDeferredItems;
+      }
+    }
+
+    return plans;
+  }, [open, trip, truckSpec, totalVehicleCount, splitVehiclesList]);
+
+  const autoPlan = multiVehiclePlans[safeVehicleIdx]?.plan || null;
 
   if (!open) return null;
 
@@ -340,14 +555,14 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto">
 
-        {/* Thanh chọn từng xe khi đơn tách nhiều xe (N sơ đồ 3D độc lập) */}
+        {/* Thanh chọn từng xe khi đơn tách nhiều xe (Xếp full xe to trước -> xe nhỏ sau) */}
         {totalVehicleCount > 1 && (
           <div className="mx-4 sm:mx-6 mt-3 p-2.5 bg-indigo-50/70 border border-indigo-200 rounded flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-indigo-950">
-              Đơn hàng tách {totalVehicleCount} xe — Chọn xe để xem và chỉnh sửa sơ đồ 3D riêng:
+              Đơn hàng tách {totalVehicleCount} xe (Xếp đầy xe lớn trước → xe nhỏ sau):
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
-              {Array.from({ length: totalVehicleCount }).map((_, idx) => (
+              {multiVehiclePlans.map((vp, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -361,7 +576,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
                       : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-100'
                   }`}
                 >
-                  Xe {idx + 1}/{totalVehicleCount}
+                  Xe {idx + 1}: {vp.label} ({vp.loadedPackages} kiện · {vp.loadedWeightKg.toLocaleString('vi-VN')} kg)
                 </button>
               ))}
             </div>

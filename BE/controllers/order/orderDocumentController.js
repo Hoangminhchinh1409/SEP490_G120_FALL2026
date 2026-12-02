@@ -25,7 +25,14 @@ const PRICE_LOCKED_STATUSES = ['PICKED_UP', 'IN_TRANSIT', 'IN_PROGRESS', 'DELIVE
 const updateAgreedPrice = async (req, res) => {
   try {
     const { id } = req.params;
-    const { agreed_price, adjustment_reason, proposed_vehicle_type, vehicle_analysis_note } = req.body;
+    const {
+      agreed_price,
+      adjustment_reason,
+      proposed_vehicle_type,
+      vehicle_analysis_note,
+      request_split_trucks,
+      split_details
+    } = req.body;
 
     // Giá phải là số nguyên dương thuần (không nhận "100abc", "1e6", số lẻ)
     const rawPrice = typeof agreed_price === 'string' ? agreed_price.trim() : agreed_price;
@@ -87,6 +94,29 @@ const updateAgreedPrice = async (req, res) => {
     if (cleanReason) {
       meta.web_workflow.adjustment_reason = cleanReason;
       meta.web_workflow.adjusted_at = new Date().toISOString();
+    }
+    if (request_split_trucks !== undefined || split_details !== undefined) {
+      const isSplit = Boolean(
+        request_split_trucks &&
+        split_details &&
+        Array.isArray(split_details.split_vehicles) &&
+        split_details.split_vehicles.length >= 2
+      );
+      meta.request_split_trucks = isSplit;
+      meta.web_workflow.request_split_trucks = isSplit;
+      if (isSplit) {
+        const normalizedSplitDetails = {
+          split_count: split_details.split_vehicles.length,
+          vehicle_target: split_details.split_vehicles[0] || finalVehicleType,
+          split_vehicles: split_details.split_vehicles,
+          reason: (split_details.reason || meta.split_details?.reason || 'Điều phối viên bổ sung phương án tách nhiều xe').toString().trim()
+        };
+        meta.split_details = normalizedSplitDetails;
+        meta.web_workflow.split_details = normalizedSplitDetails;
+      } else {
+        meta.split_details = null;
+        meta.web_workflow.split_details = null;
+      }
     }
 
     // Cập nhật giá thỏa thuận & loại xe đề xuất vào DB

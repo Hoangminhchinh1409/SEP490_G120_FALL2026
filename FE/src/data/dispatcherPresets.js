@@ -588,6 +588,18 @@ export const getVehicleSpecByKey = (vehicleKey) => {
  */
 export const LOAD_PLAN_SIMULATION_MAX_PACKAGES = 300;
 
+// Sắp xếp danh sách xe tách theo thứ tự xe TO HƠN TRƯỚC -> xe NHỎ HƠN SAU (theo tải trọng, rồi thể tích thùng)
+export const sortVehiclesLargestFirst = (vehicleKeys = []) => {
+  if (!Array.isArray(vehicleKeys)) return [];
+  return [...vehicleKeys].sort((a, b) => {
+    const specA = getVehicleSpecByKey(a);
+    const specB = getVehicleSpecByKey(b);
+    const payDiff = (specB?.maxPayloadKg || 0) - (specA?.maxPayloadKg || 0);
+    if (payDiff !== 0) return payDiff;
+    return (specB?.volumeM3 || 0) - (specA?.volumeM3 || 0);
+  });
+};
+
 export const analyzeVehicleRecommendation = ({
   actualWeightKg = 0,
   length_cm = 0,
@@ -596,7 +608,8 @@ export const analyzeVehicleRecommendation = ({
   package_count = 1,
   items = [],
   customerRequestedVehicle = 'TRUCK_2.5T',
-  isCustomerContext = false
+  isCustomerContext = false,
+  splitVehicles = []
 }) => {
   // BR-12: Kiểm tra tải trọng xe sử dụng strictly trọng lượng thực tế (không dùng chargeable weight)
   const effectiveWeight = Number(actualWeightKg) || 0;
@@ -630,6 +643,72 @@ export const analyzeVehicleRecommendation = ({
   }
 
   totalVolM3 = Number(totalVolM3.toFixed(2));
+
+  // Nếu khách chọn tách nhiều xe (N >= 2): Đánh giá theo TỔNG sức chứa của N xe (sắp xếp xe to trước -> xe nhỏ sau)
+  if (Array.isArray(splitVehicles) && splitVehicles.length >= 2) {
+    const sortedKeys = sortVehiclesLargestFirst(splitVehicles);
+    const resolvedSpecs = sortedKeys
+      .map((k) => getVehicleSpecByKey(k))
+      .filter(Boolean);
+    if (resolvedSpecs.length >= 2) {
+      const totalSplitPayloadKg = resolvedSpecs.reduce((sum, s) => sum + (s.maxPayloadKg || 0), 0);
+      const totalSplitVolumeM3 = Number(
+        resolvedSpecs.reduce((sum, s) => sum + (s.volumeM3 || 0), 0).toFixed(2)
+      );
+      const safeSplitVolM3 = Number((totalSplitVolumeM3 * 0.9).toFixed(2));
+      const largestSpec = resolvedSpecs[0];
+      const fitsDimInLargest =
+        (largestSpec.length_cm >= maxL && largestSpec.width_cm >= maxW && largestSpec.height_cm >= maxH) ||
+        (largestSpec.length_cm >= maxW && largestSpec.width_cm >= maxL && largestSpec.height_cm >= maxH);
+
+      const fleetSummary = resolvedSpecs.map((s, idx) => `Xe #${idx + 1}: ${s.shortLabel}`).join(', ');
+      const issues = [];
+      if (effectiveWeight > totalSplitPayloadKg) {
+        issues.push(
+          `tổng khối lượng ${effectiveWeight.toLocaleString('vi-VN')} kg vượt tổng tải trọng của ${resolvedSpecs.length} xe (${totalSplitPayloadKg.toLocaleString('vi-VN')} kg)`
+        );
+      }
+      if (totalVolM3 > safeSplitVolM3) {
+        issues.push(
+          `tổng thể tích hàng (~${totalVolM3} m³) vượt tổng dung tích xếp an toàn của ${resolvedSpecs.length} xe (${safeSplitVolM3} m³)`
+        );
+      }
+      if (!fitsDimInLargest) {
+        issues.push(
+          `kích thước kiện (${maxL}×${maxW}×${maxH} cm) vượt lòng thùng xe lớn nhất (${largestSpec.shortLabel}: ${largestSpec.length_cm}×${largestSpec.width_cm}×${largestSpec.height_cm} cm)`
+        );
+      }
+
+      const isUnder = issues.length > 0;
+      const multiStatus = isUnder ? 'UNDER_CAPACITY' : 'OPTIMAL';
+      const multiReason = isUnder
+        ? `Phương án tách ${resolvedSpecs.length} xe (${fleetSummary} — tổng tải ${totalSplitPayloadKg.toLocaleString('vi-VN')} kg, tổng dung tích ${totalSplitVolumeM3} m³) vẫn chưa đủ vì ${issues.join(' và ')}. Vui lòng tăng thêm xe hoặc nâng loại xe.`
+        : `Phương án tách ${resolvedSpecs.length} xe (${fleetSummary} — tổng tải ${totalSplitPayloadKg.toLocaleString('vi-VN')} kg, tổng dung tích ${totalSplitVolumeM3} m³) hoàn toàn đáp ứng lô hàng (${effectiveWeight.toLocaleString('vi-VN')} kg${totalVolM3 > 0 ? `, ~${totalVolM3} m³` : ''}). Thứ tự xếp: xếp đầy xe lớn nhất trước, phần dư sang xe tiếp theo.`;
+
+      return {
+        recommendedVehicleKey: largestSpec.key,
+        recommendedSpec: {
+          ...largestSpec,
+          label: `${resolvedSpecs.length} xe (${fleetSummary})`,
+          shortLabel: `${resolvedSpecs.length} xe`,
+          boxDimText: `Tổng dung tích ${totalSplitVolumeM3} m³`,
+          maxPayloadKg: totalSplitPayloadKg
+        },
+        customerRequestedKey: largestSpec.key,
+        customerSpec: largestSpec,
+        effectiveWeightKg: effectiveWeight,
+        totalVolumeM3: totalVolM3,
+        maxDimensionsCm: { length: maxL, width: maxW, height: maxH },
+        status: multiStatus,
+        isDifferent: isUnder,
+        isMultiTruck: true,
+        sortedSplitVehicles: sortedKeys,
+        totalSplitPayloadKg,
+        totalSplitVolumeM3,
+        reason: multiReason
+      };
+    }
+  }
 
   // Tìm xe nhỏ nhất trong đội xe chứa vừa cả tải trọng, kích thước bao, thể tích và mô phỏng xếp 3D (không bị tràn)
   const simulatedOrders = [{
