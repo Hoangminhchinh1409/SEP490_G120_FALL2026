@@ -470,7 +470,7 @@ export default function MajorIncidentDetailModal({
       });
 
       const res = await managerApi.decideIncidentCompensation(incId, payload);
-      message.success(res?.message || 'Đã từ chối bồi thường — Chờ Điều phối viên gọi điện thông báo khách hàng.');
+      message.success(res?.message || 'Đã từ chối bồi thường và đóng hồ sơ.');
       setIsRejectModalOpen(false);
       onSuccess?.();
       onClose();

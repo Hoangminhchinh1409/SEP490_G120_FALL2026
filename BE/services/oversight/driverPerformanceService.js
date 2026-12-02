@@ -197,7 +197,9 @@ function computeDriverPerformance({
       firstMs: null,
       lastMs: null,
       firstLeftMs: null,
-      lastArrivedMs: null
+      lastArrivedMs: null,
+      // Tài xế đã bắt đầu chạy: có thao tác thực hiện chuyến (Đến / Rời / Bốc hàng…), không tính bước "Nhận chuyến"
+      started: false
     }]));
 
     // Km kế hoạch chia theo chặng: chặng tới điểm i thuộc tài xế đang phụ trách lúc đến điểm i
@@ -254,6 +256,7 @@ function computeDriverPerformance({
         if (pd.lastMs === null || e.ms > pd.lastMs) pd.lastMs = e.ms;
         if ((e.type === 'LEFT' || e.type === 'DEPARTED') && (pd.firstLeftMs === null || e.ms < pd.firstLeftMs)) pd.firstLeftMs = e.ms;
         if (e.type === 'ARRIVED' && (pd.lastArrivedMs === null || e.ms > pd.lastArrivedMs)) pd.lastArrivedMs = e.ms;
+        if (e.type !== 'ACCEPTED') pd.started = true;
       });
     });
 
@@ -335,6 +338,8 @@ function computeDriverPerformance({
         status: trip.status || null,
         // Chuyến được tính công trong kỳ (hoàn thành trong kỳ và tài xế có tham gia) — dùng cho bảng lương nháp
         counted: periodKind === 'completed' && tookPart,
+        // Chuyến bị huỷ trong kỳ sau khi tài xế đã bắt đầu chạy — bảng lương trả mức cố định
+        cancelled_after_start: periodKind === 'cancelled' && pd.started,
         role: pd.secondary ? 'SECONDARY' : 'PRIMARY',
         replaced: completed && assignments.some((a) => a.driverId === id && a.releasedMs !== null && a.releasedMs < (completedAtMs ?? Infinity)),
         replacement: assignments.some((a) => a.driverId === id && a.replacement),

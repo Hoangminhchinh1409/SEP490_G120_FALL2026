@@ -279,6 +279,33 @@ describe('Hiệu suất tài xế — bảng công chuyến (UC-41, LI-03)', () 
     assert.equal(binh.trips_without_actions, 0);
   });
 
+  it('chuyến huỷ: đánh dấu "huỷ sau khi đã chạy" chỉ khi tài xế có thao tác ngoài bước nhận chuyến', () => {
+    const mk = (id) => ({
+      id,
+      trip_code: `TRIP-00${id}`,
+      status: 'Cancelled',
+      planned_distance: 120,
+      planned_start: '2026-11-12T01:00:00.000Z',
+      updated_at: '2026-11-12T05:00:00.000Z',
+      trip_stops: [stop(id * 10 + 1, 1), stop(id * 10 + 2, 2)]
+    });
+    const res = computeDriverPerformance({
+      drivers: [driver(1, 'An'), driver(2, 'Bình'), driver(3, 'Cường')],
+      tripDrivers: [assign(1, mk(11)), assign(2, mk(12)), assign(3, mk(13))],
+      events: [
+        ev(11, 111, 1, 'Accepted', '2026-11-12T00:30:00.000Z'),
+        ev(11, 111, 1, 'Arrived', '2026-11-12T01:05:00.000Z'), // đã chạy tới điểm lấy hàng
+        ev(12, 121, 2, 'Accepted', '2026-11-12T00:30:00.000Z') // chỉ nhận chuyến
+      ],
+      dateRange: NOV
+    });
+    const trip = (id) => res.drivers.find((d) => d.id === id).trips[0];
+    assert.equal(trip(1).cancelled_after_start, true);
+    assert.equal(trip(2).cancelled_after_start, false);
+    assert.equal(trip(3).cancelled_after_start, false);
+    assert.equal(trip(1).counted, false);
+  });
+
   it('tài xế được gán sau khi chuyến đã hoàn thành không được tính km / chuyến', () => {
     const trip = {
       id: 8,

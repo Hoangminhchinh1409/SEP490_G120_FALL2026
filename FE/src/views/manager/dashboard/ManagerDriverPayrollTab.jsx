@@ -6,8 +6,10 @@ import { downloadPayrollReport } from './managerReportExcel';
 import { StatCard, Pill, Avatar, HowItWorks, TableState } from './driverTabUi';
 
 // Bảng lương tài xế (thử nghiệm — SRS_PLAN G49). Chưa lưu kỳ, chưa duyệt, hệ thống không chi trả.
+// Lương = km VietMap của chuyến hoàn thành × đơn giá/km + chuyến huỷ sau khi đã chạy × mức cố định + phụ cấp đêm.
 
 const vnd = (v) => `${(Number(v) || 0).toLocaleString('vi-VN')} đ`;
+const km = (v) => `${(Number(v) || 0).toLocaleString('vi-VN')} km`;
 const VN_DATETIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh',
   day: '2-digit',
@@ -24,11 +26,9 @@ const formatVnDateTime = (iso) => {
 };
 
 const POLICY_FIELDS = [
-  { name: 'daily_wage', label: 'Lương ngày (đ / ngày có chạy)', min: 0, step: 10000, money: true },
-  { name: 'short_trip_threshold_km', label: 'Ngưỡng chuyến ngắn (km)', min: 1, max: 2000, step: 10 },
-  { name: 'short_trip_flat', label: 'Khoán chuyến ngắn (đ / chuyến)', min: 0, step: 10000, money: true },
-  { name: 'long_trip_rate_per_km', label: 'Khoán chuyến dài (đ / km)', min: 0, max: 1000000, step: 100, money: true },
-  { name: 'secondary_share_percent', label: 'Lái phụ nhận (% tiền khoán)', min: 0, max: 100, step: 5 },
+  { name: 'rate_per_km', label: 'Đơn giá mỗi km (đ / km)', min: 0, max: 1000000, step: 100, money: true },
+  { name: 'cancelled_trip_flat', label: 'Chuyến bị huỷ sau khi đã chạy (đ / chuyến)', min: 0, step: 50000, money: true },
+  { name: 'secondary_share_percent', label: 'Lái phụ nhận (% so với lái chính)', min: 0, max: 100, step: 5 },
   { name: 'overnight_allowance', label: 'Phụ cấp đêm (đ / đêm)', min: 0, step: 10000, money: true }
 ];
 
@@ -56,13 +56,27 @@ const Money = ({ value, sub, strong = false, muted = false }) => (
   </div>
 );
 
+/** Diễn giải cách tính tiền 1 chuyến. */
+const tripFormula = (t, policy) => {
+  if (t.kind === 'CANCELLED') {
+    const parts = [`Chuyến huỷ sau khi đã chạy ${vnd(policy.cancelled_trip_flat)}`];
+    if (t.role_factor < 1) parts.push(`× ${Math.round(t.role_factor * 100)}% lái phụ`);
+    return parts.join(' ');
+  }
+  if (t.missing_km) return 'Chuyến chưa có km kế hoạch — chưa tính tiền';
+  const parts = [`${km(t.km)} × ${vnd(policy.rate_per_km)}`];
+  if (t.share < 1) parts.push(`(chạy ${Math.round(t.share * 100)}% trên ${km(t.planned_distance_km)})`);
+  if (t.role_factor < 1) parts.push(`× ${Math.round(t.role_factor * 100)}% lái phụ`);
+  return parts.join(' ');
+};
+
 function PayrollTripsModal({ line, policy, onClose }) {
   return (
     <Modal
       open={Boolean(line)}
       onCancel={onClose}
       footer={null}
-      width={920}
+      width={940}
       title={
         <div className="flex items-center gap-3">
           <Avatar name={line?.name} />
@@ -77,8 +91,8 @@ function PayrollTripsModal({ line, policy, onClose }) {
         <div className="space-y-4 pt-2 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              ['Lương ngày', `${line.working_days} ngày × ${vnd(policy.daily_wage)}`, line.days_pay],
-              ['Khoán chuyến', `${line.trips.length} chuyến`, line.trip_pay],
+              ['Tiền km', `${km(line.total_distance_km)} × ${vnd(policy.rate_per_km)}`, line.km_pay],
+              ['Chuyến huỷ sau khi đã chạy', `${line.cancelled_trips} chuyến × ${vnd(policy.cancelled_trip_flat)}`, line.cancelled_pay],
               ['Phụ cấp đêm', `${line.overnight_count} đêm × ${vnd(policy.overnight_allowance)}`, line.overnight_pay]
             ].map(([label, how, amount]) => (
               <div key={label} className="rounded-xl bg-surface-container-low px-3 py-2.5">
@@ -90,7 +104,7 @@ function PayrollTripsModal({ line, policy, onClose }) {
           </div>
 
           {line.trips.length === 0 ? (
-            <TableState message="Không có chuyến tính công trong kỳ." />
+            <TableState message="Không có chuyến được trả tiền trong kỳ." />
           ) : (
             <div className="border border-surface-container rounded-xl overflow-x-auto">
               <table className="w-full text-left">
@@ -98,39 +112,36 @@ function PayrollTripsModal({ line, policy, onClose }) {
                   <tr>
                     <th className="py-2.5 px-3 font-bold">Chuyến</th>
                     <th className="py-2.5 px-3 font-bold">Lộ trình</th>
-                    <th className="py-2.5 px-3 font-bold">Hoàn thành</th>
+                    <th className="py-2.5 px-3 font-bold">Thời điểm</th>
                     <th className="py-2.5 px-3 font-bold">Cách tính</th>
                     <th className="py-2.5 px-3 font-bold text-right">Thành tiền</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container">
-                  {line.trips.map((t) => {
-                    const base = t.tier === 'LONG'
-                      ? `${(t.planned_distance_km || 0).toLocaleString('vi-VN')} km × ${vnd(policy.long_trip_rate_per_km)}`
-                      : `Chuyến ngắn ${vnd(policy.short_trip_flat)}`;
-                    const parts = [base];
-                    if (t.share < 1) parts.push(`× ${Math.round(t.share * 100)}% km đã chạy`);
-                    if (t.role_factor < 1) parts.push(`× ${Math.round(t.role_factor * 100)}% lái phụ`);
-                    return (
-                      <tr key={t.id} className="align-top">
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-primary">{t.code}</div>
-                          <div className="mt-1">
-                            <Pill tone={t.role === 'SECONDARY' ? 'amber' : 'blue'}>{t.role === 'SECONDARY' ? 'Lái phụ' : 'Lái chính'}</Pill>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 max-w-[260px]">{t.route || '—'}</td>
-                        <td className="py-3 px-3 whitespace-nowrap tabular-nums text-on-surface-variant">{formatVnDateTime(t.completed_at)}</td>
-                        <td className="py-3 px-3 text-on-surface-variant">{parts.join(' ')}</td>
-                        <td className="py-3 px-3 text-right font-bold tabular-nums whitespace-nowrap">{vnd(t.pay)}</td>
-                      </tr>
-                    );
-                  })}
+                  {line.trips.map((t) => (
+                    <tr key={t.id} className="align-top">
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-mono font-bold text-primary">{t.code}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {t.kind === 'CANCELLED'
+                            ? <Pill tone="red">Bị huỷ</Pill>
+                            : <Pill tone="green">Hoàn thành</Pill>}
+                          {t.role === 'SECONDARY' && <Pill tone="amber">Lái phụ</Pill>}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 max-w-[240px]">{t.route || '—'}</td>
+                      <td className="py-3 px-3 whitespace-nowrap tabular-nums text-on-surface-variant">
+                        {t.kind === 'CANCELLED' ? `KH ${formatVnDateTime(t.planned_start)}` : formatVnDateTime(t.completed_at)}
+                      </td>
+                      <td className={`py-3 px-3 ${t.missing_km ? 'text-amber-700' : 'text-on-surface-variant'}`}>{tripFormula(t, policy)}</td>
+                      <td className="py-3 px-3 text-right font-bold tabular-nums whitespace-nowrap">{vnd(t.pay)}</td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-surface-container-low font-bold">
-                    <td colSpan={4} className="py-2.5 px-3 text-right text-on-surface-variant">Tổng khoán chuyến</td>
-                    <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">{vnd(line.trip_pay)}</td>
+                    <td colSpan={4} className="py-2.5 px-3 text-right text-on-surface-variant">Tổng tiền chuyến</td>
+                    <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">{vnd(line.km_pay + line.cancelled_pay)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -240,10 +251,16 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
             icon="groups"
             label="Tài xế"
             value={lines.length}
-            hint={summary.drivers_need_review ? `${summary.drivers_need_review} người cần xem` : 'có chuyến tính công'}
+            hint={summary.drivers_need_review ? `${summary.drivers_need_review} người cần xem` : 'có chuyến được trả tiền'}
           />
-          <StatCard icon="calendar_month" label="Lương ngày" value={vnd(summary.days_pay)} />
-          <StatCard icon="local_shipping" label="Khoán chuyến" value={vnd(summary.trip_pay)} />
+          <StatCard icon="route" label="Tiền km" value={vnd(summary.km_pay)} hint={km(summary.total_distance_km)} />
+          <StatCard
+            icon="cancel"
+            label="Chuyến huỷ sau khi chạy"
+            value={vnd(summary.cancelled_pay)}
+            hint={`${summary.cancelled_trips || 0} chuyến`}
+            tone={(summary.cancelled_trips || 0) > 0 ? 'red' : 'muted'}
+          />
           <StatCard icon="bedtime" label="Phụ cấp đêm" value={vnd(summary.overnight_pay)} tone="amber" />
           <StatCard
             icon="payments"
@@ -279,11 +296,10 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
               Sửa chính sách
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-            <PolicyItem icon="today" label="Lương ngày" value={`${vnd(policy.daily_wage)} / ngày`} />
-            <PolicyItem icon="near_me" label={`Chuyến < ${policy.short_trip_threshold_km} km`} value={`${vnd(policy.short_trip_flat)} / chuyến`} />
-            <PolicyItem icon="route" label={`Chuyến ≥ ${policy.short_trip_threshold_km} km`} value={`${vnd(policy.long_trip_rate_per_km)} / km`} />
-            <PolicyItem icon="group" label="Lái phụ nhận" value={`${policy.secondary_share_percent}% tiền khoán`} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <PolicyItem icon="route" label="Đơn giá mỗi km (chuyến hoàn thành)" value={`${vnd(policy.rate_per_km)} / km`} />
+            <PolicyItem icon="cancel" label="Chuyến bị huỷ sau khi đã chạy" value={`${vnd(policy.cancelled_trip_flat)} / chuyến`} />
+            <PolicyItem icon="group" label="Lái phụ nhận" value={`${policy.secondary_share_percent}% so với lái chính`} />
             <PolicyItem icon="bedtime" label="Phụ cấp đêm" value={`${vnd(policy.overnight_allowance)} / đêm`} />
           </div>
         </div>
@@ -295,7 +311,7 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
           <div>
             <h3 className="text-lg font-black text-primary tracking-tight">Bảng lương tài xế · {displayPeriod}</h3>
             <p className="text-xs text-on-surface-variant mt-0.5 max-w-2xl">
-              Tạm tính từ bảng công chuyến. Hệ thống không chi trả, chưa gồm thuế TNCN / BHXH; ô điều chỉnh không được lưu, chỉ đưa vào file Excel.
+              Tạm tính theo km kế hoạch (VietMap) của chuyến hoàn thành. Hệ thống không chi trả, chưa gồm thuế TNCN / BHXH; ô điều chỉnh không được lưu, chỉ đưa vào file Excel.
             </p>
           </div>
           <div className="flex gap-2">
@@ -323,15 +339,15 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
         {loadError ? (
           <TableState kind="error" message={loadError} onRetry={() => load({ refresh: true })} />
         ) : lines.length === 0 ? (
-          <TableState message="Không có tài xế nào có chuyến tính công trong kỳ này." />
+          <TableState message="Không có tài xế nào có chuyến được trả tiền trong kỳ này." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-surface-container-low text-on-surface-variant text-[11px] font-bold uppercase tracking-wide border-b border-surface-container whitespace-nowrap">
                   <th className="py-3 px-6">Tài xế</th>
-                  <th className="py-3 px-3 text-right">Lương ngày</th>
-                  <th className="py-3 px-3 text-right">Khoán chuyến</th>
+                  <th className="py-3 px-3 text-right">Tiền km</th>
+                  <th className="py-3 px-3 text-right">Chuyến huỷ</th>
                   <th className="py-3 px-3 text-right">Phụ cấp đêm</th>
                   <th className="py-3 px-3 text-right">Điều chỉnh (±)</th>
                   <th className="py-3 px-3 text-right">Tổng</th>
@@ -341,12 +357,13 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
               <tbody className="divide-y divide-surface-container">
                 {lines.map((l) => {
                   const a = Number(adjustments[l.driver_id]) || 0;
-                  const tripSub = [
-                    `${l.trips.length} chuyến`,
+                  const kmSub = [
+                    `${km(l.total_distance_km)} · ${l.completed_trips} chuyến`,
                     l.completed_as_secondary ? `phụ ${l.completed_as_secondary}` : null,
                     l.partial_trips ? `1 phần ${l.partial_trips}` : null
                   ].filter(Boolean).join(' · ');
-                  const hasFlags = l.incidents_company_fault || l.claims_approved || l.span_anomaly_trips || l.trips_without_actions || l.continuous_driving_alerts;
+                  const hasFlags = l.incidents_company_fault || l.claims_approved || l.span_anomaly_trips ||
+                    l.trips_without_actions || l.missing_km_trips || l.continuous_driving_alerts;
                   return (
                     <tr key={l.driver_id} className="hover:bg-surface-container-low/60 transition-colors">
                       <td className="py-3.5 px-6">
@@ -358,8 +375,8 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
                           </div>
                         </button>
                       </td>
-                      <td className="py-3.5 px-3"><Money value={l.days_pay} sub={`${l.working_days} ngày`} /></td>
-                      <td className="py-3.5 px-3"><Money value={l.trip_pay} sub={tripSub} /></td>
+                      <td className="py-3.5 px-3"><Money value={l.km_pay} sub={kmSub} /></td>
+                      <td className="py-3.5 px-3"><Money value={l.cancelled_pay} sub={`${l.cancelled_trips} chuyến`} muted={!l.cancelled_pay} /></td>
                       <td className="py-3.5 px-3"><Money value={l.overnight_pay} sub={`${l.overnight_count} đêm`} muted={!l.overnight_pay} /></td>
                       <td className="py-3.5 px-3 text-right">
                         <InputNumber
@@ -379,13 +396,18 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
                           <div className="flex flex-wrap gap-1">
                             {l.incidents_company_fault > 0 && <Pill tone="red">{l.incidents_company_fault} sự cố lỗi công ty</Pill>}
                             {l.claims_approved > 0 && <Pill tone="red">{l.claims_approved} khiếu nại</Pill>}
+                            {l.missing_km_trips > 0 && (
+                              <Tooltip title="Chuyến đã hoàn thành nhưng chưa có km kế hoạch nên chưa tính tiền km — cần cập nhật tuyến hoặc nhập điều chỉnh.">
+                                <span className="cursor-help"><Pill tone="amber">{l.missing_km_trips} chuyến thiếu km</Pill></span>
+                              </Tooltip>
+                            )}
                             {l.span_anomaly_trips > 0 && (
-                              <Tooltip title="Thao tác trên chuyến kéo dài bất thường — giờ chạy và số đêm chưa tính, cần kiểm tra trước khi chốt.">
+                              <Tooltip title="Thao tác trên chuyến kéo dài bất thường — số đêm chưa tính, cần kiểm tra trước khi chốt.">
                                 <span className="cursor-help"><Pill tone="amber">{l.span_anomaly_trips} chuyến bất thường</Pill></span>
                               </Tooltip>
                             )}
                             {l.trips_without_actions > 0 && (
-                              <Tooltip title="Chuyến được tính công nhưng tài xế không bấm thao tác nào trên app (thường do chuyến được đóng từ phía điều phối). Ngày chạy lấy theo giờ đến điểm — nên xác nhận lại với tài xế.">
+                              <Tooltip title="Chuyến được tính tiền nhưng tài xế không bấm thao tác nào trên app (thường do chuyến được đóng từ phía điều phối) — nên xác nhận lại với tài xế.">
                                 <span className="cursor-help"><Pill tone="amber">{l.trips_without_actions} chuyến không có thao tác</Pill></span>
                               </Tooltip>
                             )}
@@ -402,8 +424,8 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
               <tfoot>
                 <tr className="bg-surface-container-low border-t border-surface-container text-xs font-bold">
                   <td className="py-3 px-6 text-on-surface-variant">Tổng cộng ({lines.length} tài xế)</td>
-                  <td className="py-3 px-3 text-right tabular-nums">{vnd(summary.days_pay)}</td>
-                  <td className="py-3 px-3 text-right tabular-nums">{vnd(summary.trip_pay)}</td>
+                  <td className="py-3 px-3 text-right tabular-nums">{vnd(summary.km_pay)}</td>
+                  <td className="py-3 px-3 text-right tabular-nums">{vnd(summary.cancelled_pay)}</td>
                   <td className="py-3 px-3 text-right tabular-nums">{vnd(summary.overnight_pay)}</td>
                   <td className="py-3 px-3 text-right tabular-nums">{vnd(adjustTotal)}</td>
                   <td className="py-3 px-3 text-right tabular-nums text-emerald-700 text-sm font-black">{vnd(grandTotal)}</td>
@@ -418,9 +440,10 @@ export default function ManagerDriverPayrollTab({ period, displayPeriod }) {
           <HowItWorks
             title="Cách tính lương"
             items={[
-              `Lương ngày = số ngày có chạy × ${vnd(policy.daily_wage)}.`,
-              `Khoán chuyến: chuyến dưới ${policy.short_trip_threshold_km} km được ${vnd(policy.short_trip_flat)}/chuyến; chuyến từ ${policy.short_trip_threshold_km} km = km kế hoạch × ${vnd(policy.long_trip_rate_per_km)}. Lái phụ nhận ${policy.secondary_share_percent}%; thay tài xế giữa chuyến nhận theo % km đã chạy.`,
-              `Phụ cấp đêm = số đêm qua đêm × ${vnd(policy.overnight_allowance)}.`,
+              `Tiền km = km kế hoạch (VietMap) của các chuyến hoàn thành trong kỳ × ${vnd(policy.rate_per_km)}/km. Thay tài xế giữa chuyến thì mỗi người tính phần km đã chạy.`,
+              `Chuyến bị huỷ sau khi tài xế đã bắt đầu chạy (đã bấm Đến / Rời / Bốc hàng… trên app) được trả cố định ${vnd(policy.cancelled_trip_flat)}. Chuyến huỷ khi tài xế mới chỉ nhận chuyến thì không trả.`,
+              `Lái phụ nhận ${policy.secondary_share_percent}% so với lái chính (cả tiền km và tiền chuyến huỷ).`,
+              `Phụ cấp đêm = số đêm chuyến kéo qua ngày × ${vnd(policy.overnight_allowance)}.`,
               'Hệ thống không tự trừ tiền: sự cố, khiếu nại, chạm 4h ở cột "Cần xem" để Manager cân nhắc nhập điều chỉnh. Tổng khoản trừ bồi thường không quá 30% lương tháng (Bộ luật Lao động 2019, Điều 102).',
               'Bấm tên tài xế để xem cách tính từng chuyến.'
             ]}

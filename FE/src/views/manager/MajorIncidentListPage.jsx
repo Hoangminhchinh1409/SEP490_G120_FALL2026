@@ -38,8 +38,8 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
 
-  const fetchIncidents = React.useCallback(async () => {
-    setLoading(true);
+  const fetchIncidents = React.useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const params = {};
       if (statusFilter !== 'ALL') params.status = statusFilter;
@@ -52,10 +52,12 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
         setSummary(data.summary);
       }
     } catch (error) {
-      console.error('Lỗi tải danh sách sự cố lớn:', error);
-      message.error('Không thể tải danh sách sự cố từ máy chủ.');
+      if (!silent) {
+        console.error('Lỗi tải danh sách sự cố lớn:', error);
+        message.error('Không thể tải danh sách sự cố từ máy chủ.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [statusFilter, typeFilter, periodFilter]);
 
@@ -63,7 +65,27 @@ export default function MajorIncidentListPage({ readOnly = false, initialStatus,
     const timer = setTimeout(() => {
       fetchIncidents();
     }, 0);
-    return () => clearTimeout(timer);
+    // Tự động đồng bộ mỗi 10s và khi quay lại tab để cập nhật ngay khi khách xác nhận đã nhận tiền
+    const poll = setInterval(() => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchIncidents({ silent: true });
+      }
+    }, 10000);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchIncidents({ silent: true });
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    return () => {
+      clearTimeout(timer);
+      clearInterval(poll);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
   }, [fetchIncidents]);
 
   const handleOpenDetail = (record) => {
