@@ -534,6 +534,20 @@ export default function OrderContractTab({
                   ? 'Chưa có tệp scan hợp đồng đã ký.'
                   : 'Đơn hàng đã kết thúc/hủy, không thể tải lên bản scan hợp đồng.'}
               </div>
+            ) : (order.source === 'HOMEPAGE' || order.source === 'Web') ? (
+              <div className="p-4 border border-indigo-200 rounded-lg text-center bg-indigo-50/40 space-y-2">
+                <FileText size={26} className="mx-auto text-indigo-500" />
+                <div className="text-xs font-bold text-indigo-950">
+                  {contractSentAt
+                    ? 'Đang chờ khách hàng ký & tải bản scan PDF lên hệ thống'
+                    : 'Chưa gửi Email Hợp đồng cho khách hàng'}
+                </div>
+                <div className="text-[11px] text-indigo-800 leading-relaxed">
+                  {contractSentAt
+                    ? 'Đơn đặt qua Website yêu cầu khách hàng tự tải bản scan hợp đồng có chữ ký/dấu đỏ qua link bảo mật trong Email. Đơn sẽ tự động chuyển sang bước Xếp xe ngay khi khách hoàn tất.'
+                    : 'Đơn đặt qua Website không cho phép Điều phối tự tải hợp đồng thay khách. Vui lòng bấm "Gửi Email Hợp đồng cho Khách" ở phía trên để khách ký và tải lên.'}
+                </div>
+              </div>
             ) : (
               <div className="p-4 border-2 border-dashed border-gray-300 rounded-lg text-center bg-gray-50/60 hover:bg-indigo-50/30 transition-colors">
                 <FileText size={28} className="mx-auto text-gray-400 mb-1.5" />
@@ -541,7 +555,7 @@ export default function OrderContractTab({
                   Chưa có tệp scan hợp đồng đã ký
                 </div>
                 <div className="text-[11px] text-gray-400 mt-0.5 mb-2.5">
-                  Khách hàng có thể tự tải lên từ màn hình tra cứu, hoặc Điều phối tải lên tại đây.
+                  Đơn Hotline / Trực tiếp: Điều phối tải lên bản scan PDF hợp đồng 2 bên đã ký.
                 </div>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-2xs">
                   <Upload size={13} />

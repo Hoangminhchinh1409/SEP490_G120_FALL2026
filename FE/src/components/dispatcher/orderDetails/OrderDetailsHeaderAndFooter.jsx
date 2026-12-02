@@ -156,8 +156,8 @@ export function OrderDetailsModalFooter({
         >
           {hasRejectedDocs
             ? 'Chờ khách tải lại chứng từ bị từ chối'
-            : order.source === 'HOMEPAGE'
-              ? 'Duyệt chứng từ & Chuyển sang đính kèm Hợp đồng PDF'
+            : order.source === 'HOMEPAGE' || order.source === 'Web'
+              ? 'Duyệt chứng từ & Chuyển sang gửi Hợp đồng'
               : 'Xác nhận chứng từ & Chuyển sang Hợp đồng PDF'}
         </Button>
       )}
@@ -169,7 +169,9 @@ export function OrderDetailsModalFooter({
           className="bg-indigo-600 hover:bg-indigo-700 font-semibold"
           onClick={onClickUploadScannedContract}
         >
-          Đính kèm hợp đồng đã scan (PDF)
+          {order.source === 'HOMEPAGE' || order.source === 'Web'
+            ? 'Mở tab Hợp đồng & Gửi Email khách'
+            : 'Đính kèm hợp đồng đã scan (PDF)'}
         </Button>
       )}
       {order.status === 'READY_FOR_PLANNING' && (
@@ -247,8 +249,8 @@ export function getOrderDetailsModalFooter({
       >
         {hasRejectedDocs
           ? 'Chờ khách tải lại chứng từ bị từ chối'
-          : order.source === 'HOMEPAGE'
-            ? 'Duyệt chứng từ & Chuyển sang đính kèm Hợp đồng PDF'
+          : order.source === 'HOMEPAGE' || order.source === 'Web'
+            ? 'Duyệt chứng từ & Chuyển sang gửi Hợp đồng'
             : 'Xác nhận chứng từ & Chuyển sang Hợp đồng PDF'}
       </Button>
     ),
@@ -260,7 +262,9 @@ export function getOrderDetailsModalFooter({
         className="bg-indigo-600 hover:bg-indigo-700 font-semibold"
         onClick={onClickUploadScannedContract}
       >
-        Đính kèm hợp đồng đã scan (PDF)
+        {order.source === 'HOMEPAGE' || order.source === 'Web'
+          ? 'Mở tab Hợp đồng & Gửi Email khách'
+          : 'Đính kèm hợp đồng đã scan (PDF)'}
       </Button>
     ),
     order.status === 'READY_FOR_PLANNING' && (

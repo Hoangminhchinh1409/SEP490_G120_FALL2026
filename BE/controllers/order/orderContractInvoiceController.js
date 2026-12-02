@@ -28,6 +28,14 @@ const uploadContractFile = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
 
+    // Đơn đặt qua Website bắt buộc khách hàng tự ký & tải bản scan hợp đồng qua link gửi trong Email
+    const srcNorm = String(currentOrder.source || '').trim().toUpperCase();
+    if (srcNorm === 'WEB' || srcNorm === 'HOMEPAGE') {
+      return res.status(403).json({
+        message: 'Đơn đặt qua Website bắt buộc khách hàng tự ký và tải bản scan hợp đồng PDF qua link gửi trong Email. Vui lòng gửi Email Hợp đồng cho khách hàng!'
+      });
+    }
+
     // Không cho phép chỉnh sửa/tải lại nếu đơn đã bị hủy hoặc đóng (BR-11)
     if (
       currentOrder.is_closed ||

@@ -678,6 +678,9 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
             uploadingContract={uploadingContract}
             onClickUploadScannedContract={() => {
               setActiveTab('3');
+              if (order.source === 'HOMEPAGE' || order.source === 'Web') {
+                return;
+              }
               if (typeof window !== 'undefined') {
                 setTimeout(() => {
                   if (contractInputRef.current) {
