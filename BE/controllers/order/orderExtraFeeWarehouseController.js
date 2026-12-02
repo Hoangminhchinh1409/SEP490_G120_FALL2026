@@ -779,6 +779,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       resume_mode: mode,
       scheduled_redelivery_date: scheduled_redelivery_date || null,
       stored_in_warehouse: false,
+      redirected_to_warehouse: false,
       driver_returned_from_hold: false
     }, Number(actorId));
 

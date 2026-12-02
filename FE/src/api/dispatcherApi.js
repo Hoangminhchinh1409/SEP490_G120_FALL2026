@@ -418,5 +418,30 @@ export const dispatcherApi = {
       console.error('dispatcherApi.reviewExtraFee error:', error);
       throw error;
     }
+  },
+
+  // --- 9. Thông báo hệ thống Điều phối viên ---
+  getNotifications: async (limit = 40) => {
+    try {
+      const data = await fetchWithAuth(`/dispatcher/notifications?limit=${limit}`);
+      return {
+        notifications: Array.isArray(data?.notifications) ? data.notifications : [],
+        unreadCount: Number(data?.unreadCount || 0)
+      };
+    } catch {
+      return { notifications: [], unreadCount: 0 };
+    }
+  },
+
+  markNotificationRead: async (id) => {
+    return await fetchWithAuth(`/dispatcher/notifications/${id}/read`, {
+      method: 'PATCH'
+    });
+  },
+
+  markAllNotificationsRead: async () => {
+    return await fetchWithAuth('/dispatcher/notifications/read-all', {
+      method: 'PATCH'
+    });
   }
 };

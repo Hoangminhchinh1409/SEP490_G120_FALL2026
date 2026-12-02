@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Users, FileText, Settings, LogOut, Menu, X, UserRound } from 'lucide-react';
 import { useAuth } from '../../providers/AuthProvider';
 import Footer from '../common/layout/Footer';
+import DispatcherNotificationBell from './DispatcherNotificationBell';
 
 export default function DashboardLayout({
   children,
@@ -189,7 +190,8 @@ export default function DashboardLayout({
             </button>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            {role === 'dispatcher' && <DispatcherNotificationBell />}
             {/* User Profile Pill với Dropdown đăng xuất giống Manager */}
             <div className="relative" ref={userMenuRef}>
               <button

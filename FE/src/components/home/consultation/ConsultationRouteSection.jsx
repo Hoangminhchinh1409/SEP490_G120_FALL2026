@@ -1,5 +1,6 @@
 import React from 'react';
-import { Form, Select, Input } from 'antd';
+import { Form, Select, Input, DatePicker } from 'antd';
+import dayjs from 'dayjs';
 import { MapPin, PlaneLanding, PlaneTakeoff } from 'lucide-react';
 import LocationSearchInput, { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
 
@@ -15,10 +16,6 @@ const pad2 = (n) => String(n).padStart(2, '0');
 export const getLocalTodayYmd = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-};
-const getLocalNowDatetime = () => {
-  const d = new Date();
-  return `${getLocalTodayYmd()}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 };
 
 const validateArrivalDateRule = (_, val) => {
@@ -55,6 +52,12 @@ export function ConsultationRouteSection({
 }) {
   const watchedPickupAddress = Form.useWatch('pickup_address', form);
   const watchedDeliveryAddress = Form.useWatch('delivery_address', form);
+  const watchedArrivalDate = Form.useWatch('flight_arrival_date', form);
+  const watchedArrivalTime = Form.useWatch('flight_arrival_time', form);
+  const arrivalDayjsValue =
+    watchedArrivalDate && dayjs(`${watchedArrivalDate} ${watchedArrivalTime || '09:00'}`).isValid()
+      ? dayjs(`${watchedArrivalDate} ${watchedArrivalTime || '09:00'}`)
+      : null;
   const alsWarehouses = (dbLocations || []).filter((loc) => loc.is_als_hub === true);
 
   return (
@@ -191,34 +194,43 @@ export function ConsultationRouteSection({
                     <PlaneLanding size={13} className="text-blue-600" />
                     <span>Thời gian hàng xuống khỏi máy bay <span className="text-red-500">*</span></span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Ngày máy bay hạ cánh</span>}
-                      name="flight_arrival_date"
-                      rules={[
-                        { required: true, message: 'Chọn ngày hàng hạ cánh' },
-                        { validator: validateArrivalDateRule }
-                      ]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="date"
-                        className="text-xs bg-white"
-                        min={getLocalTodayYmd()}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Giờ máy bay hạ cánh</span>}
-                      name="flight_arrival_time"
-                      rules={[{ required: true, message: 'Nhập giờ hạ cánh' }]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="time"
-                        className="text-xs bg-white"
-                      />
-                    </Form.Item>
-                  </div>
+                  <Form.Item
+                    name="flight_arrival_date"
+                    rules={[
+                      { required: true, message: 'Vui lòng chọn ngày & giờ máy bay hạ cánh' },
+                      { validator: validateArrivalDateRule }
+                    ]}
+                    className="mb-0"
+                  >
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      value={arrivalDayjsValue}
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ máy bay hạ cánh..."
+                      className="w-full text-xs bg-white"
+                      onChange={(dt) => {
+                        if (dt && dt.isValid()) {
+                          form.setFieldsValue({
+                            flight_arrival_date: dt.format('YYYY-MM-DD'),
+                            flight_arrival_time: dt.format('HH:mm')
+                          });
+                        } else {
+                          form.setFieldsValue({
+                            flight_arrival_date: undefined,
+                            flight_arrival_time: undefined
+                          });
+                        }
+                      }}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="flight_arrival_time"
+                    rules={[{ required: true, message: 'Vui lòng chọn giờ máy bay hạ cánh' }]}
+                    hidden
+                  >
+                    <Input />
+                  </Form.Item>
                   <div className="mt-1.5 p-1.5 bg-blue-100/60 rounded text-[10px] text-blue-800 flex items-center gap-1">
                     <span>ℹ️</span> Điều phối sẽ tự động điều xe đến cửa kho ALS lấy hàng ngay sau khi hàng hoàn tất dỡ khỏi máy bay và nhập kho.
                   </div>
@@ -235,12 +247,18 @@ export function ConsultationRouteSection({
                       { required: true, message: 'Vui lòng chọn ngày giờ bay dự kiến' },
                       { validator: validateFlightDatetimeRule }
                     ]}
+                    getValueProps={(val) => ({
+                      value: val && dayjs(val).isValid() ? dayjs(val) : null
+                    })}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DDTHH:mm') : undefined)}
                     className="mb-1"
                   >
-                    <Input
-                      type="datetime-local"
-                      className="text-xs bg-white"
-                      min={getLocalNowDatetime()}
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ bay dự kiến..."
+                      className="w-full text-xs bg-white"
                     />
                   </Form.Item>
 

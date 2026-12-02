@@ -453,8 +453,7 @@ const OrderManagement = () => {
       render: (status, record) => {
         const isRefused =
           status === 'DELIVERED_EXCEPTION' ||
-          record.raw_status === 'DELIVERED_EXCEPTION' ||
-          Boolean(record.refusal_reason);
+          (status === 'CLOSED' && Boolean(record.refusal_reason));
 
         if (status === 'CUSTOMS_HOLD') {
           return (

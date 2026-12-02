@@ -109,8 +109,8 @@ export default function OrderOverviewTab({
 
   const isRefusalOrder =
     order.status === 'DELIVERED_EXCEPTION' ||
-    order.raw_status === 'DELIVERED_EXCEPTION' ||
-    Boolean(order.refusal_reason);
+    order.status === 'STORED_IN_WAREHOUSE' ||
+    (order.status === 'CLOSED' && Boolean(order.refusal_reason));
 
   useEffect(() => {
     if (isRefusalOrder) {

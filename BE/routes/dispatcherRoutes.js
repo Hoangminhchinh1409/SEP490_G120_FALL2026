@@ -85,4 +85,10 @@ router.get('/dashboard-stats', dispatcherOnlyRead, oversightController.getDispat
 router.get('/extra-fees', orderRead, orderWorkflowController.getExtraFeesForDispatcher);
 router.patch('/extra-fees/:id/review', requireDispatcherOrAdmin, orderWorkflowController.reviewExtraFee);
 
+// 8. Notifications (Thông báo hệ thống cho Điều phối viên)
+const dispatcherNotificationController = require('../controllers/dispatcherNotificationController');
+router.get('/notifications', requireAuth, dispatcherNotificationController.getNotifications);
+router.patch('/notifications/read-all', requireAuth, dispatcherNotificationController.markAllNotificationsRead);
+router.patch('/notifications/:id/read', requireAuth, dispatcherNotificationController.markNotificationRead);
+
 module.exports = router;

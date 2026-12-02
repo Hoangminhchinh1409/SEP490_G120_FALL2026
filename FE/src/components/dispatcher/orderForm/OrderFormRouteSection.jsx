@@ -1,5 +1,6 @@
 import React from 'react';
-import { Form, Input, Select, Checkbox } from 'antd';
+import { Form, Input, Select, Checkbox, DatePicker } from 'antd';
+import dayjs from 'dayjs';
 import { PlaneTakeoff, Calendar } from 'lucide-react';
 import RouteMapPicker from '../../common/maps/RouteMapPicker';
 import LocationSearchInput, { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
@@ -158,31 +159,45 @@ export default function OrderFormRouteSection({
                     <span>🛬</span>
                     <span>Thời gian hàng xuống khỏi máy bay <span className="text-red-500">*</span></span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Ngày máy bay hạ cánh</span>}
-                      name="flight_arrival_date"
-                      rules={[{ required: true, message: 'Chọn ngày hàng hạ cánh' }]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="date"
-                        className="text-xs bg-white"
-                        min={new Date().toISOString().split('T')[0]}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Giờ máy bay hạ cánh</span>}
-                      name="flight_arrival_time"
-                      rules={[{ required: true, message: 'Nhập giờ hạ cánh' }]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="time"
-                        className="text-xs bg-white"
-                      />
-                    </Form.Item>
-                  </div>
+                  <Form.Item
+                    name="flight_arrival_date"
+                    rules={[{ required: true, message: 'Vui lòng chọn ngày & giờ máy bay hạ cánh' }]}
+                    className="mb-0"
+                  >
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      value={
+                        form.getFieldValue('flight_arrival_date') &&
+                        dayjs(`${form.getFieldValue('flight_arrival_date')} ${form.getFieldValue('flight_arrival_time') || '09:00'}`).isValid()
+                          ? dayjs(`${form.getFieldValue('flight_arrival_date')} ${form.getFieldValue('flight_arrival_time') || '09:00'}`)
+                          : null
+                      }
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ máy bay hạ cánh..."
+                      className="w-full text-xs bg-white"
+                      onChange={(dt) => {
+                        if (dt && dt.isValid()) {
+                          form.setFieldsValue({
+                            flight_arrival_date: dt.format('YYYY-MM-DD'),
+                            flight_arrival_time: dt.format('HH:mm')
+                          });
+                        } else {
+                          form.setFieldsValue({
+                            flight_arrival_date: undefined,
+                            flight_arrival_time: undefined
+                          });
+                        }
+                      }}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="flight_arrival_time"
+                    rules={[{ required: true, message: 'Nhập giờ hạ cánh' }]}
+                    hidden
+                  >
+                    <Input />
+                  </Form.Item>
                   <div className="mt-1.5 p-1.5 bg-blue-100/60 rounded text-[10px] text-blue-800 flex items-center gap-1">
                     <span>ℹ️</span> Điều phối sẽ tự động điều xe đến cửa kho ALS lấy hàng ngay sau khi hàng hoàn tất dỡ khỏi máy bay và nhập kho.
                   </div>
@@ -196,12 +211,18 @@ export default function OrderFormRouteSection({
                   <Form.Item
                     name="flight_datetime"
                     rules={[{ required: true, message: 'Vui lòng chọn ngày giờ bay dự kiến' }]}
+                    getValueProps={(val) => ({
+                      value: val && dayjs(val).isValid() ? dayjs(val) : null
+                    })}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DDTHH:mm') : undefined)}
                     className="mb-1"
                   >
-                    <Input
-                      type="datetime-local"
-                      className="text-xs bg-white"
-                      min={new Date().toISOString().slice(0, 16)}
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ bay dự kiến..."
+                      className="w-full text-xs bg-white"
                     />
                   </Form.Item>
 
@@ -215,12 +236,17 @@ export default function OrderFormRouteSection({
                       <Form.Item
                         name="required_pickup_date"
                         rules={[{ required: true, message: 'Chọn ngày lấy hàng' }]}
+                        getValueProps={(val) => ({
+                          value: val && dayjs(val).isValid() ? dayjs(val) : null
+                        })}
+                        getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DD') : undefined)}
                         className="mb-0"
                       >
-                        <Input
-                          type="date"
-                          className="text-xs bg-white"
-                          min={new Date().toISOString().split('T')[0]}
+                        <DatePicker
+                          format="DD/MM/YYYY"
+                          disabledDate={(current) => current && current < dayjs().startOf('day')}
+                          placeholder="Chọn ngày lấy hàng..."
+                          className="w-full text-xs bg-white"
                         />
                       </Form.Item>
                       <Form.Item
