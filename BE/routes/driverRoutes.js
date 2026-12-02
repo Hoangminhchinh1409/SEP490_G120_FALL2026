@@ -21,6 +21,7 @@ router.post("/trips/:id/stops/:stopId/event", driverController.recordStopEvent);
 router.post("/trips/:id/stops/:stopId/pickup", driverController.recordPickup);
 router.post("/trips/:id/stops/:stopId/delivery", driverController.recordDelivery);
 router.post("/trips/:id/stops/:stopId/refuse", driverController.reportCustomerRefusal);
+router.post("/trips/:id/stops/:stopId/customs-hold", driverController.reportCustomsHold);
 router.post("/trips/:id/extra-fees", driverController.proposeExtraFee);
 
 // 3. Quản lý Ca làm việc

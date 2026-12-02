@@ -779,6 +779,37 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       driver_returned_from_hold: false
     }, Number(actorId));
 
+    // Nếu thông quan hoàn tất & tài xế vẫn đang đợi tại điểm lấy -> gửi thông báo mở khóa cho tài xế
+    if (mode === 'CUSTOMS_CLEARED' && !meta.driver_returned_from_hold) {
+      try {
+        const driverModel = require('../../models/driverModel');
+        const activeStops = await prisma.trip_stops.findMany({
+          where: { order_id: currentOrder.id, status: { not: 'Done' } },
+          select: { trip_id: true }
+        });
+        const tripIds = [...new Set(activeStops.map((s) => s.trip_id).filter(Boolean))];
+        if (tripIds.length > 0) {
+          const tripDrivers = await prisma.trip_drivers.findMany({
+            where: { trip_id: { in: tripIds }, released_time: null },
+            include: { driver_profiles: true }
+          });
+          for (const td of tripDrivers) {
+            const driverUserId = td.driver_profiles?.user_account_id;
+            if (driverUserId) {
+              await driverModel.createSystemNotification({
+                userAccountId: Number(driverUserId),
+                targetType: 'TRIP',
+                targetId: Number(tripIds[0]),
+                message: `[THÔNG QUAN HOÀN TẤT] Đơn ${currentOrder.order_code} đã hoàn tất thông quan. Bạn có thể bấm Bắt đầu bốc hàng để tiếp tục hành trình!`
+              });
+            }
+          }
+        }
+      } catch (notifErr) {
+        console.warn('resumeOrderFromHoldOrWarehouse notify driver warning:', notifErr.message);
+      }
+    }
+
     // Gửi Gmail xác nhận phụ phí cho khách hàng nếu có phát sinh
     let emailSent = false;
     const customerEmail = meta.customer_email || currentOrder.customers?.email || meta.accounting_email || null;

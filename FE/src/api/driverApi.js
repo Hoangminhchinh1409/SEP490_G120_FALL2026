@@ -119,6 +119,18 @@ export const driverApi = {
     });
   },
 
+  // Báo hàng chưa thông quan tại điểm lấy hàng (BF-03: CUSTOMS_HOLD)
+  reportCustomsHold: async (tripId, stopId, holdData = {}) => {
+    return await fetchWithAuth(`/driver/trips/${tripId}/stops/${stopId}/customs-hold`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...holdData,
+        clientActionId: holdData.clientActionId || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID(): undefined),
+        phoneTime: holdData.phoneTime || new Date().toISOString()
+      })
+    });
+  },
+
   // Đề xuất phụ phí phát sinh
   proposeExtraFee: async (tripId, feeData) => {
     return await fetchWithAuth(`/driver/trips/${tripId}/extra-fees`, {

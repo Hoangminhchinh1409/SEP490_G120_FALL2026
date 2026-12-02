@@ -1,7 +1,8 @@
 "use client";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Button, App, Spin } from "antd";
-import { Package } from "lucide-react";
+import { Button, App, Spin, Modal, Input, Upload } from "antd";
+import { Package, Camera } from "lucide-react";
+import { uploadApi } from "../../api/uploadApi";
 import dayjs from "dayjs";
 import { driverApi } from "../../api/driverApi";
 import {
@@ -37,6 +38,11 @@ export default function DriverDashboard() {
   const [sealModalOpen, setSealModalOpen] = useState(false);
   const [podModalOpen, setPodModalOpen] = useState(false);
   const [refusalModalOpen, setRefusalModalOpen] = useState(false);
+  const [customsHoldModalOpen, setCustomsHoldModalOpen] = useState(false);
+  const [customsHoldReason, setCustomsHoldReason] = useState(
+    "Hàng chưa hoàn tất thông quan tại điểm lấy hàng, kho chưa cho phép xuất bãi.",
+  );
+  const [customsHoldPhoto, setCustomsHoldPhoto] = useState("");
   const [extraFeeModalOpen, setExtraFeeModalOpen] = useState(false);
   const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [loadPlanModalOpen, setLoadPlanModalOpen] = useState(false);
@@ -348,6 +354,32 @@ export default function DriverDashboard() {
     return dStr >= weekStartStr && dStr <= weekEndStr;
   });
 
+  const handleSubmitCustomsHold = async () => {
+    if (!trip?.id || !activeStopTarget?.id) return;
+    if (!customsHoldReason.trim()) {
+      message.error("Vui lòng nhập lý do hàng chưa được thông quan!");
+      return;
+    }
+    try {
+      setActionLoading(true);
+      const res = await driverApi.reportCustomsHold(trip.id, activeStopTarget.id, {
+        reason: customsHoldReason.trim(),
+        photo_url: customsHoldPhoto || null,
+      });
+      message.warning(
+        res?.message ||
+          "Đã tạm giữ đơn hàng do chưa thông quan và thông báo tới Điều phối viên!",
+      );
+      setCustomsHoldModalOpen(false);
+      setCustomsHoldPhoto("");
+      await fetchDashboardData();
+    } catch (err) {
+      message.error(err?.message || "Không thể gửi báo cáo tắc thông quan");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   return (
     <div className="flex-1 font-sans text-slate-100 relative overflow-x-hidden">
       {/* Ambient background glow */}
@@ -426,6 +458,14 @@ export default function DriverDashboard() {
                 setActiveStopTarget(stop);
                 setPodModalOpen(true);
               }}
+              onOpenRefusalModal={(stop) => {
+                setActiveStopTarget(stop);
+                setRefusalModalOpen(true);
+              }}
+              onOpenCustomsHoldModal={(stop) => {
+                setActiveStopTarget(stop);
+                setCustomsHoldModalOpen(true);
+              }}
               onLeftStop={handleLeftStop}
               onCompleteReset={() => {
                 setSelectedTripId(null);
@@ -500,6 +540,77 @@ export default function DriverDashboard() {
         docsModalOpen={docsModalOpen}
         setDocsModalOpen={setDocsModalOpen}
       />
+
+      <Modal
+        centered
+        open={customsHoldModalOpen}
+        onCancel={() => setCustomsHoldModalOpen(false)}
+        title={<span className="font-bold text-slate-900">Báo hàng chưa thông quan</span>}
+        styles={{
+          content: { backgroundColor: "#ffffff", color: "#0f172a", borderRadius: 16 },
+          header: { backgroundColor: "#ffffff", borderBottom: "1px solid #e2e8f0" },
+          body: { backgroundColor: "#ffffff", color: "#0f172a" },
+          footer: { backgroundColor: "#ffffff" },
+        }}
+        okText="Gửi báo cáo & Tạm giữ đơn"
+        cancelText="Đóng"
+        confirmLoading={actionLoading}
+        okButtonProps={{ className: "!bg-amber-600 hover:!bg-amber-500 !border-none !rounded-xl !font-bold !text-white" }}
+        cancelButtonProps={{ className: "!rounded-xl !text-slate-700 !border-slate-300" }}
+        onOk={handleSubmitCustomsHold}
+      >
+        <div className="space-y-3 py-2 text-xs text-slate-800">
+          <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 font-medium">
+            Hệ thống sẽ tạm giữ đơn hàng ở trạng thái <b>Chờ thông quan</b> và gửi thông báo khẩn cho Điều phối viên để liên hệ khách bổ sung chứng từ.
+          </div>
+          <div>
+            <label className="font-bold text-slate-900 block mb-1">
+              Lý do chưa thông quan (*)
+            </label>
+            <Input.TextArea
+              rows={3}
+              value={customsHoldReason}
+              onChange={(e) => setCustomsHoldReason(e.target.value)}
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", borderColor: "#cbd5e1" }}
+              placeholder="VD: Sai mã HS trên tờ khai, thiếu lệnh giao hàng (D/O), kho chưa cho xuất bãi..."
+            />
+          </div>
+          <div>
+            <label className="font-bold text-slate-900 block mb-1">
+              Ảnh hiện trường / biên bản tại kho (Tùy chọn)
+            </label>
+            <Upload
+              listType="picture-card"
+              maxCount={1}
+              accept="image/*"
+              fileList={
+                customsHoldPhoto
+                  ? [{ uid: "-1", name: "customs_hold.jpg", status: "done", url: customsHoldPhoto }]
+                  : []
+              }
+              onRemove={() => setCustomsHoldPhoto("")}
+              customRequest={async ({ file, onSuccess, onError }) => {
+                try {
+                  const uploaded = await uploadApi.uploadToCloudinary(file, "nexlog/driver/customs_hold");
+                  setCustomsHoldPhoto(uploaded.url);
+                  onSuccess?.({ url: uploaded.url });
+                  message.success("Đã tải ảnh hiện trường lên.");
+                } catch (err) {
+                  message.error(err?.message || "Lỗi tải ảnh");
+                  onError?.(err);
+                }
+              }}
+            >
+              {!customsHoldPhoto && (
+                <div className="flex flex-col items-center text-slate-600">
+                  <Camera size={16} />
+                  <span className="text-[10px] mt-1 font-medium">Chụp ảnh</span>
+                </div>
+              )}
+            </Upload>
+          </div>
+        </div>
+      </Modal>
 
       {loadPlanModalOpen && loadPlanTripData && (
         <LoadPlan3DModal

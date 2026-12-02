@@ -33,6 +33,8 @@ export default function DriverActiveStopSection({
   onStartLoading,
   onOpenSealModal,
   onOpenPodModal,
+  onOpenRefusalModal,
+  onOpenCustomsHoldModal,
   onLeftStop,
   onCompleteReset,
 }) {
@@ -43,6 +45,18 @@ export default function DriverActiveStopSection({
   }, []);
 
   const executionLock = getTripExecutionLockReason(trip, allTrips, nowMs);
+  const isReturnStop =
+    String(currentStop?.stop_type || currentStop?.type || "")
+      .trim()
+      .toUpperCase() === "RETURN";
+  const isOrderCustomsHold =
+    String(currentStop?.order?.status || "")
+      .trim()
+      .toUpperCase() === "CUSTOMS_HOLD";
+  const waitingMinutes =
+    currentStop?.status === "Arrived" && currentStop?.actual_arrival
+      ? Math.max(0, Math.floor((nowMs - new Date(currentStop.actual_arrival).getTime()) / 60000))
+      : 0;
 
   return (
     <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3 mb-4 shadow-2xl">
@@ -107,16 +121,21 @@ export default function DriverActiveStopSection({
         <div className="space-y-3">
           <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-700 flex justify-between items-center">
             <div>
-              <div className="flex items-center gap-1.5 mb-0.5">
+              <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
                 <span className="text-[10px] text-slate-400 font-bold uppercase">
-                  Điểm dừng tiếp theo
+                  {isReturnStop ? "Chặng trả hàng về kho lưu giữ" : "Điểm dừng tiếp theo"}
                 </span>
                 <Tag
-                  color="processing"
+                  color={isReturnStop ? "warning" : "processing"}
                   className="font-bold text-[10px] m-0 py-0"
                 >
                   #{currentStop.sequence}
                 </Tag>
+                {isReturnStop && (
+                  <Tag color="orange" className="font-bold text-[10px] m-0 py-0">
+                    TRẢ KHO ALS
+                  </Tag>
+                )}
               </div>
               <p className="text-white font-bold text-xs">
                 {currentStop.location?.name || currentStop.location?.address}
@@ -312,24 +331,89 @@ export default function DriverActiveStopSection({
             </Button>
           )}
 
-          {/* Step 2: If Arrived -> Bắt đầu bốc / dỡ (Loading Started - BR-30) */}
+          {/* Step 2: If Arrived -> Bắt đầu bốc / dỡ (Loading Started - BR-30) + Luồng ngoại lệ */}
           {currentStop.status === "Arrived" && (
-            <Button
-              type="primary"
-              size="large"
-              loading={actionLoading}
-              onClick={() => onStartLoading(trip.id, currentStop.id)}
-              className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
-            >
-              <div className="flex flex-col items-center justify-center w-full leading-tight">
-                <span className="text-xs font-black flex items-center gap-1.5">
-                  <Clock size={15} /> BƯỚC 2: BẮT ĐẦU BỐC / DỠ
-                </span>
-                <span className="text-[10px] font-normal opacity-85">
-                  Xác nhận bắt đầu bốc dỡ
-                </span>
-              </div>
-            </Button>
+            <div className="space-y-2.5">
+              {isPickupStop(currentStop) && isOrderCustomsHold ? (
+                <div className="p-3.5 rounded-2xl bg-amber-600 border border-amber-700 text-white space-y-1.5 text-xs shadow-md">
+                  <div className="font-black text-white flex items-center gap-1.5">
+                    <AlertTriangle size={15} className="shrink-0 text-amber-100" />
+                    <span>ĐƠN HÀNG ĐANG TẠM GIỮ — CHƯA THÔNG QUAN</span>
+                  </div>
+                  <p className="text-[11px] text-amber-50 leading-relaxed m-0">
+                    Hệ thống tạm khóa thao tác bốc hàng cho tới khi Điều phối viên xác nhận chứng từ đã thông quan xong (hoặc phát lệnh rút xe về bãi).
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {isDropoffStop(currentStop) && !isReturnStop && currentStop.actual_arrival && (
+                    <div
+                      className={`px-3 py-2 rounded-xl border text-[11px] flex items-center justify-between shadow-sm ${
+                        waitingMinutes >= 60
+                          ? "bg-red-600 border-red-700 text-white font-bold"
+                          : "bg-slate-700 border-slate-600 text-white"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <Clock size={13} />
+                        {waitingMinutes >= 60
+                          ? "Đã chờ quá 60 phút — có thể báo từ chối nhận hàng"
+                          : "Thời gian chờ tại điểm giao"}
+                      </span>
+                      <b className="font-mono">{waitingMinutes} phút</b>
+                    </div>
+                  )}
+
+                  <Button
+                    type="primary"
+                    size="large"
+                    loading={actionLoading}
+                    onClick={() => onStartLoading(trip.id, currentStop.id)}
+                    className="w-full !bg-emerald-600 hover:!bg-emerald-500 !border-none rounded-xl h-auto py-2.5 shadow-lg shadow-emerald-600/25 flex items-center justify-center text-center !text-white"
+                  >
+                    <div className="flex flex-col items-center justify-center w-full leading-tight">
+                      <span className="text-xs font-black flex items-center gap-1.5">
+                        <Clock size={15} />{" "}
+                        {isReturnStop
+                          ? "BƯỚC 2: BẮT ĐẦU HẠ HÀNG VÀO KHO"
+                          : "BƯỚC 2: BẮT ĐẦU BỐC / DỠ"}
+                      </span>
+                      <span className="text-[10px] font-normal opacity-85">
+                        {isReturnStop
+                          ? "Xác nhận bắt đầu dỡ hàng lưu kho ALS"
+                          : "Xác nhận bắt đầu bốc dỡ"}
+                      </span>
+                    </div>
+                  </Button>
+
+                  {isPickupStop(currentStop) && onOpenCustomsHoldModal && (
+                    <Button
+                      size="middle"
+                      disabled={actionLoading}
+                      onClick={() => onOpenCustomsHoldModal(currentStop)}
+                      className="w-full !bg-amber-600 hover:!bg-amber-500 !border-amber-700 !text-white font-bold rounded-xl h-auto py-2.5 text-xs flex items-center justify-center gap-1.5 shadow-md"
+                    >
+                      <AlertTriangle size={14} />
+                      <span>Hàng chưa được thông quan (Tạm giữ)</span>
+                    </Button>
+                  )}
+
+                  {isDropoffStop(currentStop) && !isReturnStop && onOpenRefusalModal && (
+                    <Button
+                      danger
+                      type="primary"
+                      size="middle"
+                      disabled={actionLoading}
+                      onClick={() => onOpenRefusalModal(currentStop)}
+                      className="w-full !bg-red-600 hover:!bg-red-500 !border-red-700 !text-white font-bold rounded-xl h-auto py-2.5 text-xs flex items-center justify-center gap-1.5 shadow-md"
+                    >
+                      <AlertTriangle size={14} />
+                      <span>Khách từ chối nhận / Quá 60p không nhận hàng</span>
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
           )}
 
           {/* Step 3: If Loading Started & Pickup -> Bốc hàng & Niêm chì Modal */}

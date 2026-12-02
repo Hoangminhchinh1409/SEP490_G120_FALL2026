@@ -474,8 +474,134 @@ const proposeExtraFee = async (userId, tripId, feeData) => {
   };
 };
 
+// ==========================================
+// 7B. REPORT CUSTOMS HOLD AT PICKUP (BF-03)
+// ==========================================
+
+const reportCustomsHold = async (userId, tripId, stopId, holdData = {}) => {
+  const { reason = "", photo_url = null } = holdData;
+  const cleanReason =
+    String(reason || "").trim() ||
+    "Hàng hóa chưa hoàn tất thủ tục thông quan tại điểm lấy hàng, kho chưa cho phép xuất bãi.";
+
+  const profile = await getMyProfile(userId);
+  const trip = await driverModel.getTripDetail(tripId, profile.id, { requireActive: true });
+  if (!trip) {
+    const error = new Error("Không tìm thấy chuyến xe hoặc bạn không được phân công.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const stop = (trip.stops || []).find((s) => s.id === stopId);
+  if (!stop) {
+    const error = new Error("Không tìm thấy điểm dừng trên chuyến xe.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!stop.order_id) {
+    const error = new Error("Điểm dừng không gắn với đơn hàng hợp lệ.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  let resolvedPhoto = null;
+  if (photo_url && String(photo_url).trim()) {
+    resolvedPhoto = await cloudinaryService.uploadDataUriIfNeeded(
+      String(photo_url).trim(),
+      `nexlog/trips/${tripId}/customs-hold`,
+    );
+  }
+
+  const now = new Date();
+  const bigOrderId = BigInt(stop.order_id);
+  const orderRow = await prisma.orders.update({
+    where: { id: bigOrderId },
+    data: {
+      status: "CUSTOMS_HOLD",
+      updated_at: now,
+    },
+    select: {
+      id: true,
+      order_code: true,
+      responsible_dispatcher_id: true,
+    },
+  });
+
+  const { saveOrderMeta, recordOrderStatusHistory } = require("../orderHelperService");
+  await recordOrderStatusHistory(orderRow.id, "CUSTOMS_HOLD", userId);
+
+  await saveOrderMeta(
+    Number(orderRow.id),
+    {
+      customs_hold_reason: cleanReason,
+      customs_hold_photo: resolvedPhoto,
+      customs_hold_at: now.toISOString(),
+      customs_hold_reported_by_driver: true,
+    },
+    userId,
+  );
+
+  await prisma.order_notes
+    .create({
+      data: {
+        order_id: bigOrderId,
+        content: `[TÀI XẾ BÁO CHƯA THÔNG QUAN] ${cleanReason}`.slice(0, 480),
+        created_by: BigInt(userId),
+      },
+    })
+    .catch(() => {});
+
+  const driverName =
+    profile.user?.full_name || profile.user?.username || "Tài xế";
+  const notifyUserIds = new Set();
+  if (orderRow.responsible_dispatcher_id) {
+    notifyUserIds.add(Number(orderRow.responsible_dispatcher_id));
+  }
+  if (trip.created_by) {
+    notifyUserIds.add(Number(trip.created_by));
+  }
+  if (notifyUserIds.size === 0) {
+    const dispatchers = await prisma.users
+      .findMany({
+        where: { role_id: 3n, status: { in: ["ACTIVE", "Active"] } },
+        select: { id: true },
+      })
+      .catch(() => []);
+    dispatchers.forEach((d) => notifyUserIds.add(Number(d.id)));
+  }
+
+  for (const dispId of notifyUserIds) {
+    await driverModel
+      .createSystemNotification({
+        userAccountId: dispId,
+        targetType: "ORDER",
+        targetId: Number(orderRow.id),
+        message: `[TẮC THÔNG QUAN] Tài xế ${driverName} báo đơn ${orderRow.order_code} (chuyến ${trip.trip_code}) chưa được thông quan tại điểm lấy hàng. Lý do: ${cleanReason}`,
+      })
+      .catch(() => {});
+  }
+
+  await driverModel.logDriverActivity({
+    actorId: userId,
+    actorType: "DRIVER",
+    action: "REPORT_CUSTOMS_HOLD",
+    targetType: "ORDER",
+    targetId: Number(orderRow.id),
+    reason: `Báo hàng chưa thông quan: ${cleanReason}`,
+  });
+
+  return {
+    success: true,
+    message: `Đã tạm giữ đơn ${orderRow.order_code} do chưa thông quan và thông báo ngay cho Điều phối viên!`,
+    order_status: "CUSTOMS_HOLD",
+    photo_url: resolvedPhoto,
+  };
+};
+
 module.exports = {
   reportIncident,
   reportCustomerRefusal,
+  reportCustomsHold,
   proposeExtraFee,
 };

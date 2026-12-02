@@ -113,16 +113,21 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
     return 'READY_FOR_PLANNING';
   }
 
+  const hasValidAgreedPrice = Number(order?.agreed_price || 0) > 0;
+
   switch (upperStatus) {
     case 'CONFIRMED':
       return 'CONFIRMED';
     case 'WAITING_FOR_DOCUMENTS':
     case 'PENDING_DOCUMENTS':
-      if (order?.source === 'HOMEPAGE' && (!order?.agreed_price || order.agreed_price === 0)) {
+      if (!hasValidAgreedPrice) {
         return 'DRAFT';
       }
       return 'CONFIRMED';
     default:
+      if (!hasValidAgreedPrice) {
+        return 'DRAFT';
+      }
       if (
         resolvedMeta?.web_workflow?.stage === 'CUSTOMER_CONFIRMED' ||
         resolvedMeta?.web_workflow?.stage === 'DOCS_UPLOADED' ||

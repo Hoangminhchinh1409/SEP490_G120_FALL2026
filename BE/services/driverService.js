@@ -22,6 +22,7 @@ const {
 const {
   reportIncident,
   reportCustomerRefusal,
+  reportCustomsHold,
   proposeExtraFee,
 } = require("./driver/driverIncidentFeeService");
 
@@ -49,6 +50,7 @@ module.exports = {
   recordPickup,
   recordDelivery,
   reportCustomerRefusal,
+  reportCustomsHold,
   proposeExtraFee,
   reportIncident,
   getMyShifts,

@@ -129,6 +129,18 @@ const reportCustomerRefusal = async (req, res) => {
   }
 };
 
+const reportCustomsHold = async (req, res) => {
+  try {
+    const tripId = parseInt(req.params.id);
+    const stopId = parseInt(req.params.stopId);
+    const result = await driverService.reportCustomsHold(req.user.id, tripId, stopId, req.body);
+    return res.json(result);
+  } catch (error) {
+    console.error("reportCustomsHold error:", error);
+    return res.status(error.statusCode || 500).json({ message: error.message });
+  }
+};
+
 const proposeExtraFee = async (req, res) => {
   try {
     const tripId = parseInt(req.params.id);
@@ -416,6 +428,7 @@ module.exports = {
   recordPickup,
   recordDelivery,
   reportCustomerRefusal,
+  reportCustomsHold,
   proposeExtraFee,
   getMyShifts,
   registerShift,

@@ -276,17 +276,10 @@ const sendIncidentDecisionEmail = async (req, res) => {
 };
 
 const createDispatcherClaim = async (req, res) => {
-  try {
-    const userId = req.user?.id || 1;
-    const claim = await claimService.createDispatcherClaim(req.body, userId);
-    return res.status(201).json({
-      message: `Đã tạo yêu cầu bồi thường ${claim.claim_code} và gửi thông báo tới Quản lý.`,
-      claim
-    });
-  } catch (err) {
-    console.error('createDispatcherClaim error:', err);
-    return res.status(err.statusCode || 400).json({ message: err.message || 'Lỗi tạo yêu cầu bồi thường', error: err.message });
-  }
+  return res.status(403).json({
+    message:
+      'Theo quy trình BF-04, Điều phối viên không được phép tự tạo yêu cầu bồi thường. Chỉ khách hàng tạo khiếu nại từ trang tra cứu đơn hàng; Điều phối viên chỉ chuyển tiếp sự cố/khiếu nại lên Quản lý.'
+  });
 };
 
 const getClaimById = async (req, res) => {

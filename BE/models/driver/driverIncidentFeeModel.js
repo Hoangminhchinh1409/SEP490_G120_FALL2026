@@ -121,8 +121,8 @@ const closeRefusedOrderAtWarehouse = async (
   const updated = await prisma.orders.update({
     where: { id: bigOrderId },
     data: {
-      status: "DELIVERED_EXCEPTION",
-      is_closed: true,
+      status: "STORED_IN_WAREHOUSE",
+      is_closed: false,
       warehouse_name: warehouseName,
       updated_at: now,
     },
@@ -138,10 +138,22 @@ const closeRefusedOrderAtWarehouse = async (
   });
 
   try {
+    await prisma.order_status_history.create({
+      data: {
+        order_id: bigOrderId,
+        status: "STORED_IN_WAREHOUSE",
+        changed_by: changedBy ? toBigInt(changedBy) : null,
+      },
+    });
+  } catch (histErr) {
+    console.warn("closeRefusedOrderAtWarehouse history warning:", histErr.message);
+  }
+
+  try {
     await prisma.order_notes.create({
       data: {
         order_id: bigOrderId,
-        content: `[ĐÃ HẠ HÀNG HOÀN VỀ KHO ALS & ĐÓNG ĐƠN] Hàng bị từ chối đã được dỡ xuống lưu giữ tại ${warehouseName}. Đơn hàng đã đóng.`,
+        content: `[ĐÃ HẠ HÀNG LƯU KHO ALS] Hàng bị từ chối đã được dỡ xuống lưu giữ tại ${warehouseName} (STORED_IN_WAREHOUSE), sẵn sàng lên lịch giao lại (BF-02).`,
         created_by: toBigInt(changedBy) || 1n,
       },
     });

@@ -842,9 +842,17 @@ const recordStopEvent = async (
       where: { id: BigInt(stop.order_id) },
       select: { status: true },
     });
-    if (String(stopOrder?.status || "").trim().toUpperCase() === "CANCELLED") {
+    const stopOrderStatus = String(stopOrder?.status || "").trim().toUpperCase();
+    if (stopOrderStatus === "CANCELLED") {
       const error = new Error("Đơn hàng của điểm dừng này đã bị hủy, không thể cập nhật trạng thái.");
       error.statusCode = 400;
+      throw error;
+    }
+    if (stopOrderStatus === "CUSTOMS_HOLD" && normalizedEventType === "Loading Started") {
+      const error = new Error(
+        "Đơn hàng đang tạm giữ do chưa thông quan (CUSTOMS_HOLD). Vui lòng chờ Điều phối viên xác nhận thông quan hoàn tất trước khi bốc hàng.",
+      );
+      error.statusCode = 409;
       throw error;
     }
   }

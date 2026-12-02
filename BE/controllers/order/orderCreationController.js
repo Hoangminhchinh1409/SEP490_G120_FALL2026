@@ -719,7 +719,12 @@ const createDirectOrder = async (req, res) => {
       request_split_trucks: Boolean(req.body.request_split_trucks),
       split_details: req.body.split_details || null,
       web_workflow: {
-        stage: hasUploadedDocs ? "DOCS_UPLOADED" : "CUSTOMER_CONFIRMED",
+        stage:
+          parsedPrice > 0
+            ? hasUploadedDocs
+              ? "DOCS_UPLOADED"
+              : "CUSTOMER_CONFIRMED"
+            : "CREATED",
         request_split_trucks: Boolean(req.body.request_split_trucks),
         split_details: req.body.split_details || null,
       },
