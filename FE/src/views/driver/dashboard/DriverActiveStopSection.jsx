@@ -36,6 +36,7 @@ export default function DriverActiveStopSection({
   onOpenRefusalModal,
   onOpenCustomsHoldModal,
   onLeftStop,
+  onAcceptTrip,
   onCompleteReset,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -45,6 +46,8 @@ export default function DriverActiveStopSection({
   }, []);
 
   const executionLock = getTripExecutionLockReason(trip, allTrips, nowMs);
+  const isWaitingDriverAccept =
+    String(trip?.status || "").trim().toUpperCase() === "ASSIGNED";
   const isReturnStop =
     String(currentStop?.stop_type || currentStop?.type || "")
       .trim()
@@ -69,7 +72,7 @@ export default function DriverActiveStopSection({
 
         {trip.status !== "Completed" && (
           <div className="flex items-center gap-1.5 shrink-0">
-            {!executionLock.locked && (
+            {!executionLock.locked && !isWaitingDriverAccept && (
               <button
                 onClick={() => onOpenExtraFee(currentStop)}
                 style={{ whiteSpace: "nowrap", flexShrink: 0 }}
@@ -221,6 +224,32 @@ export default function DriverActiveStopSection({
                 </div>
               );
             })()
+          ) : isWaitingDriverAccept ? (
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/40 space-y-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 shrink-0">
+                  <Truck size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-bold text-amber-200 text-sm leading-snug">
+                    Chuyến xe mới — Đợi bạn xác nhận nhận chuyến
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                    Vui lòng kiểm tra thông tin lộ trình và bấm xác nhận bên dưới để <b>bắt đầu chuyến xe</b>. Sau khi xác nhận, đơn hàng sẽ chuyển sang trạng thái <b>Đang vận chuyển</b> và mở chuỗi thao tác 4 bước tại điểm dừng.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="primary"
+                size="large"
+                loading={actionLoading}
+                onClick={() => onAcceptTrip?.(trip.id)}
+                icon={<CheckCircle size={16} />}
+                className="w-full h-11 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 border-emerald-500 shadow-lg shadow-emerald-600/30"
+              >
+                Xác nhận nhận chuyến &amp; Bắt đầu vận chuyển
+              </Button>
+            </div>
           ) : (
             <>
           {/* 4-Step Progress Stepper (BR-36, Workflow Spec Giai đoạn 3) */}

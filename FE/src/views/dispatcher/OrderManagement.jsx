@@ -854,7 +854,7 @@ const OrderManagement = () => {
                   { value: 'DRAFT', label: 'Đơn nháp' },
                   { value: 'CONFIRMED', label: 'Đã xác nhận' },
                   { value: 'READY_FOR_PLANNING', label: 'Sẵn sàng xếp xe' },
-                  { value: 'ASSIGNED', label: 'Đã gán xe' },
+                  { value: 'ASSIGNED', label: 'Đợi tài xế xác nhận' },
                   { value: 'ACCEPTED', label: 'Tài xế đã nhận' },
                   { value: 'PICKED_UP', label: 'Đã lấy hàng' },
                   { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },

@@ -152,7 +152,7 @@ const calculateDriverStatusAndProgress = (trip, sortedStops) => {
     return {
       progress: 10,
       driver_status_code: "WAITING_ACCEPT",
-      driver_status_label: "Chờ tài xế xác nhận nhận chuyến",
+      driver_status_label: "Đợi tài xế xác nhận",
       driver_status_color: "gold",
       driver_current_step: "0/4",
       current_stop_info: {

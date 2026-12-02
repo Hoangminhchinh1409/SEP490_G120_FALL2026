@@ -39,7 +39,7 @@ export function useDriverDashboardActions({
         message.info("Đã ghi nhận nhận chuyến xe (Ngoại tuyến).");
         patchTripState(
           tripId,
-          (t) => ({ ...t, status: "Accepted" }),
+          (t) => ({ ...t, status: "In Progress" }),
           (prev, nextMain) => {
             const firstStop =
               (nextMain?.stops || []).find((s) => s.status !== "Done") ||

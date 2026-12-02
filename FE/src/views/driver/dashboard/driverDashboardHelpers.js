@@ -54,11 +54,10 @@ export const formatStopStatus = (status, stopType = "Pickup") => {
 export const formatTripStatus = (status) => {
   switch (status) {
     case "Assigned":
-      return "Sắp tới";
+      return "Đợi tài xế xác nhận";
     case "Accepted":
-      return "Đã nhận";
     case "In Progress":
-      return "Đang chạy";
+      return "Đang vận chuyển";
     case "Completed":
       return "Hoàn thành";
     case "Cancelled":

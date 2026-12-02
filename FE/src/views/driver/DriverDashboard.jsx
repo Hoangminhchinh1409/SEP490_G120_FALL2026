@@ -484,6 +484,7 @@ export default function DriverDashboard() {
                 setCustomsHoldModalOpen(true);
               }}
               onLeftStop={handleLeftStop}
+              onAcceptTrip={() => setAcceptModalOpen(true)}
               onCompleteReset={() => {
                 setSelectedTripId(null);
                 setTripData({ hasActiveTrip: false, trip: null });

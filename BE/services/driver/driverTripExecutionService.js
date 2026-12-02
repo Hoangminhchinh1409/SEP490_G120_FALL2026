@@ -98,21 +98,29 @@ const acceptTrip = async (
     throw error;
   }
 
-  // Nếu đã Accept trước đó thì trả về thành công
-  if (trip.status === "Accepted" || trip.status === "In Progress") {
-    return { success: true, message: "Chuyến xe đã được nhận", trip };
+  // Nếu đã xác nhận & bắt đầu chuyến trước đó thì trả về thành công
+  if (trip.status === "In Progress") {
+    return { success: true, message: "Chuyến xe đã được xác nhận và đang vận chuyển", trip };
   }
 
-  const updatedTrip = await driverModel.updateTripStatus(tripId, "Accepted");
+  // Kiểm tra không chạy song song 2 chuyến và nằm trong khung giờ mở thao tác
+  await assertTripExecutableWindowAndSingleActive(profile.id, trip);
 
-  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang Accepted
+  // Khi tài xế bấm Xác nhận nhận chuyến -> Tính bắt đầu chuyến xe (In Progress) & xe/tài xế On Trip
+  const updatedTrip = await driverModel.updateTripStatus(tripId, "In Progress");
+  if (trip.truck?.id) {
+    await driverModel.updateTruckStatus(trip.truck.id, "On Trip");
+  }
+  await driverModel.updateDriverProfileStatus(profile.id, "On Trip");
+
+  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang IN_TRANSIT (Đang vận chuyển)
   const orderIds = (trip.stops || []).map((s) => s.order_id).filter(Boolean);
   const uniqueOrderIds = [...new Set(orderIds)];
   if (uniqueOrderIds.length > 0) {
     await driverModel.updateOrdersStatus(
       uniqueOrderIds,
-      "ACCEPTED",
-      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code}`,
+      "IN_TRANSIT",
+      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code} — Bắt đầu vận chuyển`,
       userId,
     );
   }
@@ -133,14 +141,14 @@ const acceptTrip = async (
     action: "ACCEPT_TRIP",
     targetType: "TRIP",
     targetId: tripId,
-    reason: `Tài xế ${profile.user?.full_name || userId} đã xác nhận nhận chuyến xe ${trip.trip_code}`,
-    changes: { previousStatus: trip.status, newStatus: "Accepted" },
+    reason: `Tài xế ${profile.user?.full_name || userId} đã xác nhận nhận chuyến và bắt đầu vận chuyển ${trip.trip_code}`,
+    changes: { previousStatus: trip.status, newStatus: "In Progress" },
     clientActionId: actionId,
   });
 
   return {
     success: true,
-    message: `Đã xác nhận nhận chuyến xe ${trip.trip_code}`,
+    message: `Đã xác nhận nhận chuyến ${trip.trip_code} — Bắt đầu vận chuyển!`,
     trip: updatedTrip,
   };
 };
@@ -175,6 +183,11 @@ const arriveAtStop = async (
   }
   if (String(trip.status || "").trim().toUpperCase() === "CANCELLED") {
     const error = new Error("Chuyến xe đã bị hủy, không thể tiếp tục thao tác.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (String(trip.status || "").trim().toUpperCase() === "ASSIGNED") {
+    const error = new Error("Vui lòng bấm 'Xác nhận nhận chuyến' để bắt đầu chuyến xe trước khi thao tác điểm dừng.");
     error.statusCode = 400;
     throw error;
   }
@@ -335,6 +348,11 @@ const recordPickup = async (userId, tripId, stopId, pickupData) => {
   }
   if (String(trip.status || "").trim().toUpperCase() === "CANCELLED") {
     const error = new Error("Chuyến xe đã bị hủy, không thể tiếp tục thao tác.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (String(trip.status || "").trim().toUpperCase() === "ASSIGNED") {
+    const error = new Error("Vui lòng bấm 'Xác nhận nhận chuyến' để bắt đầu chuyến xe trước khi thao tác điểm dừng.");
     error.statusCode = 400;
     throw error;
   }
@@ -519,6 +537,11 @@ const recordDelivery = async (userId, tripId, stopId, deliveryData) => {
   }
   if (String(trip.status || "").trim().toUpperCase() === "CANCELLED") {
     const error = new Error("Chuyến xe đã bị hủy, không thể tiếp tục thao tác.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (String(trip.status || "").trim().toUpperCase() === "ASSIGNED") {
+    const error = new Error("Vui lòng bấm 'Xác nhận nhận chuyến' để bắt đầu chuyến xe trước khi thao tác điểm dừng.");
     error.statusCode = 400;
     throw error;
   }
@@ -790,6 +813,11 @@ const recordStopEvent = async (
   }
   if (String(trip.status || "").trim().toUpperCase() === "CANCELLED") {
     const error = new Error("Chuyến xe đã bị hủy, không thể tiếp tục thao tác.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (String(trip.status || "").trim().toUpperCase() === "ASSIGNED") {
+    const error = new Error("Vui lòng bấm 'Xác nhận nhận chuyến' để bắt đầu chuyến xe trước khi thao tác điểm dừng.");
     error.statusCode = 400;
     throw error;
   }

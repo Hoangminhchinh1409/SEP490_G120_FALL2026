@@ -98,8 +98,27 @@ export default function TripMonitoringTab({
                 <AlertTriangle size={10} /> Trễ hẹn
               </Tag>
             )}
-            <Tag color={r.status === 'COMPLETED' ? 'green' : r.status === 'CANCELLED' ? 'red' : 'blue'} className="text-[10px] m-0 px-1.5 py-0">
-              {r.status === 'COMPLETED' ? 'Hoàn thành' : r.status === 'CANCELLED' ? 'Đã hủy chuyến' : 'Đang chạy'}
+            <Tag
+              color={
+                r.status === 'COMPLETED'
+                  ? 'green'
+                  : r.status === 'CANCELLED'
+                    ? 'red'
+                    : r.driver_status_code === 'WAITING_ACCEPT' ||
+                        String(r.raw_status || r.status || '').toUpperCase() === 'ASSIGNED'
+                      ? 'gold'
+                      : 'blue'
+              }
+              className="text-[10px] m-0 px-1.5 py-0"
+            >
+              {r.status === 'COMPLETED'
+                ? 'Hoàn thành'
+                : r.status === 'CANCELLED'
+                  ? 'Đã hủy chuyến'
+                  : r.driver_status_code === 'WAITING_ACCEPT' ||
+                      String(r.raw_status || r.status || '').toUpperCase() === 'ASSIGNED'
+                    ? 'Đợi tài xế xác nhận'
+                    : 'Đang vận chuyển'}
             </Tag>
             {r.waybill_version > 1 && (
               <Tag color="purple" className="text-[10px] m-0 px-1 py-0 font-mono">
@@ -277,19 +296,6 @@ export default function TripMonitoringTab({
                 onClick={() => setSelectedTripReplay(record)}
               />
             </Tooltip>
-            {!isReadOnly && record.status === 'IN_TRANSIT' && (
-              <Tooltip title="Xác nhận hoàn tất giao hàng & trả xe">
-                <Button
-                  size="small"
-                  type="primary"
-                  className="bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold"
-                  icon={<CheckCircle2 size={13} />}
-                  onClick={() => handleCompleteTrip(record)}
-                >
-                  Hoàn thành
-                </Button>
-              </Tooltip>
-            )}
             {!isReadOnly && record.status === 'IN_TRANSIT' && record.progress <= 50 && (
               <Tooltip title="Hủy chuyến">
                 <Button
