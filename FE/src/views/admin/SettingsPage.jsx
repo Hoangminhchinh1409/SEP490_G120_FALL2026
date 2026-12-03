@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import { Form, InputNumber, Input, Button, Switch, Divider, message, Card, Popconfirm, Alert } from 'antd';
-import { Save, Settings, ShieldAlert, Database, Clock, Truck, ShieldCheck, Scale, AlertTriangle } from 'lucide-react';
+import { Save, Settings, ShieldAlert, Database, Clock, Truck, ShieldCheck, Scale, AlertTriangle, Sliders } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 
 export default function SettingsPage() {
@@ -19,7 +19,7 @@ export default function SettingsPage() {
         if (Array.isArray(settingsList)) {
           settingsList.forEach(s => {
             let val = s.value;
-            if (/^\d+$/.test(val)) val = Number(val);
+            if (/^\d+(\.\d+)?$/.test(val)) val = Number(val);
             else if (val === 'true') val = true;
             else if (val === 'false') val = false;
             settingsMap[s.key] = val;
@@ -41,7 +41,12 @@ export default function SettingsPage() {
           document_retention_days: settingsMap.document_retention_days || 730,
           gps_track_retention_days: settingsMap.gps_track_retention_days || 90,
           file_size_limit_mb: settingsMap.file_size_limit_mb || 10,
-          password_reset_expiry_minutes: settingsMap.password_reset_expiry_minutes || 30
+          password_reset_expiry_minutes: settingsMap.password_reset_expiry_minutes || 30,
+          geofence_radius_meters: settingsMap.geofence_radius_meters || 500,
+          phone_clock_limit_minutes: settingsMap.phone_clock_limit_minutes || 5,
+          job_driver_check_interval_seconds: settingsMap.job_driver_check_interval_seconds || 30,
+          job_sla_interval_seconds: settingsMap.job_sla_interval_seconds || 60,
+          job_claim_autoclose_days: settingsMap.job_claim_autoclose_days || 7
         };
         form.setFieldsValue(initialVals);
         setInitialSettings(initialVals);
@@ -97,10 +102,10 @@ export default function SettingsPage() {
             <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
               <Settings size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Cấu hình Tham số Hệ thống (System Settings)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Cấu hình Tham số Hệ thống</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
-            Quản trị các tham số hoạt động, thời hạn khiếu nại, chế độ bảo trì và các quy chuẩn vận hành theo SRS v2 (UC-36).
+            Quản trị các tham số hoạt động, thời hạn khiếu nại, chế độ bảo trì và các quy chuẩn vận hành hệ thống.
           </p>
         </div>
       </div>
@@ -126,11 +131,11 @@ export default function SettingsPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                    Chế độ Bảo trì Hệ thống (Maintenance Mode)
+                    Chế độ Bảo trì Hệ thống
                     {maintenanceOn && <span className="text-xs bg-amber-500 text-white px-2 py-0.5 rounded-full font-semibold">ĐANG BẬT</span>}
                   </h3>
                   <p className="text-slate-500 text-sm mt-1">
-                    Khi kích hoạt, chỉ có tài khoản <b>Administrator</b> mới được phép đăng nhập. Các vai trò khác (Manager, Dispatcher, Driver) sẽ bị từ chối đăng nhập với thông báo bảo trì.
+                    Khi kích hoạt, chỉ có tài khoản <b>Quản trị viên</b> mới được phép đăng nhập. Các vai trò khác (Quản lý, Điều phối viên, Tài xế) sẽ bị từ chối đăng nhập với thông báo bảo trì.
                   </p>
                 </div>
 
@@ -147,7 +152,7 @@ export default function SettingsPage() {
               {maintenanceOn && (
                 <div className="mt-3.5 p-3 bg-amber-100/70 border border-amber-200 rounded-xl text-xs text-amber-900 font-medium flex items-center gap-2">
                   <AlertTriangle size={16} className="text-amber-700 shrink-0" />
-                  <span>Cảnh báo: Toàn bộ nhân viên không phải Quản trị viên khi đăng nhập sẽ nhìn thấy: <i>&ldquo;Hệ thống đang bảo trì. Vui lòng quay lại sau.&rdquo;</i> (MSG86)</span>
+                  <span>Cảnh báo: Toàn bộ nhân viên không phải Quản trị viên khi đăng nhập sẽ nhìn thấy: <i>&ldquo;Hệ thống đang bảo trì. Vui lòng quay lại sau.&rdquo;</i></span>
                 </div>
               )}
             </div>
@@ -157,15 +162,15 @@ export default function SettingsPage() {
         {/* KHỐI 2: KHIẾU NẠI & NGHIỆP VỤ VẬN HÀNH */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
           <div className="flex items-center gap-2 text-rose-600 font-bold text-base border-b border-slate-100 pb-3">
-            <Scale size={20} /> Khiếu nại Bồi thường & Ràng buộc Vận hành (Claims & Operations)
+            <Scale size={20} /> Khiếu nại Bồi thường &amp; Ràng buộc Vận hành
           </div>
 
           <Form.Item 
             name="claim_window_days" 
             label="Thời hạn khiếu nại bồi thường (ngày)" 
-            extra="Số ngày tối đa sau khi đơn giao thành công (Delivered) khách được gửi khiếu nại trên trang tra cứu. Mặc định: 14 ngày."
+            extra="Số ngày tối đa sau khi đơn giao thành công khách được gửi khiếu nại trên trang tra cứu. Mặc định: 14 ngày."
           >
-            <InputNumber min={1} max={90} className="w-36 h-10 rounded-lg" />
+            <InputNumber min={1} max={30} className="w-36 h-10 rounded-lg" />
           </Form.Item>
 
           <Form.Item 
@@ -211,7 +216,7 @@ export default function SettingsPage() {
             <Input className="h-10 rounded-lg max-w-md" />
           </Form.Item>
 
-          <Form.Item name="order_code_prefix" label="Tiền tố mã đơn hàng (Order Code Prefix)" extra="Mặc định là ALS (ví dụ: ALS260930-0001)">
+          <Form.Item name="order_code_prefix" label="Tiền tố mã đơn hàng" extra="Mặc định là ALS (ví dụ: ALS260930-0001)">
             <Input className="h-10 rounded-lg w-40 font-mono font-bold" />
           </Form.Item>
         </div>
@@ -219,14 +224,14 @@ export default function SettingsPage() {
         {/* KHỐI 4: LƯU TRỮ DỮ LIỆU & BẢO MẬT */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
           <div className="flex items-center gap-2 text-indigo-600 font-bold text-base border-b border-slate-100 pb-3">
-            <Database size={20} /> Lưu trữ Dữ liệu & Tệp tin (Data Retention)
+            <Database size={20} /> Lưu trữ Dữ liệu &amp; Tệp tin
           </div>
 
           <Form.Item name="document_retention_days" label="Thời hạn lưu trữ chứng từ/POD (ngày)" extra="Lưu trữ tối thiểu 2 năm (730 ngày) theo quy định lưu trữ chứng từ vận tải">
             <InputNumber min={60} max={1825} className="w-36 h-10 rounded-lg" />
           </Form.Item>
 
-          <Form.Item name="gps_track_retention_days" label="Thời hạn lưu vết hành trình GPS (ngày)" extra="Vết tọa độ di chuyển của xe tải (JOB-01)">
+          <Form.Item name="gps_track_retention_days" label="Thời hạn lưu vết hành trình GPS (ngày)" extra="Vết tọa độ di chuyển của xe tải">
             <InputNumber min={30} max={365} className="w-36 h-10 rounded-lg" />
           </Form.Item>
 
@@ -242,6 +247,55 @@ export default function SettingsPage() {
 
           <Form.Item name="password_reset_expiry_minutes" label="Thời hạn hiệu lực link đặt lại mật khẩu (phút)">
             <InputNumber min={5} max={120} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+        </div>
+
+        {/* KHỐI 5: THUẬT TOÁN ĐIỀU PHỐI & TÁC VỤ NỀN */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
+          <div className="flex items-center gap-2 text-cyan-700 font-bold text-base border-b border-slate-100 pb-3">
+            <Sliders size={20} /> Điều phối Lộ trình &amp; Tác vụ Tự động
+          </div>
+
+          <Form.Item
+            name="geofence_radius_meters"
+            label="Bán kính định vị điểm dừng (mét)"
+            extra="Phạm vi hợp lệ quanh điểm lấy/giao hàng khi tài xế bấm xác nhận (50 – 5.000 m, mặc định 500 m)."
+          >
+            <InputNumber min={50} max={5000} step={50} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="phone_clock_limit_minutes"
+            label="Giới hạn lệch giờ điện thoại tài xế (phút)"
+            extra="Ngưỡng chênh lệch tối đa giữa đồng hồ điện thoại và máy chủ khi đồng bộ ngoại tuyến (mặc định 5 phút)."
+          >
+            <InputNumber min={1} max={60} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Divider />
+
+          <Form.Item
+            name="job_driver_check_interval_seconds"
+            label="Chu kỳ kiểm tra ca &amp; giờ lái tài xế (giây)"
+            extra="Tần suất tự động kiểm tra giờ lái liên tục &amp; lịch ca làm việc của tài xế (10 – 3.600 giây, mặc định 30 giây)."
+          >
+            <InputNumber min={10} max={3600} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="job_sla_interval_seconds"
+            label="Chu kỳ quét đơn chờ quá lâu &amp; khiếu nại quá hạn (giây)"
+            extra="Tần suất tự động gắn cờ đơn chờ xử lý quá lâu và kiểm tra khiếu nại quá hạn xác nhận (10 – 3.600 giây, mặc định 60 giây)."
+          >
+            <InputNumber min={10} max={3600} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="job_claim_autoclose_days"
+            label="Thời hạn tự động đóng hồ sơ bồi thường đã chi trả (ngày)"
+            extra="Sau số ngày này kể từ khi chi trả nếu khách không phản hồi, hệ thống tự động đóng hồ sơ bồi thường (mặc định 7 ngày)."
+          >
+            <InputNumber min={1} max={90} className="w-36 h-10 rounded-lg" />
           </Form.Item>
         </div>
 

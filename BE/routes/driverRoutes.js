@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const { requireAuth, requireRole } = require("../middlewares/authMiddleware");
-const driverController = require("../controllers/driverController");
+const driverController = require("../controllers/driver/driverController");
 
 // Tất cả endpoints đều yêu cầu đăng nhập và có vai trò DRIVER (hoặc ADMINISTRATOR)
 router.use(requireAuth);
@@ -21,6 +21,7 @@ router.post("/trips/:id/stops/:stopId/event", driverController.recordStopEvent);
 router.post("/trips/:id/stops/:stopId/pickup", driverController.recordPickup);
 router.post("/trips/:id/stops/:stopId/delivery", driverController.recordDelivery);
 router.post("/trips/:id/stops/:stopId/refuse", driverController.reportCustomerRefusal);
+router.post("/trips/:id/stops/:stopId/customs-hold", driverController.reportCustomsHold);
 router.post("/trips/:id/extra-fees", driverController.proposeExtraFee);
 
 // 3. Quản lý Ca làm việc
@@ -37,6 +38,9 @@ router.patch("/notifications/:id/read", driverController.markNotificationRead);
 
 // 5. Báo cáo sự cố khẩn cấp
 router.post("/incidents", driverController.reportIncident);
+
+// 5b. Gửi tọa độ GPS thực tế từ thiết bị tài xế (Live Demo Tracking)
+router.post("/gps", driverController.updateDeviceGps);
 
 // 6. Đồng bộ hành động ngoại tuyến
 router.post("/sync", driverController.syncOffline);

@@ -25,6 +25,8 @@ export default function LogsPage() {
     endDate: null,
     keyword: ''
   });
+  const [dateRange, setDateRange] = useState(null);
+  const [searchInput, setSearchInput] = useState('');
 
   // Load danh sách người dùng để lọc (BUG-ADM-12 / SRS Section 10)
   useEffect(() => {
@@ -99,6 +101,8 @@ export default function LogsPage() {
   };
 
   const handleDateChange = (dates) => {
+    setDateRange(dates || null);
+    setPagination(prev => ({ ...prev, current: 1 }));
     if (dates && dates[0] && dates[1]) {
       setFilters(prev => ({
         ...prev,
@@ -115,19 +119,24 @@ export default function LogsPage() {
   };
 
   const handleUserChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, actorId: value }));
   };
 
   const handleActionChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, action: value }));
   };
 
   const handleTargetTypeChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, targetType: value }));
   };
 
   const handleSearch = (value) => {
-    setFilters(prev => ({ ...prev, keyword: value }));
+    setSearchInput(value || '');
+    setPagination(prev => ({ ...prev, current: 1 }));
+    setFilters(prev => ({ ...prev, keyword: value || '' }));
   };
 
   const handleRefresh = () => {
@@ -135,6 +144,9 @@ export default function LogsPage() {
   };
 
   const handleResetFilters = () => {
+    setDateRange(null);
+    setSearchInput('');
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters({
       actorId: 'ALL',
       action: 'ALL',
@@ -270,18 +282,35 @@ export default function LogsPage() {
           }
         }
 
+        const formatChangeValue = (val) => {
+          if (val === null || val === undefined) return '—';
+          if (typeof val === 'object') {
+            try {
+              return JSON.stringify(val);
+            } catch {
+              return String(val);
+            }
+          }
+          return String(val);
+        };
+
         return (
           <div className="space-y-1">
             <div className="text-sm text-slate-800 font-medium">
               {reason || 'Thao tác hợp lệ từ giao diện'}
             </div>
-            {parsedChanges && typeof parsedChanges === 'object' && (
-              <Tooltip title={JSON.stringify(parsedChanges, null, 2)}>
-                <div className="text-[11px] text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded inline-block max-w-md truncate border border-slate-100">
-                  Thay đổi: {Object.keys(parsedChanges).map(k => `${k}: ${parsedChanges[k]}`).join(', ')}
-                </div>
-              </Tooltip>
-            )}
+            {parsedChanges && typeof parsedChanges === 'object' && (() => {
+              const summaryText = Object.entries(parsedChanges)
+                .map(([k, v]) => `${k}: ${formatChangeValue(v)}`)
+                .join(' · ');
+              return (
+                <Tooltip title={JSON.stringify(parsedChanges, null, 2)}>
+                  <div className="text-[11px] text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded inline-block max-w-md truncate border border-slate-100">
+                    Thay đổi: {summaryText}
+                  </div>
+                </Tooltip>
+              );
+            })()}
           </div>
         );
       }
@@ -309,7 +338,7 @@ export default function LogsPage() {
             <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
               <FileText size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Nhật ký Hoạt động (Activity Logs)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Nhật ký Hoạt động</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Ghi nhận vết thao tác toàn hệ thống theo thời gian thực (Dữ liệu chỉ thêm mới <b>Append-only</b> đảm bảo tính toàn vẹn và bảo mật).
@@ -328,6 +357,7 @@ export default function LogsPage() {
       {/* Filter Toolbar */}
       <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center gap-3">
         <RangePicker
+          value={dateRange}
           className="h-10 rounded-xl"
           placeholder={['Từ ngày', 'Đến ngày']}
           onChange={handleDateChange}
@@ -378,7 +408,7 @@ export default function LogsPage() {
             { value: 'APPROVE_CLAIM', label: 'Duyệt bồi thường' },
             { value: 'REJECT_CLAIM', label: 'Từ chối bồi thường' },
             { value: 'UPDATE_SETTING', label: 'Cập nhật cấu hình' },
-            { value: 'UPDATE_SYSTEM_SETTINGS', label: 'Cập nhật cấu hình (Bulk)' },
+            { value: 'UPDATE_SYSTEM_SETTINGS', label: 'Cập nhật cấu hình hàng loạt' },
             { value: 'SYSTEM_INIT', label: 'Khởi tạo hệ thống' }
           ]}
         />
@@ -395,7 +425,7 @@ export default function LogsPage() {
             { value: 'USER', label: 'Người dùng (USER)' },
             { value: 'ORDER', label: 'Đơn hàng (ORDER)' },
             { value: 'TRIP', label: 'Chuyến xe (TRIP)' },
-            { value: 'INCIDENT', label: 'Sự cố (INCIDENT)' },
+            { value: 'INCIDENT', label: 'Sự cố' },
             { value: 'COMPENSATION_CLAIM', label: 'Bồi thường (CLAIM)' },
             { value: 'SYSTEM', label: 'Hệ thống (SYSTEM)' }
           ]}
@@ -403,6 +433,15 @@ export default function LogsPage() {
 
         <div className="flex-1 min-w-[220px]">
           <Input.Search
+            value={searchInput}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setSearchInput(nextVal);
+              if (!nextVal) {
+                setPagination(prev => ({ ...prev, current: 1 }));
+                setFilters(prev => ({ ...prev, keyword: '' }));
+              }
+            }}
             placeholder="Tìm theo người thực hiện, lý do, hành động..."
             allowClear
             enterButton={<Search size={16} />}

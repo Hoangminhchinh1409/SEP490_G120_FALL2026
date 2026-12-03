@@ -72,6 +72,12 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
   ) {
     return order?.is_closed ? 'CLOSED' : 'DELIVERED_EXCEPTION';
   }
+  if (upperStatus === 'CUSTOMS_HOLD') {
+    return 'CUSTOMS_HOLD';
+  }
+  if (upperStatus === 'STORED_IN_WAREHOUSE') {
+    return 'STORED_IN_WAREHOUSE';
+  }
   if (upperStatus === 'DELIVERED') {
     return order?.is_closed ? 'CLOSED' : 'DELIVERED';
   }
@@ -96,23 +102,32 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
 
   const resolvedMeta = meta || parseOrderMeta(order);
 
+  const isDocsApprovedForReady =
+    String(order?.document_status || '').trim().toUpperCase() === 'APPROVED' ||
+    Boolean(resolvedMeta?.web_workflow?.docs_approved_at);
+
   if (
-    resolvedMeta?.web_workflow?.stage === 'CONTRACT_SIGNED' ||
-    Boolean(order?.ready_for_planning_at)
+    Boolean(order?.ready_for_planning_at) ||
+    (resolvedMeta?.web_workflow?.stage === 'CONTRACT_SIGNED' && isDocsApprovedForReady)
   ) {
     return 'READY_FOR_PLANNING';
   }
+
+  const hasValidAgreedPrice = Number(order?.agreed_price || 0) > 0;
 
   switch (upperStatus) {
     case 'CONFIRMED':
       return 'CONFIRMED';
     case 'WAITING_FOR_DOCUMENTS':
     case 'PENDING_DOCUMENTS':
-      if (order?.source === 'HOMEPAGE' && (!order?.agreed_price || order.agreed_price === 0)) {
+      if (!hasValidAgreedPrice) {
         return 'DRAFT';
       }
       return 'CONFIRMED';
     default:
+      if (!hasValidAgreedPrice) {
+        return 'DRAFT';
+      }
       if (
         resolvedMeta?.web_workflow?.stage === 'CUSTOMER_CONFIRMED' ||
         resolvedMeta?.web_workflow?.stage === 'DOCS_UPLOADED' ||
@@ -134,11 +149,11 @@ const generateTrackingToken = () => {
 };
 
 // Kiểm tra locationId có hợp lệ và thuộc hệ thống kho ALS thực tế hay không
-const resolveAlsLocationIdIfValid = async (locationId) => {
+const resolveAlsLocationIdIfValid = async (locationId, db = prisma) => {
   const numericId = Number(locationId);
   if (!Number.isInteger(numericId) || numericId <= 0) return null;
   try {
-    const loc = await prisma.locations.findFirst({
+    const loc = await db.locations.findFirst({
       where: { id: BigInt(numericId), customer_id: null },
       select: { id: true, type: true, customer_id: true }
     });
@@ -151,6 +166,69 @@ const resolveAlsLocationIdIfValid = async (locationId) => {
 };
 
 // Helper tìm hoặc tạo Location theo chuẩn schema mới (locations)
+// Nhận diện Tỉnh/Thành từ địa chỉ. Ưu tiên đoạn cuối "Tỉnh X" / "Thành phố X"; sau đó dò danh sách
+// tỉnh (cả tên trước sáp nhập 2025 vẫn xuất hiện trong địa chỉ), lấy tên đứng gần cuối địa chỉ nhất.
+const UNKNOWN_PROVINCE = 'Chưa xác định';
+const PROVINCE_NAMES = [
+  'Hà Nội', 'Hồ Chí Minh', 'Hải Phòng', 'Đà Nẵng', 'Cần Thơ', 'Huế', 'Thừa Thiên Huế',
+  'An Giang', 'Bà Rịa - Vũng Tàu', 'Bà Rịa Vũng Tàu', 'Bạc Liêu', 'Bắc Giang', 'Bắc Kạn', 'Bắc Ninh', 'Bến Tre',
+  'Bình Dương', 'Bình Định', 'Bình Phước', 'Bình Thuận', 'Cà Mau', 'Cao Bằng', 'Đắk Lắk', 'Đắk Nông',
+  'Điện Biên', 'Đồng Nai', 'Đồng Tháp', 'Gia Lai', 'Hà Giang', 'Hà Nam', 'Hà Tĩnh', 'Hải Dương',
+  'Hậu Giang', 'Hòa Bình', 'Hưng Yên', 'Khánh Hòa', 'Kiên Giang', 'Kon Tum', 'Lai Châu', 'Lâm Đồng',
+  'Lạng Sơn', 'Lào Cai', 'Long An', 'Nam Định', 'Nghệ An', 'Ninh Bình', 'Ninh Thuận', 'Phú Thọ',
+  'Phú Yên', 'Quảng Bình', 'Quảng Nam', 'Quảng Ngãi', 'Quảng Ninh', 'Quảng Trị', 'Sóc Trăng', 'Sơn La',
+  'Tây Ninh', 'Thái Bình', 'Thái Nguyên', 'Thanh Hóa', 'Tiền Giang', 'Trà Vinh', 'Tuyên Quang',
+  'Vĩnh Long', 'Vĩnh Phúc', 'Yên Bái',
+];
+const PROVINCE_ALIASES = [
+  ['tp.hcm', 'Hồ Chí Minh'], ['tp hcm', 'Hồ Chí Minh'], ['tphcm', 'Hồ Chí Minh'], ['sài gòn', 'Hồ Chí Minh'],
+  ['thanh hoá', 'Thanh Hóa'], ['hoà bình', 'Hòa Bình'], ['khánh hoà', 'Khánh Hòa'],
+];
+const canonicalProvince = (raw) => {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (!lower) return null;
+  const alias = PROVINCE_ALIASES.find(([a]) => lower === a);
+  if (alias) return alias[1];
+  const exact = PROVINCE_NAMES.find((p) => p.toLowerCase() === lower);
+  if (!exact) return null;
+  return exact === 'Thừa Thiên Huế' ? 'Huế' : exact.replace('Bà Rịa Vũng Tàu', 'Bà Rịa - Vũng Tàu');
+};
+const detectProvinceFromAddress = (address) => {
+  const text = String(address || '').normalize('NFC').trim();
+  if (!text) return UNKNOWN_PROVINCE;
+  const lastPart = text.split(',').map((p) => p.trim()).filter(Boolean).pop() || '';
+  const prefixed = /^(?:tỉnh|thành phố|tp\.?)\s+(.+)$/i.exec(lastPart);
+  const fromSuffix = canonicalProvince(prefixed ? prefixed[1] : lastPart);
+  if (fromSuffix) return fromSuffix;
+
+  // So khớp không dấu để nhận cả địa chỉ gõ không dấu ("KCN Tien Son, Bac Ninh")
+  const stripMarks = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const lower = stripMarks(text);
+  // Khớp nguyên từ: tránh "Cục Thuế" → Huế, "Sơn Lâm" → Sơn La, "Xuân Giang" → An Giang
+  const lastWordMatch = (needle) => {
+    const esc = stripMarks(needle).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[^a-z0-9])(${esc})(?=$|[^a-z0-9])`, 'g');
+    let pos = -1;
+    let m;
+    while ((m = re.exec(lower)) !== null) {
+      pos = m.index + m[0].length - m[1].length;
+      re.lastIndex = m.index + 1;
+    }
+    return pos;
+  };
+  let best = null;
+  let bestPos = -1;
+  for (const name of PROVINCE_NAMES) {
+    const pos = lastWordMatch(name);
+    if (pos > bestPos) { best = name; bestPos = pos; }
+  }
+  for (const [alias, name] of PROVINCE_ALIASES) {
+    const pos = lastWordMatch(alias);
+    if (pos > bestPos) { best = name; bestPos = pos; }
+  }
+  return best ? canonicalProvince(best) || best : UNKNOWN_PROVINCE;
+};
+
 const getOrCreateLocation = async ({
   name,
   address,
@@ -160,7 +238,9 @@ const getOrCreateLocation = async ({
   lng,
   contactName,
   contactPhone,
-  isNewCustomer = false
+  isNewCustomer = false,
+  db = prisma,
+  throwOnError = false
 }) => {
   try {
     const cleanAddr = (address || '').trim();
@@ -177,66 +257,55 @@ const getOrCreateLocation = async ({
       cleanAddrLower.includes('sân bay quốc tế nội bài') ||
       cleanAddrLower.includes('alsc')
     ) {
-      const alsNb = await prisma.locations.findFirst({
+      const alsNb = await db.locations.findFirst({
         where: { id: 1n, type: 'ALS Warehouse', customer_id: null },
         select: { id: true }
       });
       if (alsNb) return Number(alsNb.id);
     }
     if (cleanAddrLower.includes('als bắc ninh') || cleanAddrLower.includes('alsb') || (cleanAddrLower.includes('yên phong') && cleanAddrLower.includes('als'))) {
-      const alsBn = await prisma.locations.findFirst({
+      const alsBn = await db.locations.findFirst({
         where: { type: 'ALS Warehouse', customer_id: null, name: { contains: 'ALSB', mode: 'insensitive' } },
         select: { id: true }
       });
       if (alsBn) return Number(alsBn.id);
     }
     if (cleanAddrLower.includes('als đông hà nội') || cleanAddrLower.includes('alse') || (cleanAddrLower.includes('vsip') && cleanAddrLower.includes('als'))) {
-      const alsDn = await prisma.locations.findFirst({
+      const alsDn = await db.locations.findFirst({
         where: { type: 'ALS Warehouse', customer_id: null, name: { contains: 'ALSE', mode: 'insensitive' } },
         select: { id: true }
       });
       if (alsDn) return Number(alsDn.id);
     }
     if (cleanAddrLower.includes('als thái nguyên') || cleanAddrLower.includes('alst') || (cleanAddrLower.includes('yên bình') && cleanAddrLower.includes('als'))) {
-      const alsTn = await prisma.locations.findFirst({
+      const alsTn = await db.locations.findFirst({
         where: { type: 'ALS Warehouse', customer_id: null, name: { contains: 'ALST', mode: 'insensitive' } },
         select: { id: true }
       });
       if (alsTn) return Number(alsTn.id);
     }
     if (cleanAddrLower.includes('mỹ đình') && (cleanAddrLower.includes('icd') || cleanAddrLower.includes('als'))) {
-      const alsMd = await prisma.locations.findFirst({
+      const alsMd = await db.locations.findFirst({
         where: { type: 'ALS Warehouse', customer_id: null, name: { contains: 'Mỹ Đình', mode: 'insensitive' } },
         select: { id: true }
       });
       if (alsMd) return Number(alsMd.id);
     }
     if ((cleanAddrLower.includes('gia lâm') && cleanAddrLower.includes('als')) || (cleanAddrLower.includes('nguyễn sơn') && cleanAddrLower.includes('als')) || cleanAddrLower.includes('als long biên')) {
-      const alsGl = await prisma.locations.findFirst({
+      const alsGl = await db.locations.findFirst({
         where: { type: 'ALS Warehouse', customer_id: null, name: { contains: 'Gia Lâm', mode: 'insensitive' } },
         select: { id: true }
       });
       if (alsGl) return Number(alsGl.id);
     }
 
-    // 2. Tự động bóc tách Tỉnh/Thành từ địa chỉ nếu có
-    let detectedProvince = 'Hà Nội';
-    if (cleanAddrLower.includes('bắc ninh')) detectedProvince = 'Bắc Ninh';
-    else if (cleanAddrLower.includes('hải phòng')) detectedProvince = 'Hải Phòng';
-    else if (cleanAddrLower.includes('thái nguyên')) detectedProvince = 'Thái Nguyên';
-    else if (cleanAddrLower.includes('hưng yên')) detectedProvince = 'Hưng Yên';
-    else if (cleanAddrLower.includes('hà nam')) detectedProvince = 'Hà Nam';
-    else if (cleanAddrLower.includes('hải dương')) detectedProvince = 'Hải Dương';
-    else if (cleanAddrLower.includes('vĩnh phúc')) detectedProvince = 'Vĩnh Phúc';
-    else if (cleanAddrLower.includes('phú thọ')) detectedProvince = 'Phú Thọ';
-    else if (cleanAddrLower.includes('lạng sơn')) detectedProvince = 'Lạng Sơn';
-    else if (cleanAddrLower.includes('lào cai')) detectedProvince = 'Lào Cai';
-    else if (cleanAddrLower.includes('quảng ninh')) detectedProvince = 'Quảng Ninh';
-    else if (cleanAddrLower.includes('bắc giang')) detectedProvince = 'Bắc Giang';
+    // 2. Tự động bóc tách Tỉnh/Thành từ địa chỉ (không mặc định Hà Nội khi không nhận diện được)
+    const detectedProvince = detectProvinceFromAddress(cleanAddr);
+    const provinceKnown = detectedProvince !== UNKNOWN_PROVINCE;
 
     // 3. Kiểm tra xem địa chỉ này đã tồn tại trong database chưa (với cùng khách hàng hoặc chung)
     if (cleanAddr) {
-      const matchedLoc = await prisma.locations.findFirst({
+      const matchedLoc = await db.locations.findFirst({
         where: {
           address: cleanAddr,
           ...(bigCustomerId !== null
@@ -252,11 +321,11 @@ const getOrCreateLocation = async ({
           updateFields.latitude = parseFloat(lat);
           updateFields.longitude = parseFloat(lng);
         }
-        if (detectedProvince && matchedLoc.province !== detectedProvince) {
+        if (provinceKnown && matchedLoc.province !== detectedProvince) {
           updateFields.province = detectedProvince;
         }
         if (Object.keys(updateFields).length > 0) {
-          await prisma.locations.update({
+          await db.locations.update({
             where: { id: matchedLoc.id },
             data: updateFields
           });
@@ -272,18 +341,22 @@ const getOrCreateLocation = async ({
       .trim();
 
     const fallbackName = cleanName || (cleanAddr || 'Địa chỉ khách hàng');
+    const latNum = parseFloat(lat);
+    const lngNum = parseFloat(lng);
+    const hasValidCoords = Number.isFinite(latNum) && Number.isFinite(lngNum) && latNum !== 0 && lngNum !== 0;
 
-    const newLoc = await prisma.locations.create({
+    const newLoc = await db.locations.create({
       data: {
-        name: fallbackName,
+        name: fallbackName.slice(0, 100),
         type: 'Customer Site',
         customer_id: bigCustomerId,
-        address: cleanAddr || 'Hà Nội',
+        address: (cleanAddr || 'Hà Nội').slice(0, 255),
         province: detectedProvince,
-        latitude: lat ? parseFloat(lat) : 21.0285,
-        longitude: lng ? parseFloat(lng) : 105.8542,
-        contact_name: contactName || null,
-        contact_phone: contactPhone || null,
+        // MSG38: không có toạ độ thì lưu trống, không dùng toạ độ mặc định (trung tâm Hà Nội)
+        latitude: hasValidCoords ? parseFloat(lat) : null,
+        longitude: hasValidCoords ? parseFloat(lng) : null,
+        contact_name: contactName ? String(contactName).trim().slice(0, 100) : null,
+        contact_phone: contactPhone ? String(contactPhone).trim().slice(0, 15) : null,
         created_by: 1n
       },
       select: { id: true }
@@ -296,6 +369,9 @@ const getOrCreateLocation = async ({
     return 1;
   } catch (err) {
     console.error('getOrCreateLocation error:', err);
+    if (throwOnError) {
+      throw err;
+    }
     return 1;
   }
 };
@@ -386,11 +462,13 @@ const loadOrderMeta = async (orderId, orderObj = null) => {
 };
 
 // Lưu metadata vào order_notes (tự động chia nhỏ <= 450 ký tự/dòng để tương thích cột VARCHAR(500))
-const saveOrderMeta = async (orderId, meta) => {
+const saveOrderMeta = async (orderId, meta, createdBy = 1n, txClient = null) => {
   if (!orderId || !meta) return;
   try {
+    const db = txClient || prisma;
     const bigOrderId = toBigInt(orderId);
-    const allNotes = await prisma.order_notes.findMany({
+    const creatorId = createdBy ? toBigInt(createdBy) : 1n;
+    const allNotes = await db.order_notes.findMany({
       where: { order_id: bigOrderId },
       select: { id: true, content: true, created_at: true },
       orderBy: { id: 'asc' }
@@ -417,19 +495,19 @@ const saveOrderMeta = async (orderId, meta) => {
       )
       .map((n) => n.id);
 
-    await prisma.$transaction(async (tx) => {
+    const writeMetaNotes = async (executor) => {
       if (oldMetaIds.length > 0) {
-        await tx.order_notes.deleteMany({
+        await executor.order_notes.deleteMany({
           where: { id: { in: oldMetaIds } }
         });
       }
 
       if (META_NOTE_PREFIX.length + jsonStr.length <= 490) {
-        await tx.order_notes.create({
+        await executor.order_notes.create({
           data: {
             order_id: bigOrderId,
             content: `${META_NOTE_PREFIX}${jsonStr}`,
-            created_by: 1n
+            created_by: creatorId
           }
         });
       } else {
@@ -439,13 +517,22 @@ const saveOrderMeta = async (orderId, meta) => {
           chunks.push({
             order_id: bigOrderId,
             content: `[META_CHUNK_${idx}]:${piece}`,
-            created_by: 1n
+            created_by: creatorId
           });
         }
-        await tx.order_notes.createMany({ data: chunks });
+        await executor.order_notes.createMany({ data: chunks });
       }
-    });
+    };
+
+    if (txClient) {
+      await writeMetaNotes(txClient);
+    } else {
+      await prisma.$transaction(writeMetaNotes);
+    }
   } catch (err) {
+    if (txClient) {
+      throw err;
+    }
     if (err?.statusCode) {
       throw err;
     }
@@ -461,36 +548,47 @@ const saveOrderMeta = async (orderId, meta) => {
  * 4. Nếu có nhiều người cùng có số đơn ít nhất bằng nhau, thực hiện Xoay vòng (Round-Robin)
  *    dựa trên người phụ trách đơn Web gần nhất để đảm bảo phân bổ đều đặn, công bằng.
  */
-const getNextDispatcherForWebOrder = async () => {
+const getNextDispatcherForWebOrder = async (dbClient = null) => {
   try {
-    const prisma = require('../config/prisma');
-    const activeDispatchers = await prisma.users.findMany({
-      where: { role_id: 3n, status: 'ACTIVE' },
-      select: { id: true, full_name: true, username: true }
+    const db = dbClient || require('../config/prisma');
+    if (dbClient && typeof db.$executeRaw === 'function') {
+      try {
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(990001)`;
+      } catch {
+        // Fallback an toàn nếu mock DB hoặc pooler không hỗ trợ advisory lock trong transaction
+      }
+    }
+    const activeDispatchers = await db.users.findMany({
+      where: { role_id: 3n, status: { in: ['ACTIVE', 'Active'] } },
+      select: { id: true, full_name: true, username: true },
+      orderBy: { id: 'asc' }
     });
 
     if (!activeDispatchers || activeDispatchers.length === 0) {
-      return 1; // Fallback dispatcher ID mặc định nếu chưa có tài khoản nào
+      const noDispErr = new Error('Hiện không có Điều phối viên khả dụng để tiếp nhận đơn hàng. Vui lòng thử lại sau.');
+      noDispErr.statusCode = 503;
+      throw noDispErr;
     }
 
     const dispIds = activeDispatchers.map((d) => d.id);
-    const activeStatuses = [
-      'DRAFT',
-      'Draft',
-      'CONFIRMED',
-      'Confirmed',
-      'READY_FOR_PLANNING',
-      'Ready for Planning',
-      'ASSIGNED',
-      'Assigned',
-      'IN_TRANSIT',
-      'In Transit'
+    const closedOrFinalStatuses = [
+      'CANCELLED',
+      'Cancelled',
+      'CLOSED',
+      'Closed',
+      'DELIVERED',
+      'Delivered',
+      'DELIVERED_EXCEPTION',
+      'Delivered Exception',
+      'COMPLETED',
+      'Completed'
     ];
 
-    const activeOrders = await prisma.orders.findMany({
+    const activeOrders = await db.orders.findMany({
       where: {
         responsible_dispatcher_id: { in: dispIds },
-        status: { in: activeStatuses }
+        is_closed: false,
+        status: { notIn: closedOrFinalStatuses }
       },
       select: { id: true, responsible_dispatcher_id: true }
     });
@@ -515,10 +613,9 @@ const getNextDispatcherForWebOrder = async () => {
       return Number(candidateDispatchers[0].id);
     }
 
-    // Nếu nhiều điều phối viên có cùng số đơn ít nhất, xoay vòng theo đơn Web gần nhất
-    const lastAssignedOrder = await prisma.orders.findFirst({
+    // Nếu nhiều điều phối viên có cùng số đơn ít nhất, xoay vòng theo đơn gần nhất (không phân biệt nguồn)
+    const lastAssignedOrder = await db.orders.findFirst({
       where: {
-        source: 'Web',
         responsible_dispatcher_id: { in: candidateDispatchers.map((d) => d.id) }
       },
       orderBy: { id: 'desc' },
@@ -534,12 +631,48 @@ const getNextDispatcherForWebOrder = async () => {
     const nextIndex = (lastIndex + 1) % candidateDispatchers.length;
     return Number(candidateDispatchers[nextIndex].id);
   } catch (err) {
-    console.error('Error in getNextDispatcherForWebOrder (fallback to 1):', err.message);
-    return 1;
+    console.error('Error in getNextDispatcherForWebOrder:', err.message);
+    throw err;
   }
 };
 
+const ORDER_CODE_PREFIX = 'NEX-';
+
+const generateNexOrderCode = () =>
+  `${ORDER_CODE_PREFIX}${Math.floor(100000 + Math.random() * 900000)}`;
+
+const ensureNexOrderCode = (code) => {
+  const clean = String(code ?? '').trim().toUpperCase();
+  if (!clean) return generateNexOrderCode();
+  let normalized;
+  if (clean.startsWith(ORDER_CODE_PREFIX)) {
+    normalized = clean;
+  } else if (clean.startsWith('ORD-')) {
+    normalized = `${ORDER_CODE_PREFIX}${clean.slice(4)}`;
+  } else {
+    normalized = `${ORDER_CODE_PREFIX}${clean}`;
+  }
+  return normalized.slice(0, 20);
+};
+
+// Ghi 1 dòng lịch sử trạng thái đơn (SDS: mọi lần đổi trạng thái đơn đều ghi order_status_history).
+// changedBy = null cho thao tác của khách (Guest). Truyền `db` = tx để ghi trong cùng transaction.
+const recordOrderStatusHistory = async (orderId, status, changedBy = null, db = prisma) => {
+  return db.order_status_history.create({
+    data: {
+      order_id: BigInt(orderId),
+      status: String(status).toUpperCase(),
+      changed_by: changedBy ? BigInt(changedBy) : null,
+    },
+  });
+};
+
 module.exports = {
+  detectProvinceFromAddress,
+  recordOrderStatusHistory,
+  ORDER_CODE_PREFIX,
+  generateNexOrderCode,
+  ensureNexOrderCode,
   META_NOTE_PREFIX,
   META_CHUNK_PREFIX,
   mapDbStatusToFe,

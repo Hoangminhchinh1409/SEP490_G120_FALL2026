@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { Zalo, ThreadType } = require("zca-js");
+const { buildPublicTripUrl } = require("../utils/publicTripLink");
 
 const SESSION_PATH = path.join(__dirname, "../config/zalo_session.json");
 
@@ -48,7 +49,7 @@ async function getZaloApi() {
  */
 function formatTripMessage(trip) {
   const tripCode = trip.tripCode || trip.trip_code || "TRIP-DEMO";
-  const orderCode = trip.orderCode || trip.order_code || "ORD-DEMO";
+  const orderCode = trip.orderCode || trip.order_code || "NEX-DEMO";
   const truck = trip.truckPlate || trip.truck_plate || "Xe tải 2.5T";
   const truckModel = trip.truckModel || "Xe tải thùng kín";
   const driver = trip.driverName || trip.driver_name || "Bác tài";
@@ -64,7 +65,7 @@ function formatTripMessage(trip) {
 
   const appFrontendUrl =
     process.env.APP_FRONTEND_URL || "http://localhost:3000";
-  const trackingUrl = `${appFrontendUrl}/trips/${tripCode}`;
+  const trackingUrl = buildPublicTripUrl(appFrontendUrl, tripCode);
 
   return `
 🚨 [THÔNG BÁO ĐIỀU XE ĐẾN NỘI BÀI] 🚨

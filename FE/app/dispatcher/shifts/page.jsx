@@ -1,8 +1,8 @@
 "use client";
 import DriverShiftsPage from '../../../src/views/manager/DriverShiftsPage';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
-import ReadOnlyBanner from '../../../src/components/common/ReadOnlyBanner';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
+import ReadOnlyBanner from '../../../src/components/common/feedback/ReadOnlyBanner';
 
 export default function DispatcherShiftsPage() {
   const { user, hasPermission } = useAuth();

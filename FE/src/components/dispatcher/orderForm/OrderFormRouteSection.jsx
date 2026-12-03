@@ -1,8 +1,14 @@
 import React from 'react';
-import { Form, Input, Select, Checkbox } from 'antd';
+import { Form, Input, Select, Checkbox, DatePicker } from 'antd';
+import dayjs from 'dayjs';
 import { PlaneTakeoff, Calendar } from 'lucide-react';
-import RouteMapPicker from '../../common/RouteMapPicker';
-import LocationSearchInput from '../../common/LocationSearchInput';
+import RouteMapPicker from '../../common/maps/RouteMapPicker';
+import LocationSearchInput, { validateVietnamAddressText } from '../../common/inputs/LocationSearchInput';
+
+const validateRouteAddressRule = (_, val) => {
+  const res = validateVietnamAddressText(val, { requireVietmap: true });
+  return res.valid ? Promise.resolve() : Promise.reject(new Error(res.reason));
+};
 import { DEFAULT_ALS_WAREHOUSE, formatAlsWarehouseOptionLabel } from '../../../data/dispatcherPresets';
 
 const { Option } = Select;
@@ -110,7 +116,7 @@ export default function OrderFormRouteSection({
                 </Select>
 
                 {pickupMode === 'CUSTOM' ? (
-                  <Form.Item name="pickup_address" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ cụ thể và chọn Phường/Xã, Tỉnh/Thành phố' }]} className="mb-0">
+                  <Form.Item name="pickup_address" rules={[{ validator: validateRouteAddressRule }]} className="mb-0">
                     <LocationSearchInput
                       label="Địa chỉ kho bên ngoài của khách"
                       markerLetter="A"
@@ -130,7 +136,7 @@ export default function OrderFormRouteSection({
               </div>
             ) : (
               <div className="space-y-2">
-                <Form.Item name="pickup_address" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ cụ thể và chọn Phường/Xã, Tỉnh/Thành phố' }]} className="mb-0">
+                <Form.Item name="pickup_address" rules={[{ validator: validateRouteAddressRule }]} className="mb-0">
                   <LocationSearchInput
                     label="Địa chỉ kho lấy hàng của khách"
                     markerLetter="A"
@@ -151,33 +157,48 @@ export default function OrderFormRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-blue-900 mb-1.5 flex items-center gap-1">
                     <span>🛬</span>
-                    <span>Thời gian hàng xuống khỏi máy bay (Flight Arrival Time) <span className="text-red-500">*</span></span>
+                    <span>Thời gian hàng xuống khỏi máy bay <span className="text-red-500">*</span></span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Ngày máy bay hạ cánh</span>}
-                      name="flight_arrival_date"
-                      rules={[{ required: true, message: 'Chọn ngày hàng hạ cánh' }]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="date"
-                        className="text-xs bg-white"
-                        min={new Date().toISOString().split('T')[0]}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label={<span className="text-[10px] text-gray-500">Giờ máy bay hạ cánh</span>}
-                      name="flight_arrival_time"
-                      rules={[{ required: true, message: 'Nhập giờ hạ cánh' }]}
-                      className="mb-0"
-                    >
-                      <Input
-                        type="time"
-                        className="text-xs bg-white"
-                      />
-                    </Form.Item>
-                  </div>
+                  <Form.Item
+                    name="flight_arrival_date"
+                    rules={[{ required: true, message: 'Vui lòng chọn ngày & giờ máy bay hạ cánh' }]}
+                    getValueProps={(val) => {
+                      const t = form.getFieldValue('flight_arrival_time') || '09:00';
+                      return {
+                        value: val && dayjs(`${val} ${t}`).isValid() ? dayjs(`${val} ${t}`) : null
+                      };
+                    }}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DD') : undefined)}
+                    className="mb-0"
+                  >
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ máy bay hạ cánh..."
+                      className="w-full text-xs bg-white"
+                      onChange={(dt) => {
+                        if (dt && dt.isValid()) {
+                          form.setFieldsValue({
+                            flight_arrival_date: dt.format('YYYY-MM-DD'),
+                            flight_arrival_time: dt.format('HH:mm')
+                          });
+                        } else {
+                          form.setFieldsValue({
+                            flight_arrival_date: undefined,
+                            flight_arrival_time: undefined
+                          });
+                        }
+                      }}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="flight_arrival_time"
+                    rules={[{ required: true, message: 'Nhập giờ hạ cánh' }]}
+                    hidden
+                  >
+                    <Input />
+                  </Form.Item>
                   <div className="mt-1.5 p-1.5 bg-blue-100/60 rounded text-[10px] text-blue-800 flex items-center gap-1">
                     <span>ℹ️</span> Điều phối sẽ tự động điều xe đến cửa kho ALS lấy hàng ngay sau khi hàng hoàn tất dỡ khỏi máy bay và nhập kho.
                   </div>
@@ -186,17 +207,23 @@ export default function OrderFormRouteSection({
                 <div>
                   <div className="text-[11px] font-semibold text-indigo-900 mb-1.5 flex items-center gap-1">
                     <PlaneTakeoff size={13} className="text-indigo-600" />
-                    <span>Lịch bay dự kiến của hàng xuất (Flight ETD) <span className="text-red-500">*</span></span>
+                    <span>Lịch bay dự kiến của hàng xuất <span className="text-red-500">*</span></span>
                   </div>
                   <Form.Item
                     name="flight_datetime"
                     rules={[{ required: true, message: 'Vui lòng chọn ngày giờ bay dự kiến' }]}
+                    getValueProps={(val) => ({
+                      value: val && dayjs(val).isValid() ? dayjs(val) : null
+                    })}
+                    getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DDTHH:mm') : undefined)}
                     className="mb-1"
                   >
-                    <Input
-                      type="datetime-local"
-                      className="text-xs bg-white"
-                      min={new Date().toISOString().slice(0, 16)}
+                    <DatePicker
+                      showTime={{ format: 'HH:mm' }}
+                      format="DD/MM/YYYY HH:mm"
+                      disabledDate={(current) => current && current < dayjs().startOf('day')}
+                      placeholder="Chọn ngày & giờ bay dự kiến..."
+                      className="w-full text-xs bg-white"
                     />
                   </Form.Item>
 
@@ -210,12 +237,17 @@ export default function OrderFormRouteSection({
                       <Form.Item
                         name="required_pickup_date"
                         rules={[{ required: true, message: 'Chọn ngày lấy hàng' }]}
+                        getValueProps={(val) => ({
+                          value: val && dayjs(val).isValid() ? dayjs(val) : null
+                        })}
+                        getValueFromEvent={(dt) => (dt && dt.isValid() ? dt.format('YYYY-MM-DD') : undefined)}
                         className="mb-0"
                       >
-                        <Input
-                          type="date"
-                          className="text-xs bg-white"
-                          min={new Date().toISOString().split('T')[0]}
+                        <DatePicker
+                          format="DD/MM/YYYY"
+                          disabledDate={(current) => current && current < dayjs().startOf('day')}
+                          placeholder="Chọn ngày lấy hàng..."
+                          className="w-full text-xs bg-white"
                         />
                       </Form.Item>
                       <Form.Item
@@ -270,7 +302,7 @@ export default function OrderFormRouteSection({
                 </Select>
 
                 {deliveryMode === 'CUSTOM' ? (
-                  <Form.Item name="delivery_address" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ cụ thể và chọn Phường/Xã, Tỉnh/Thành phố' }]} className="mb-0">
+                  <Form.Item name="delivery_address" rules={[{ validator: validateRouteAddressRule }]} className="mb-0">
                     <LocationSearchInput
                       label="Địa chỉ kho giao ngoài của khách"
                       markerLetter="B"
@@ -290,7 +322,7 @@ export default function OrderFormRouteSection({
               </div>
             ) : (
               <div className="space-y-2">
-                <Form.Item name="delivery_address" rules={[{ required: true, message: 'Vui lòng nhập địa chỉ cụ thể và chọn Phường/Xã, Tỉnh/Thành phố' }]} className="mb-0">
+                <Form.Item name="delivery_address" rules={[{ validator: validateRouteAddressRule }]} className="mb-0">
                   <LocationSearchInput
                     label="Địa chỉ kho giao hàng của khách"
                     markerLetter="B"

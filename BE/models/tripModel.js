@@ -26,7 +26,13 @@ const mapTripStop = (s) => {
     order: s.orders ? {
       id: toNum(s.orders.id),
       order_code: s.orders.order_code,
+      order_type: s.orders.order_type || 'Import',
       status: s.orders.status,
+      is_closed: Boolean(s.orders.is_closed),
+      responsible_dispatcher_id: toNum(s.orders.responsible_dispatcher_id),
+      refusal_reason: s.orders.refusal_reason || null,
+      refusal_photo: s.orders.refusal_photo || null,
+      warehouse_name: s.orders.warehouse_name || null,
       receiver_name: s.orders.receiver_name,
       receiver_phone: s.orders.receiver_phone,
       agreed_price: toNum(s.orders.agreed_price),
@@ -138,8 +144,9 @@ const mapTrip = (t) => {
   };
 };
 
-const findAllTrips = async () => {
+const findAllTrips = async ({ limit = 100 } = {}) => {
   const trips = await prisma.trips.findMany({
+    take: Math.min(200, Math.max(10, Number(limit) || 100)),
     include: {
       trip_trucks: {
         include: { trucks: true }
@@ -158,11 +165,11 @@ const findAllTrips = async () => {
           locations: true,
           orders: {
             include: {
-              customers: true,
-              order_cargos: true
+              customers: { select: { id: true, company_name: true, phone: true } },
+              order_cargos: { select: { id: true, cargo_name: true, quantity: true, actual_weight_kg: true, chargeable_weight_kg: true } }
             }
           },
-          delivery_evidences: true
+          delivery_evidences: { select: { id: true, type: true, file_link: true, seal_number: true, receiver_name: true, captured_time: true } }
         }
       },
       incidents: {
@@ -175,8 +182,8 @@ const findAllTrips = async () => {
           resolution_note: true
         }
       },
-      waybills: true,
-      trip_events: true
+      waybills: { select: { id: true, waybill_number: true, status: true, issue_time: true } },
+      trip_events: { select: { id: true, trip_stop_id: true, event_type: true, phone_time: true, created_at: true } }
     },
     orderBy: { id: 'desc' }
   });
@@ -319,9 +326,7 @@ const findVendorByNameOrId = async (vendorNameOrId) => {
   const byName = await prisma.vendors.findFirst({
     where: { company_name: { contains: strVal, mode: 'insensitive' } }
   });
-  if (byName) return serializePrisma(byName);
-  const firstVendor = await prisma.vendors.findFirst();
-  return serializePrisma(firstVendor);
+  return byName ? serializePrisma(byName) : null;
 };
 
 const createTripWithRelations = async ({
@@ -331,9 +336,15 @@ const createTripWithRelations = async ({
   secondaryDriverId = null,
   stopsData,
   orderId,
+  orderIds = [],
   waybillSnapshot = {}
 }) => {
   const numOrderId = orderId ? Number(orderId) : null;
+  const uniqueOrderIds = [...new Set(
+    (Array.isArray(orderIds) && orderIds.length > 0 ? orderIds : (numOrderId ? [numOrderId] : []))
+      .map((id) => Number(id))
+      .filter((id) => !isNaN(id) && id > 0)
+  )];
   const bigTruckId = BigInt(Number(truckId));
   const bigDriverId = BigInt(Number(driverId));
   const bigDriver2Id = secondaryDriverId ? BigInt(Number(secondaryDriverId)) : null;
@@ -432,8 +443,8 @@ const createTripWithRelations = async ({
       data: { status: 'On Trip', updated_at: now }
     });
 
-    if (numOrderId) {
-      const bigOrderId = BigInt(numOrderId);
+    for (const oId of uniqueOrderIds) {
+      const bigOrderId = BigInt(oId);
       await tx.orders.update({
         where: { id: bigOrderId },
         data: { status: 'ASSIGNED', updated_at: now }
@@ -456,6 +467,7 @@ const createTripWithRelations = async ({
 
 const assignOrderToVendor = async ({
   orderId,
+  orderIds = [],
   vendorId,
   vendorName,
   vendorTrackingCode,
@@ -463,42 +475,74 @@ const assignOrderToVendor = async ({
   vendorVehicleCount,
   userId = 1
 }) => {
-  const bigOrderId = BigInt(Number(orderId));
+  const uniqueOrderIds = [...new Set(
+    (Array.isArray(orderIds) && orderIds.length > 0 ? orderIds : (orderId ? [orderId] : []))
+      .map((id) => Number(id))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  )];
   const actorId = BigInt(userId ? Number(userId) : 1);
   const now = new Date();
 
-  const updatedOrder = await prisma.$transaction(async (tx) => {
-    const order = await tx.orders.update({
-      where: { id: bigOrderId },
-      data: {
-        vendor_id: vendorId ? BigInt(Number(vendorId)) : null,
-        vendor_tracking_code: vendorTrackingCode ? String(vendorTrackingCode).slice(0, 50) : null,
-        status: 'HANDED_OVER_VENDOR',
-        is_closed: false,
-        updated_at: now
-      }
-    });
+  const updatedOrders = await prisma.$transaction(async (tx) => {
+    const results = [];
+    for (const oid of uniqueOrderIds) {
+      const bigOrderId = BigInt(oid);
+      const order = await tx.orders.update({
+        where: { id: bigOrderId },
+        data: {
+          vendor_id: vendorId ? BigInt(Number(vendorId)) : null,
+          vendor_tracking_code: vendorTrackingCode ? String(vendorTrackingCode).trim() : null,
+          status: 'HANDED_OVER_VENDOR',
+          is_closed: false,
+          updated_at: now
+        }
+      });
 
-    await tx.order_status_history.create({
-      data: {
-        order_id: bigOrderId,
-        status: 'HANDED_OVER_VENDOR',
-        changed_by: actorId
-      }
-    });
+      await tx.order_status_history.create({
+        data: {
+          order_id: bigOrderId,
+          status: 'HANDED_OVER_VENDOR',
+          changed_by: actorId
+        }
+      });
 
-    await tx.order_notes.create({
-      data: {
-        order_id: bigOrderId,
-        created_by: actorId,
-        content: `[Bàn giao Nhà xe 3PL]: ${vendorName || 'Đối tác'} - Mã vận đơn: ${vendorTrackingCode} - Số xe: ${vendorVehicleCount || 1} - Chi phí: ${vendorCost || 'Theo HĐ'}`.slice(0, 500)
-      }
-    });
-
-    return order;
+      await tx.order_notes.create({
+        data: {
+          order_id: bigOrderId,
+          created_by: actorId,
+          content: `[Bàn giao Nhà xe 3PL]: ${vendorName || 'Đối tác'} - Mã vận đơn: ${vendorTrackingCode} - Số xe: ${vendorVehicleCount || 1} - Chi phí: ${vendorCost || 'Theo HĐ'}`.slice(0, 500)
+        }
+      });
+      results.push(order);
+    }
+    return results;
   });
 
-  return serializePrisma(updatedOrder) || { id: Number(orderId) };
+  return serializePrisma(updatedOrders[0]) || { id: Number(orderId || uniqueOrderIds[0] || 0) };
+};
+
+// Số phút chạy chuyến đo từ thao tác của tài xế: lần "Left" đầu tiên → lần "Arrived" cuối cùng.
+// Trả về null nếu thiếu thao tác (không đoán số).
+const getTripRunMinutesFromEvents = async (tripId) => {
+  try {
+    const events = await prisma.trip_events.findMany({
+      where: { trip_id: BigInt(tripId) },
+      select: { event_type: true, phone_time: true }
+    });
+    let firstLeft = null;
+    let lastArrived = null;
+    for (const e of events || []) {
+      const type = String(e.event_type || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+      const ts = new Date(e.phone_time).getTime();
+      if (!Number.isFinite(ts)) continue;
+      if ((type === 'LEFT' || type === 'DEPARTED') && (firstLeft === null || ts < firstLeft)) firstLeft = ts;
+      if (type === 'ARRIVED' && (lastArrived === null || ts > lastArrived)) lastArrived = ts;
+    }
+    if (firstLeft === null || lastArrived === null || lastArrived <= firstLeft) return null;
+    return Math.round((lastArrived - firstLeft) / 60000);
+  } catch {
+    return null;
+  }
 };
 
 const updateTripStatus = async (id, status, userId = 1) => {
@@ -524,8 +568,18 @@ const updateTripStatus = async (id, status, userId = 1) => {
     updated_at: now
   };
   if (status === 'Completed' || status === 'COMPLETED') {
-    updateData.actual_distance = existingTrip.planned_distance || 50;
-    updateData.actual_duration = existingTrip.planned_duration || 60;
+    // Không bịa số (trước đây gán cứng 50 km / 60 phút khi thiếu kế hoạch).
+    // Km: GPS điện thoại không liên tục nên không đo được km thực → dùng km kế hoạch (VietMap) nếu có.
+    if (existingTrip.planned_distance !== null && existingTrip.planned_distance !== undefined) {
+      updateData.actual_distance = existingTrip.planned_distance;
+    }
+    // Thời gian: đo từ thao tác tài xế (Rời đầu tiên → Đến cuối cùng); thiếu thao tác thì lấy thời gian kế hoạch.
+    const measuredMinutes = await getTripRunMinutesFromEvents(existingTrip.id);
+    if (measuredMinutes !== null) {
+      updateData.actual_duration = measuredMinutes;
+    } else if (existingTrip.planned_duration !== null && existingTrip.planned_duration !== undefined) {
+      updateData.actual_duration = existingTrip.planned_duration;
+    }
   }
 
   const updated = await prisma.$transaction(async (tx) => {

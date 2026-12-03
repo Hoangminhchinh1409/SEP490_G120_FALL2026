@@ -1,8 +1,42 @@
-import React, { useState } from 'react';
-import { Form, Input, Select, Button, Tooltip, InputNumber, Checkbox, Radio, Alert } from 'antd';
-import { Package, Plus, Trash2, Split, Info, Truck } from 'lucide-react';
+import React from 'react';
+import { Form, Input, Select, Button, Tooltip, Checkbox } from 'antd';
+import { Package, Plus, Trash2, Split, Info } from 'lucide-react';
+import {
+  CARGO_NAME_MAX_LENGTH,
+  CARGO_DIMENSION_MAX_CM,
+  DECLARED_VALUE_MAX_VND,
+  CARGO_PACKAGE_COUNT_MAX,
+  CARGO_UNIT_WEIGHT_MAX_KG,
+  CARGO_UNIT_OPTIONS,
+  clampPackageCount,
+  getItemUnitLabel,
+  summarizeQuantitiesByUnit
+} from './cargoValidation';
+import { normalizePhoneInput } from './inputNormalizers';
+import NumericInput from './NumericInput';
 
 const { Option } = Select;
+
+// BR-01 / MSG52: form công khai nhận tối đa 30.000 kg (30 tấn) khối lượng thực (khớp BE orderValidationHelper)
+export const PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG = 30000;
+export const MSG52_TEXT = 'Đơn hàng trên 30.000 kg (30 tấn). Vui lòng liên hệ trực tiếp điều phối viên để bố trí phương án vận chuyển.';
+
+const FieldError = ({ message }) =>
+  message ? <div className="text-[10px] text-red-500 mt-0.5 leading-tight">{message}</div> : null;
+
+// Chỉ các loại xe BE nhận (VEHICLE_MAX_PAYLOAD)
+const CONSULTATION_VEHICLE_OPTIONS = [
+  { value: 'TRUCK_1.25T', label: 'Xe tải 1.25 tấn', icon: '🚐' },
+  { value: 'TRUCK_2.5T', label: 'Xe tải 2.5 tấn', icon: '🚛' },
+  { value: 'TRUCK_3.5T', label: 'Xe tải 3.5 tấn', icon: '🚛' },
+  { value: 'TRUCK_5T', label: 'Xe tải 5 tấn', icon: '🚛' },
+  { value: 'CONTAINER_20', label: 'Container 20ft', icon: '📦' },
+  { value: 'CONTAINER_40', label: 'Container 40ft', icon: '📦' }
+];
+const renderVehicleOptions = (withIcon = false) =>
+  CONSULTATION_VEHICLE_OPTIONS.map((v) => (
+    <Option key={v.value} value={v.value}>{withIcon ? `${v.icon} ${v.label}` : v.label}</Option>
+  ));
 
 export function ConsultationReceiverSection({
   watchedValues,
@@ -20,19 +54,39 @@ export function ConsultationReceiverSection({
           <Form.Item
             label={<span className="text-xs font-semibold">Tên người nhận hàng <span className="text-red-500">*</span></span>}
             name="receiver_name"
-            rules={[{ required: true, message: 'Nhập tên người nhận' }]}
+            rules={[
+              { required: true, whitespace: true, message: 'Nhập tên người nhận' },
+              { max: 100, message: 'Tên người nhận tối đa 100 ký tự' }
+            ]}
             className="mb-0"
           >
-            <Input placeholder="Người nhận tại điểm giao" className="text-xs" />
+            <Input placeholder="Người nhận tại điểm giao" maxLength={100} className="text-xs" />
           </Form.Item>
 
           <Form.Item
             label={<span className="text-xs font-semibold">SĐT người nhận <span className="text-red-500">*</span></span>}
             name="receiver_phone"
-            rules={[{ required: true, message: 'Nhập SĐT người nhận' }]}
+            normalize={normalizePhoneInput}
+            rules={[
+              { required: true, message: 'Nhập SĐT người nhận' },
+              {
+                validator: (_, val) => {
+                  if (!val) return Promise.resolve();
+                  const clean = String(val).trim().replace(/[\s.-]/g, '');
+                  return /^(0[35789])[0-9]{8}$/.test(clean)
+                    ? Promise.resolve()
+                    : Promise.reject(new Error('SĐT gồm 10 số, bắt đầu bằng 03/05/07/08/09'));
+                }
+              }
+            ]}
             className="mb-0"
           >
-            <Input placeholder="SĐT liên hệ khi giao" className="text-xs" />
+            <Input
+              placeholder="SĐT liên hệ khi giao"
+              type="tel"
+              inputMode="numeric"
+              className="text-xs"
+            />
           </Form.Item>
 
           <Form.Item
@@ -41,12 +95,7 @@ export function ConsultationReceiverSection({
             className="mb-0"
           >
             <Select className="text-xs w-full" placeholder="Chọn loại xe">
-              <Option value="TRUCK_1.25T">🚐 Xe tải 1.25 tấn</Option>
-              <Option value="TRUCK_2.5T">🚛 Xe tải 2.5 tấn</Option>
-              <Option value="TRUCK_3.5T">🚛 Xe tải 3.5 tấn</Option>
-              <Option value="TRUCK_5T">🚛 Xe tải 5 tấn</Option>
-              <Option value="CONTAINER_20">📦 Container 20ft</Option>
-              <Option value="CONTAINER_40">📦 Container 40ft</Option>
+              {renderVehicleOptions(true)}
             </Select>
           </Form.Item>
         </div>
@@ -88,14 +137,14 @@ export function ConsultationReceiverSection({
           </div>
         )}
 
-        {/* TUỲ CHỌN TÁCH SANG NHIỀU XE TẢI NHỎ (DÀNH CHO ĐƯỜNG KHO HẸP / CẤM TẢI LỚN) */}
-        <div className="mt-3 p-3 bg-gradient-to-r from-indigo-50/80 to-purple-50/60 rounded-xl border border-indigo-200 space-y-2.5">
+        {/* TUỲ CHỌN TÁCH NHIỀU XE (NGÕ NHỎ / CẤM TẢI / HÀNG SIÊU TRỌNG VƯỢT TẢI 1 XE) */}
+        <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-indigo-200 space-y-2.5">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <Form.Item name="request_split_trucks" valuePropName="checked" className="mb-0">
               <Checkbox className="text-xs font-bold text-indigo-950">
-                <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-1.5">
                   <Split size={14} className="text-indigo-600 inline" />
-                  Yêu cầu chia đi nhiều xe tải nhỏ (Đường/kho hẹp, cấm xe tải trọng lớn)
+                  Yêu cầu tách nhiều xe
                 </span>
               </Checkbox>
             </Form.Item>
@@ -103,61 +152,100 @@ export function ConsultationReceiverSection({
 
           <Form.Item
             noStyle
-            shouldUpdate={(prev, cur) => prev.request_split_trucks !== cur.request_split_trucks}
+            shouldUpdate={(prev, cur) =>
+              prev.request_split_trucks !== cur.request_split_trucks ||
+              prev.split_truck_count !== cur.split_truck_count ||
+              prev.split_target_vehicle !== cur.split_target_vehicle
+            }
           >
             {({ getFieldValue }) => {
               const isSplitting = getFieldValue('request_split_trucks');
               if (!isSplitting) return null;
+              const splitCnt = Math.max(2, Math.min(10, Number(getFieldValue('split_truck_count')) || 2));
+              const defaultVeh = getFieldValue('split_target_vehicle') || 'TRUCK_2.5T';
 
               return (
                 <div className="pt-2 border-t border-indigo-150 space-y-2.5 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <Form.Item
-                      label={<span className="text-xs font-semibold">Loại xe tải nhỏ mong muốn:</span>}
+                      label={<span className="text-xs font-semibold">Số lượng xe cần tách:</span>}
+                      name="split_truck_count"
+                      initialValue={2}
+                      rules={[
+                        { required: true, message: 'Nhập số xe cần tách' },
+                        {
+                          validator: (_, v) =>
+                            v === null || v === undefined || (v >= 2 && v <= 10)
+                              ? Promise.resolve()
+                              : Promise.reject(new Error('Số xe từ 2 đến 10'))
+                        }
+                      ]}
+                      className="mb-0"
+                    >
+                      <NumericInput max={10} className="w-full text-xs" />
+                    </Form.Item>
+
+                    <Form.Item
+                      label={<span className="text-xs font-semibold">Loại xe mặc định áp nhanh:</span>}
                       name="split_target_vehicle"
                       initialValue="TRUCK_2.5T"
                       className="mb-0"
                     >
-                      <Select className="text-xs w-full">
-                        <Option value="TRUCK_1.25T">🚐 Xe tải 1.25 tấn</Option>
-                        <Option value="TRUCK_1.5T">🚐 Xe tải 1.5 tấn</Option>
-                        <Option value="TRUCK_2.5T">🚛 Xe tải 2.5 tấn</Option>
-                        <Option value="TRUCK_3.5T">🚛 Xe tải 3.5 tấn</Option>
-                      </Select>
-                    </Form.Item>
-
-                    <Form.Item
-                      label={<span className="text-xs font-semibold">Số lượng xe dự kiến:</span>}
-                      name="split_truck_count"
-                      initialValue={2}
-                      className="mb-0"
-                    >
-                      <Select className="text-xs w-full">
-                        <Option value={2}>2 xe nhỏ</Option>
-                        <Option value={3}>3 xe nhỏ</Option>
-                        <Option value={4}>4 xe nhỏ</Option>
+                      <Select
+                        className="text-xs w-full"
+                        onChange={(val) => {
+                          const nextArr = Array.from({ length: splitCnt }, () => val);
+                          form.setFieldsValue({ split_vehicles: nextArr });
+                        }}
+                      >
+                        {renderVehicleOptions()}
                       </Select>
                     </Form.Item>
                   </div>
 
+                  {/* Chọn loại xe độc lập cho từng xe #1 .. #N */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-indigo-950">
+                      Chọn loại xe cho từng xe tách:
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {Array.from({ length: splitCnt }).map((_, vIdx) => (
+                        <Form.Item
+                          key={vIdx}
+                          label={<span className="text-[11px] font-semibold">Xe #{vIdx + 1}:</span>}
+                          name={['split_vehicles', vIdx]}
+                          initialValue={defaultVeh}
+                          className="mb-0"
+                        >
+                          <Select className="text-xs w-full">
+                            {renderVehicleOptions()}
+                          </Select>
+                        </Form.Item>
+                      ))}
+                    </div>
+                  </div>
+
                   <Form.Item
-                    label={<span className="text-xs font-semibold">Lý do cần đi nhiều xe nhỏ:</span>}
+                    label={<span className="text-xs font-semibold">Lý do tách nhiều xe:</span>}
                     name="split_reason"
                     initialValue="Cổng kho / cung đường vào kho hẹp, xe to không vào được"
                     className="mb-0"
                   >
                     <Select className="text-xs w-full">
                       <Option value="Cổng kho / cung đường vào kho hẹp, xe to không vào được">
-                        Đường/cổng kho hẹp, cấm xe to
+                        Ngõ nhỏ / cổng kho hẹp, xe lớn không vào được
+                      </Option>
+                      <Option value="Khối lượng lô hàng lớn vượt tải trọng tối đa 1 xe/container">
+                        Khối lượng hàng lớn vượt tải trọng 1 xe
                       </Option>
                       <Option value="Tuyến đường có biển giới hạn tải trọng xe trên 2.5T - 5T">
                         Tuyến đường giới hạn tải trọng
                       </Option>
                       <Option value="Quy định khung giờ cấm xe tải trọng lớn vào khu vực nội thành">
-                        Khung giờ cấm xe tải trọng lớn
+                        Khung giờ cấm xe tải trọng lớn vào nội thành
                       </Option>
                       <Option value="Cần giao hàng chia nhỏ về các kho nhánh khác nhau">
-                        Giao chia nhỏ về các kho nhánh
+                        Cần chia nhỏ giao về nhiều kho nhánh khác nhau
                       </Option>
                     </Select>
                   </Form.Item>
@@ -165,7 +253,7 @@ export function ConsultationReceiverSection({
                   <div className="p-2 bg-indigo-100/70 rounded-lg text-[11px] text-indigo-900 flex items-start gap-1.5">
                     <Info size={14} className="text-indigo-600 shrink-0 mt-0.5" />
                     <span>
-                      Hệ thống sẽ chuyển thông tin chia xe cho <b>Điều phối viên ALS</b>. Điều phối viên sẽ tính toán phương án phân bổ và biểu phí tối ưu nhất cho quý khách trước khi chốt đơn.
+                      Hệ thống sẽ chuyển phương án tách <b>N xe</b> sang Điều phối viên ALS để hiển thị đủ N sơ đồ xếp hàng 3D, phân bổ N xe và N tài xế tương ứng.
                     </span>
                   </div>
                 </div>
@@ -187,7 +275,8 @@ export function ConsultationCargoSection({
   totals,
   handleAddCargoItem,
   handleRemoveCargoItem,
-  handleUpdateCargoItem
+  handleUpdateCargoItem,
+  cargoErrors = {}
 }) {
   return (
     <div>
@@ -209,8 +298,17 @@ export function ConsultationCargoSection({
       <div className="space-y-3 mb-4">
         {cargoItems.map((item, index) => {
           const isBulk = item.cargo_type === 'BULK';
+          const errs = cargoErrors[item.id] || {};
+          const st = (key) => (errs[key] ? 'error' : undefined);
+          const hasErrors = Object.keys(errs).length > 0;
+          const unitLabel = getItemUnitLabel(item);
+          const qty = clampPackageCount(item.package_count);
           return (
-            <div key={item.id} className="bg-gray-50/90 p-3 rounded-xl border border-gray-200 relative transition-all hover:border-indigo-200">
+            <div
+              key={item.id}
+              id={`cargo-item-${item.id}`}
+              className={`bg-gray-50/90 p-3 rounded-xl border relative transition-all hover:border-indigo-200 ${hasErrors ? 'border-red-300' : 'border-gray-200'}`}
+            >
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-200/80">
                 <div className="flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
@@ -238,18 +336,22 @@ export function ConsultationCargoSection({
                 <div>
                   <div className="text-[11px] font-medium text-gray-600 mb-1">Tên hàng hóa *</div>
                   <Input 
-                    placeholder="VD: Linh kiện, Nông sản..." 
+                    placeholder="VD: Linh kiện, Nông sản..."
+                    maxLength={CARGO_NAME_MAX_LENGTH}
                     value={item.cargo_name}
+                    status={st('cargo_name')}
                     onChange={(e) => handleUpdateCargoItem(item.id, 'cargo_name', e.target.value)}
                     className="text-xs"
                   />
+                  <FieldError message={errs.cargo_name} />
                 </div>
 
                 <div>
                   <div className="text-[11px] font-medium text-gray-600 mb-1">Loại hàng *</div>
                   <Select 
                     placeholder="Chọn loại hàng..."
-                    value={item.cargo_type} 
+                    value={item.cargo_type}
+                    status={st('cargo_type')}
                     onChange={(val) => handleUpdateCargoItem(item.id, 'cargo_type', val)}
                     className="text-xs w-full"
                     allowClear
@@ -261,42 +363,54 @@ export function ConsultationCargoSection({
                     <Option value="VALUABLE">🔒 Hàng giá trị cao (Niêm chì)</Option>
                     <Option value="PERISHABLE">❄️ Hàng thực phẩm / Bảo quản lạnh</Option>
                   </Select>
+                  <FieldError message={errs.cargo_type} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
                   <div>
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Số lượng</div>
-                    <InputNumber 
-                      min={1} 
+                    <NumericInput
+                      max={CARGO_PACKAGE_COUNT_MAX}
                       placeholder="Số lượng"
-                      value={item.package_count} 
+                      value={item.package_count}
+                      status={st('package_count')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'package_count', val)}
                       className="w-full text-xs"
                     />
+                    <FieldError message={errs.package_count} />
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-gray-600 mb-1">Đơn vị</div>
-                    <Input 
-                      placeholder="Kiện, Thùng..." 
-                      value={item.package_unit}
-                      onChange={(e) => handleUpdateCargoItem(item.id, 'package_unit', e.target.value)}
-                      className="text-xs"
+                    <Select
+                      placeholder="Chọn..."
+                      value={item.package_unit || undefined}
+                      status={st('package_unit')}
+                      onChange={(val) => handleUpdateCargoItem(item.id, 'package_unit', val || '')}
+                      allowClear
+                      className="text-xs w-full"
+                      popupMatchSelectWidth={false}
+                      options={CARGO_UNIT_OPTIONS.map((u) => ({ value: u, label: u }))}
                     />
+                    <FieldError message={errs.package_unit} />
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-medium text-gray-600 mb-1">Trọng lượng (kg/kiện) *</div>
-                  <InputNumber 
-                    min={0.1} 
-                    value={item.weight} 
+                  <div className="text-[11px] font-medium text-gray-600 mb-1">Trọng lượng (kg/{unitLabel}) *</div>
+                  <NumericInput
+                    max={CARGO_UNIT_WEIGHT_MAX_KG}
+                    decimals={2}
+                    value={item.weight}
+                    status={st('weight')}
                     onChange={(val) => handleUpdateCargoItem(item.id, 'weight', val)}
-                    placeholder="VD: 150 kg/kiện"
+                    placeholder={`VD: 150 kg/${unitLabel}`}
                     className="w-full text-xs font-semibold text-emerald-700"
                   />
-                  {Number(item.package_count) > 1 && Number(item.weight) > 0 && (
+                  <FieldError message={errs.weight} />
+                  {qty > 1 && Number(item.weight) > 0 && (
                     <div className="text-[10px] text-gray-500 mt-0.5">
-                      Tổng lô: <b className="text-emerald-700">{((Number(item.package_count) || 1) * Number(item.weight)).toLocaleString('vi-VN')} kg</b>
+                      Tổng lô: {qty.toLocaleString('vi-VN')} {unitLabel} × {Number(item.weight).toLocaleString('vi-VN')} kg ={' '}
+                      <b className="text-emerald-700">{(qty * Number(item.weight)).toLocaleString('vi-VN')} kg</b>
                     </div>
                   )}
                 </div>
@@ -306,48 +420,80 @@ export function ConsultationCargoSection({
                 <div className="pt-2 border-t border-gray-150 grid grid-cols-3 gap-2">
                   <div>
                     <span className="text-[10px] text-gray-500">Dài (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <NumericInput
+                      max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Dài..."
-                      value={item.length_cm} 
+                      value={item.length_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'length_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Rộng (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <NumericInput
+                      max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Rộng..."
-                      value={item.width_cm} 
+                      value={item.width_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'width_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500">Cao (cm):</span>
-                    <InputNumber 
-                      min={1} 
+                    <NumericInput
+                      max={CARGO_DIMENSION_MAX_CM}
+                      decimals={1}
                       placeholder="Cao..."
-                      value={item.height_cm} 
+                      value={item.height_cm}
+                      status={st('dimensions')}
                       onChange={(val) => handleUpdateCargoItem(item.id, 'height_cm', val)}
                       className="w-full text-xs"
                     />
                   </div>
+                  {errs.dimensions && (
+                    <div className="col-span-3">
+                      <FieldError message={errs.dimensions} />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-2 bg-emerald-50 rounded text-[11px] text-emerald-800">
                   ✓ Hàng rời xếp theo trọng tải xe (Không đo kích thước DxRxC)
                 </div>
               )}
+
+              <div className="mt-2 pt-2 border-t border-gray-100">
+                <span className="text-[10px] text-gray-500 block mb-1">
+                  Giá trị hàng khai báo (VNĐ - tùy chọn, căn cứ bảo hiểm/bồi thường):
+                </span>
+                <NumericInput
+                  max={DECLARED_VALUE_MAX_VND}
+                  thousands
+                  placeholder="VD: 100.000.000"
+                  value={item.declared_value}
+                  status={st('declared_value')}
+                  onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
+                  className="w-full text-xs"
+                />
+                <FieldError message={errs.declared_value} />
+              </div>
             </div>
           );
         })}
 
+        <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+          Lưu ý: NEXLOG không nhận vận chuyển hàng nguy hiểm hoặc chất dễ cháy nổ. Đối với lô hàng khối lượng lớn vượt tải trọng 01 phương tiện hoặc địa điểm có ngõ hẹp, hệ thống hỗ trợ tách nhiều xe và phân bổ sơ đồ xếp hàng riêng cho từng xe.
+        </div>
+
         {/* Tổng kết quy cách toàn bộ lô hàng */}
         <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-100 flex flex-wrap items-center justify-between text-xs text-indigo-900">
           <div>
-            Tổng số lượng: <b>{totals.totalCount}</b> kiện/mặt hàng
+            Tổng số lượng: <b>{summarizeQuantitiesByUnit(cargoItems)}</b>
+            {cargoItems.length > 1 && <span className="text-indigo-700"> ({cargoItems.length} mặt hàng)</span>}
           </div>
           <div>
             Tổng trọng lượng thực: <b>{totals.actualWeight} kg</b>
@@ -356,6 +502,11 @@ export function ConsultationCargoSection({
             Tải trọng tính cước ước tính: <b className="text-amber-700 text-sm font-bold">{totals.chargeableWeight} kg</b>
           </div>
         </div>
+        {(parseFloat(totals.actualWeight) || 0) > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG && (
+          <div role="alert" className="mt-2 p-2.5 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700">
+            {MSG52_TEXT}
+          </div>
+        )}
       </div>
     </div>
   );

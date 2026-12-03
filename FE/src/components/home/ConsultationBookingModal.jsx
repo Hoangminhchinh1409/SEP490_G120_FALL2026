@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Modal, Form, Input, Checkbox, Button, message, Result } from 'antd';
-import { Send, User, ShieldCheck } from 'lucide-react';
+import { Modal, Form, Input, Button, message, Result } from 'antd';
+import { Send, User } from 'lucide-react';
 import { orderApi } from '../../api/orderApi';
 import { 
   calculateRouteEstimate, 
@@ -10,15 +10,32 @@ import {
   getVehicleSpecByKey,
   DEFAULT_ALS_WAREHOUSE
 } from '../../data/dispatcherPresets';
-import { ConsultationRouteSection } from './consultation/ConsultationRouteSection';
-import { ConsultationReceiverSection, ConsultationCargoSection } from './consultation/ConsultationSections';
+import { ConsultationRouteSection, getLocalTodayYmd } from './consultation/ConsultationRouteSection';
+import {
+  ConsultationReceiverSection,
+  ConsultationCargoSection,
+  PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
+  MSG52_TEXT
+} from './consultation/ConsultationSections';
+import {
+  validateCargoItems,
+  clearCargoFieldError,
+  clampPackageCount,
+  getItemUnit
+} from './consultation/cargoValidation';
+// Không đặt maxLength trên các ô này: trình duyệt sẽ cắt chuỗi dán vào trước khi kịp lọc
+import { normalizePhoneInput, normalizeTaxCode } from './consultation/inputNormalizers';
+import { validateVietnamAddressText } from '../common/inputs/LocationSearchInput';
+import { checkAddressLocated } from '../../utils/addressValidation';
 
-const CUSTOMS_SERVICE_FEE = 500000;
+const NOTES_MAX_LENGTH = 1000;
+const EMAIL_MAX_LENGTH = 100;
 
 const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
   const [form] = Form.useForm();
   const [submittedOrder, setSubmittedOrder] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cargoErrors, setCargoErrors] = useState({});
   const [dbLocations, setDbLocations] = useState([]);
   
   // Quản lý chế độ chọn địa điểm: 'PRESET' hoặc 'CUSTOM'
@@ -26,7 +43,6 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
   const [deliveryMode, setDeliveryMode] = useState('CUSTOM');
   const [selectedPickupPreset, setSelectedPickupPreset] = useState(undefined);
   const [selectedDeliveryPreset, setSelectedDeliveryPreset] = useState(undefined);
-  const [customsServiceRequired, setCustomsServiceRequired] = useState(false);
   
   // Khởi tạo tọa độ mặc định ban đầu: Ga ALS Nội Bài
   const [pickupCoords, setPickupCoords] = useState({ lat: 21.2187, lng: 105.8042 });
@@ -152,7 +168,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
 
     cargoItems.forEach(item => {
       const unitW = Number(item.weight) || 0;
-      const count = Math.max(1, parseInt(item.package_count, 10) || 1);
+      const count = clampPackageCount(item.package_count);
       const totalItemWeight = unitW * count;
       totalActual += totalItemWeight;
       totalCount += count;
@@ -179,16 +195,24 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
 
   const watchedValues = Form.useWatch([], form);
 
-  // Phân tích gợi ý loại xe tự động (truyền cờ isCustomerContext: true để câu thông báo xưng hô đúng với khách)
+  // Phân tích gợi ý loại xe tự động (nếu khách chọn tách N xe -> đánh giá theo TỔNG sức chứa N xe)
   const vehicleRecommendation = useMemo(() => {
+    const isSplit = Boolean(watchedValues?.request_split_trucks);
+    const splitCnt = Math.max(2, Math.min(10, Number(watchedValues?.split_truck_count) || 2));
+    const fallbackVeh = watchedValues?.split_target_vehicle || watchedValues?.vehicle_type_required || 'TRUCK_2.5T';
+    const rawSplitList = Array.isArray(watchedValues?.split_vehicles) ? watchedValues.split_vehicles : [];
+    const splitVehicles = isSplit
+      ? Array.from({ length: splitCnt }, (_, idx) => rawSplitList[idx] || fallbackVeh)
+      : [];
     return analyzeVehicleRecommendation({
       actualWeightKg: parseFloat(totals.actualWeight) || 0,
       chargeableWeightKg: parseFloat(totals.chargeableWeight) || 0,
-      items: cargoItems,
+      items: cargoItems.map((it) => ({ ...it, package_count: clampPackageCount(it.package_count) })),
       customerRequestedVehicle: watchedValues?.vehicle_type_required || 'TRUCK_2.5T',
-      isCustomerContext: true
+      isCustomerContext: true,
+      splitVehicles
     });
-  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues?.vehicle_type_required]);
+  }, [totals.actualWeight, totals.chargeableWeight, cargoItems, watchedValues]);
 
   // Ước tính giá cước chính xác theo Biểu giá chuẩn ALS
   const hasBothLocations = Boolean(
@@ -208,19 +232,13 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       timeSlot: watchedValues?.operating_time_slot || 'FULL_DAY',
       pickupAddress: watchedValues?.pickup_address || (form.getFieldValue('pickup_address') || ''),
       deliveryAddress: watchedValues?.delivery_address || (form.getFieldValue('delivery_address') || ''),
-      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true,
-      customsServiceRequired: customsServiceRequired
+      loadingUnloadingRequired: watchedValues?.loading_unloading_required === true
     });
   }, [
     hasBothLocations,
     routeInfo.distanceKm,
     totals.chargeableWeight,
-    watchedValues?.vehicle_type_required,
-    watchedValues?.operating_time_slot,
-    watchedValues?.pickup_address,
-    watchedValues?.delivery_address,
-    watchedValues?.loading_unloading_required,
-    customsServiceRequired,
+    watchedValues,
     form
   ]);
 
@@ -253,50 +271,95 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
       return;
     }
     setCargoItems(prev => prev.filter(it => it.id !== id));
+    setCargoErrors(prev => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const handleUpdateCargoItem = (id, field, value) => {
-    setCargoItems(prev => prev.map(it => it.id === id ? { ...it, [field]: value } : it));
+    setCargoItems(prev => prev.map(it => {
+      if (it.id !== id) return it;
+      const next = { ...it, [field]: value };
+      // Hàng rời tính theo chuyến: tự điền đơn vị nếu khách chưa chọn
+      if (field === 'cargo_type' && value === 'BULK' && !it.package_unit) next.package_unit = 'Chuyến';
+      return next;
+    }));
+    setCargoErrors(prev => {
+      let next = clearCargoFieldError(prev, id, field);
+      // Đổi sang hàng rời thì không còn kiểm tra kích thước
+      if (field === 'cargo_type' && value === 'BULK') next = clearCargoFieldError(next, id, 'dimensions');
+      return next;
+    });
   };
 
   const handleSubmit = async () => {
+    // Kiểm tra hàng hóa trước để lỗi của form và của từng mặt hàng hiện cùng lúc
+    const nextCargoErrors = validateCargoItems(cargoItems);
+    setCargoErrors(nextCargoErrors);
+    const firstErrorItem = cargoItems.find((it) => nextCargoErrors[it.id]);
+
     try {
-      const formValues = await form.validateFields();
-      
-      for (let i = 0; i < cargoItems.length; i++) {
-        const it = cargoItems[i];
-        if (!it.cargo_name || !it.cargo_name.trim()) {
-          message.error(`Vui lòng nhập tên hàng hóa cho mặt hàng #${i + 1}`);
+      let formValues;
+      try {
+        formValues = await form.validateFields();
+      } catch (validationErr) {
+        if (validationErr?.errorFields) {
+          form.scrollToField(validationErr.errorFields[0]?.name, { behavior: 'smooth', block: 'center' });
+          message.error('Vui lòng kiểm tra lại các ô được đánh dấu đỏ');
           return;
         }
-        if (!it.cargo_type) {
-          message.error(`Vui lòng chọn loại hàng cho mặt hàng #${i + 1}`);
-          return;
-        }
-        if (!it.weight || it.weight <= 0) {
-          message.error(`Vui lòng nhập trọng lượng hợp lệ cho mặt hàng #${i + 1}`);
-          return;
-        }
+        throw validationErr;
       }
 
-      // Validate tải trọng xe: Trọng lượng hàng không được vượt quá tải trọng tối đa của loại xe đã chọn
-      const selectedVehicleKey = formValues.vehicle_type_required || 'TRUCK_2.5T';
-      const vehicleSpec = getVehicleSpecByKey(selectedVehicleKey);
-      const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
-
-      if (vehicleSpec && effectiveWeight > vehicleSpec.maxPayloadKg) {
-        const recommendedName = vehicleRecommendation?.recommendedSpec?.label || 'loại xe có tải trọng lớn hơn';
-        message.error(
-          `Lô hàng (${effectiveWeight.toLocaleString('vi-VN')} kg) vượt quá tải trọng tối đa của ${vehicleSpec.label} (${vehicleSpec.maxPayloadKg.toLocaleString('vi-VN')} kg). Vui lòng chọn ${recommendedName} phù hợp hơn!`
-        );
+      if (firstErrorItem) {
+        const idx = cargoItems.indexOf(firstErrorItem);
+        document.getElementById(`cargo-item-${firstErrorItem.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        message.error(`Mặt hàng #${idx + 1} chưa hợp lệ, vui lòng kiểm tra các ô được đánh dấu đỏ`);
         return;
       }
 
-      // Validate kích thước lòng thùng & thể tích: Không cho phép chọn loại xe quá nhỏ không thể xếp vừa toàn bộ kiện hàng
-      if (vehicleRecommendation && vehicleRecommendation.status === 'UNDER_CAPACITY') {
-        message.error(
-          `Loại xe đã chọn (${vehicleRecommendation.customerSpec.label}) không đủ không gian chứa toàn bộ các kiện hàng. Vui lòng chọn ${vehicleRecommendation.recommendedSpec.label} để đảm bảo xếp đủ hàng!`
-        );
+      const phoneRegex = /^(0[35789])[0-9]{8}$/;
+      const cleanCustomerPhone = String(formValues.customer_phone || '').trim().replace(/[\s.-]/g, '');
+      if (!phoneRegex.test(cleanCustomerPhone)) {
+        message.error('Số điện thoại khách hàng không hợp lệ (gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09)');
+        return;
+      }
+      const cleanReceiverPhone = String(formValues.receiver_phone || '').trim().replace(/[\s.-]/g, '');
+      if (!phoneRegex.test(cleanReceiverPhone)) {
+        message.error('Số điện thoại người nhận hàng không hợp lệ (gồm 10 chữ số, bắt đầu bằng 03/05/07/08/09)');
+        return;
+      }
+      if (formValues.customer_tax_code && String(formValues.customer_tax_code).trim()) {
+        const cleanTax = String(formValues.customer_tax_code).trim();
+        if (!/^[0-9]{10}(-[0-9]{3})?$|^[0-9]{13}$/.test(cleanTax)) {
+          message.error('Mã số thuế phải gồm 10 hoặc 13 chữ số');
+          return;
+        }
+      }
+      if (shippingDirection === 'IMPORT' && formValues.flight_arrival_date
+        && String(formValues.flight_arrival_date) < getLocalTodayYmd()) {
+        message.error('Ngày máy bay hạ cánh không được ở quá khứ');
+        return;
+      }
+      if (shippingDirection === 'EXPORT' && formValues.flight_datetime) {
+        const flightDt = new Date(formValues.flight_datetime);
+        if (Number.isNaN(flightDt.getTime()) || flightDt.getTime() < Date.now()) {
+          message.error('Lịch bay dự kiến của đơn xuất khẩu không được ở quá khứ');
+          return;
+        }
+      }
+
+      const effectiveWeight = Math.max(parseFloat(totals.actualWeight) || 0, parseFloat(totals.chargeableWeight) || 0);
+      if (effectiveWeight <= 0) {
+        message.error('Tổng khối lượng đơn hàng phải lớn hơn 0 kg.');
+        return;
+      }
+      // BR-01 / MSG52: form công khai tối đa 30.000 kg (30 tấn) khối lượng thực; lô lớn hơn do Điều phối viên tạo trực tiếp
+      if ((parseFloat(totals.actualWeight) || 0) > PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG) {
+        message.error(MSG52_TEXT);
         return;
       }
 
@@ -311,20 +374,33 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         form.getFieldValue('delivery_address') ||
         (shippingDirection === 'EXPORT' ? DEFAULT_ALS_WAREHOUSE.address : '');
 
-      // Kiểm tra nghiêm ngặt địa chỉ khách nhập: phải có đủ Địa chỉ cụ thể + Phường/Xã + Tỉnh/Thành phố (chuẩn hành chính 2026)
+      // Kiểm tra nghiêm ngặt địa chỉ khách nhập: phải có đủ Địa chỉ cụ thể hợp nghĩa + Phường/Xã + Tỉnh/TP + VietMap
       if (pickupMode === 'CUSTOM' || shippingDirection === 'EXPORT') {
-        const pickupParts = (resolvedPickupAddr || '').split(',').map(s => s.trim()).filter(Boolean);
-        if (pickupParts.length < 3 || (resolvedPickupAddr || '').trim().length < 10) {
-          message.error('Vui lòng nhập Địa chỉ cụ thể và chọn đầy đủ Phường/Xã, Tỉnh/Thành phố cho Điểm lấy hàng (A)!');
+        const pickupCheck = validateVietnamAddressText(resolvedPickupAddr || '', { requireVietmap: true });
+        if (!pickupCheck.valid) {
+          message.error(`Điểm lấy hàng (A): ${pickupCheck.reason}`);
+          setSubmitting(false);
+          return;
+        }
+        // Bắt buộc có tọa độ VietMap (trừ khi VietMap lỗi mạng → BE gắn cờ "chưa định vị")
+        const pickupLocated = checkAddressLocated(resolvedPickupAddr, pickupCoords);
+        if (!pickupLocated.ok) {
+          message.error(`Điểm lấy hàng (A): ${pickupLocated.reason}`);
           setSubmitting(false);
           return;
         }
       }
 
       if (deliveryMode === 'CUSTOM' || shippingDirection === 'IMPORT') {
-        const deliveryParts = (resolvedDeliveryAddr || '').split(',').map(s => s.trim()).filter(Boolean);
-        if (deliveryParts.length < 3 || (resolvedDeliveryAddr || '').trim().length < 10) {
-          message.error('Vui lòng nhập Địa chỉ cụ thể và chọn đầy đủ Phường/Xã, Tỉnh/Thành phố cho Điểm nhận hàng (B)!');
+        const deliveryCheck = validateVietnamAddressText(resolvedDeliveryAddr || '', { requireVietmap: true });
+        if (!deliveryCheck.valid) {
+          message.error(`Điểm nhận hàng (B): ${deliveryCheck.reason}`);
+          setSubmitting(false);
+          return;
+        }
+        const deliveryLocated = checkAddressLocated(resolvedDeliveryAddr, deliveryCoords);
+        if (!deliveryLocated.ok) {
+          message.error(`Điểm nhận hàng (B): ${deliveryLocated.reason}`);
           setSubmitting(false);
           return;
         }
@@ -343,19 +419,27 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         flight_datetime: formValues.flight_datetime || null,
         export_pickup_suggestion: exportPickupSuggestion?.latestPickupFormatted || null,
         shipping_direction: shippingDirection,
-        customs_service_required: customsServiceRequired,
-        customs_fee: customsServiceRequired ? CUSTOMS_SERVICE_FEE : 0,
+        customs_service_required: false,
+        customs_fee: 0,
         estimated_price: estimatedPricing.totalRate,
-        items: cargoItems,
-        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count} ${it.package_unit})`).join(', '),
+        items: cargoItems.map((it) => ({
+          ...it,
+          package_count: it.package_count ?? 1,
+          package_unit: getItemUnit(it),
+          length_cm: it.length_cm || null,
+          width_cm: it.width_cm || null,
+          height_cm: it.height_cm || null,
+          declared_value: it.declared_value ?? null,
+        })),
+        cargo_name: cargoItems.map(it => `${it.cargo_name} (${it.package_count || 1} ${getItemUnit(it)})`).join(', '),
         cargo_type: cargoItems[0]?.cargo_type || 'GENERAL',
         package_count: totals.totalCount,
-        package_unit: cargoItems.length > 1 ? 'Loại hàng kết hợp' : (cargoItems[0]?.package_unit || 'Kiện'),
+        package_unit: cargoItems.length > 1 ? 'Loại hàng kết hợp' : getItemUnit(cargoItems[0]),
         weight: parseFloat(totals.actualWeight),
         chargeable_weight: parseFloat(totals.chargeableWeight),
-        length_cm: cargoItems[0]?.length_cm || 0,
-        width_cm: cargoItems[0]?.width_cm || 0,
-        height_cm: cargoItems[0]?.height_cm || 0,
+        length_cm: cargoItems[0]?.length_cm || null,
+        width_cm: cargoItems[0]?.width_cm || null,
+        height_cm: cargoItems[0]?.height_cm || null,
         pickup_location_id: shippingDirection === 'IMPORT' && typeof selectedPickupPreset === 'number' ? selectedPickupPreset : null,
         delivery_location_id: shippingDirection === 'EXPORT' && typeof selectedDeliveryPreset === 'number' ? selectedDeliveryPreset : null,
         pickup_coords: pickupCoords,
@@ -363,12 +447,19 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         estimated_distance_km: routeInfo.distanceKm,
         estimated_duration_mins: routeInfo.durationMins,
         request_split_trucks: Boolean(formValues.request_split_trucks),
-        split_details: formValues.request_split_trucks ? {
-          split_count: formValues.split_truck_count || 2,
-          vehicle_target: formValues.split_target_vehicle || 'TRUCK_2.5T',
-          vehicle_target_label: getVehicleSpecByKey(formValues.split_target_vehicle || 'TRUCK_2.5T')?.label || formValues.split_target_vehicle || 'Xe tải 2.5 tấn',
-          reason: formValues.split_reason || 'Đường kho hẹp/cấm xe tải trọng lớn'
-        } : null
+        split_details: formValues.request_split_trucks ? (() => {
+          const cnt = Math.max(2, Math.min(10, Number(formValues.split_truck_count) || 2));
+          const fallbackVeh = formValues.split_target_vehicle || 'TRUCK_2.5T';
+          const rawList = Array.isArray(formValues.split_vehicles) ? formValues.split_vehicles : [];
+          const splitVehicles = Array.from({ length: cnt }, (_, idx) => rawList[idx] || fallbackVeh);
+          return {
+            split_count: cnt,
+            vehicle_target: splitVehicles[0] || fallbackVeh,
+            split_vehicles: splitVehicles,
+            vehicle_target_label: splitVehicles.map((k, idx) => `Xe ${idx + 1}: ${getVehicleSpecByKey(k)?.shortLabel || k}`).join(', '),
+            reason: formValues.split_reason || 'Đường kho hẹp/cấm xe tải trọng lớn'
+          };
+        })() : null
       };
 
       const newOrder = await orderApi.createConsultationOrder(payload);
@@ -394,7 +485,6 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
     const defaultAlsId = defaultAls ? (defaultAls.raw_id || defaultAls.id) : undefined;
     setSelectedPickupPreset(defaultAlsId);
     setSelectedDeliveryPreset(defaultAlsId);
-    setCustomsServiceRequired(false);
     setPickupCoords({ lat: 21.2187, lng: 105.8042 });
     setDeliveryCoords(null);
     setCargoItems([
@@ -410,6 +500,7 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
         weight: null
       }
     ]);
+    setCargoErrors({});
     setSubmittedOrder(null);
     onCancel();
   };
@@ -434,6 +525,15 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 <p className="bg-indigo-50 p-3 rounded-lg text-indigo-900 text-xs">
                   Yêu cầu của bạn đã được chuyển tới Điều phối viên NEXLOG. Chúng tôi sẽ liên hệ lại qua SĐT <b>{submittedOrder.customer_phone}</b> để tư vấn lộ trình và chốt giá cước trong ít phút!
                 </p>
+                {submittedOrder.confirmation_email_sent ? (
+                  <p className="text-xs text-emerald-700">
+                    Đã gửi email xác nhận tới <b>{submittedOrder.customer_email}</b>. Vui lòng kiểm tra cả hộp thư Spam/Quảng cáo.
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-700">
+                    Chưa gửi được email xác nhận. Yêu cầu của bạn vẫn đã được ghi nhận, vui lòng lưu lại mã đơn hàng bên dưới.
+                  </p>
+                )}
                 <p className="text-xs text-gray-400">
                   Mã đơn hàng: <b className="font-mono text-indigo-600">{submittedOrder.order_id}</b>
                 </p>
@@ -477,17 +577,76 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               <User size={14} className="text-indigo-600" /> 1. Thông tin liên hệ &amp; Doanh nghiệp
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100 mb-4">
-              <Form.Item label="Họ tên / Doanh nghiệp" name="customer_name" rules={[{ required: true, message: 'Vui lòng nhập tên' }]} className="mb-0">
-                <Input placeholder="VD: Công ty TNHH ADTEK" className="text-xs" />
+              <Form.Item
+                label="Họ tên / Doanh nghiệp"
+                name="customer_name"
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập tên' },
+                  { max: 255, message: 'Tên tối đa 255 ký tự' }
+                ]}
+                className="mb-0"
+              >
+                <Input placeholder="VD: Công ty TNHH ADTEK" maxLength={255} className="text-xs" />
               </Form.Item>
-              <Form.Item label="Mã số thuế" name="customer_tax_code" className="mb-0">
-                <Input placeholder="VD: 0101234567" className="text-xs font-mono" />
+              <Form.Item
+                label="Mã số thuế"
+                name="customer_tax_code"
+                normalize={normalizeTaxCode}
+                rules={[
+                  {
+                    validator: (_, val) => {
+                      const clean = String(val || '').trim();
+                      if (!clean || /^[0-9]{10}(-[0-9]{3})?$|^[0-9]{13}$/.test(clean)) return Promise.resolve();
+                      return Promise.reject(new Error('Mã số thuế phải gồm 10 hoặc 13 chữ số'));
+                    }
+                  }
+                ]}
+                className="mb-0"
+              >
+                <Input
+                  placeholder="VD: 0101234567"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="text-xs font-mono"
+                />
               </Form.Item>
-              <Form.Item label="Số điện thoại" name="customer_phone" rules={[{ required: true, message: 'Nhập số điện thoại' }]} className="mb-0">
-                <Input placeholder="VD: 0988 123 456" className="text-xs font-semibold" />
+              <Form.Item
+                label="Số điện thoại"
+                name="customer_phone"
+                normalize={normalizePhoneInput}
+                rules={[
+                  { required: true, whitespace: true, message: 'Nhập số điện thoại' },
+                  {
+                    validator: (_, val) => {
+                      if (!val || !String(val).trim()) return Promise.resolve();
+                      const clean = String(val).trim().replace(/[\s.-]/g, '');
+                      return /^(0[35789])[0-9]{8}$/.test(clean)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('SĐT gồm 10 số, bắt đầu bằng 03/05/07/08/09'));
+                    }
+                  }
+                ]}
+                className="mb-0"
+              >
+                <Input
+                  placeholder="VD: 0988123456"
+                  type="tel"
+                  inputMode="numeric"
+                  className="text-xs font-semibold"
+                />
               </Form.Item>
-              <Form.Item label="Email" name="customer_email" rules={[{ required: true, type: 'email', message: 'Email hợp lệ để nhận hợp đồng' }]} className="mb-0">
-                <Input placeholder="contact@company.com" className="text-xs" />
+              <Form.Item
+                label="Email"
+                name="customer_email"
+                normalize={(v) => (typeof v === 'string' ? v.trim() : v)}
+                rules={[
+                  { required: true, whitespace: true, message: 'Vui lòng nhập email để nhận hợp đồng' },
+                  { type: 'email', message: 'Email không hợp lệ' },
+                  { max: EMAIL_MAX_LENGTH, message: `Email tối đa ${EMAIL_MAX_LENGTH} ký tự` }
+                ]}
+                className="mb-0"
+              >
+                <Input placeholder="contact@company.com" maxLength={EMAIL_MAX_LENGTH} className="text-xs" />
               </Form.Item>
             </div>
 
@@ -522,27 +681,17 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               handleAddCargoItem={handleAddCargoItem}
               handleRemoveCargoItem={handleRemoveCargoItem}
               handleUpdateCargoItem={handleUpdateCargoItem}
+              cargoErrors={cargoErrors}
             />
 
-            {/* ── PHẦN 5: Dịch vụ Hải quan ── */}
-            <div className="bg-gradient-to-r from-blue-50/70 to-indigo-50/70 p-3 rounded-xl border border-blue-200 mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-blue-600 text-white rounded-lg">
-                  <ShieldCheck size={16} />
-                </div>
-                <span className="text-xs font-bold text-gray-800">
-                  Dịch vụ làm thủ tục hải quan
-                </span>
-              </div>
-
-              <div>
-                <Checkbox checked={customsServiceRequired} onChange={(e) => setCustomsServiceRequired(e.target.checked)} />
-              </div>
-            </div>
-
             {/* Ghi chú thêm */}
-            <Form.Item label="Ghi chú yêu cầu đặc biệt (nếu có):" name="notes" className="mb-4">
-              <Input.TextArea rows={2} placeholder="Thời gian lấy hàng mong muốn, yêu cầu nhiệt độ bảo quản, ghi chú lộ trình... (để trống nếu không có)" className="text-xs" />
+            <Form.Item
+              label="Ghi chú yêu cầu đặc biệt (nếu có):"
+              name="notes"
+              rules={[{ max: NOTES_MAX_LENGTH, message: `Ghi chú tối đa ${NOTES_MAX_LENGTH} ký tự` }]}
+              className="mb-4"
+            >
+              <Input.TextArea rows={2} maxLength={NOTES_MAX_LENGTH} showCount placeholder="Thời gian lấy hàng mong muốn, yêu cầu nhiệt độ bảo quản, ghi chú lộ trình... (để trống nếu không có)" className="text-xs" />
             </Form.Item>
 
             {/* Nút hành động */}

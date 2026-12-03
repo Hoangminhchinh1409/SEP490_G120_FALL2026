@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Card, Table, Tag, Button, Modal, Select, Input, message } from 'antd';
-import { AlertTriangle, Truck, PlusCircle, Eye } from 'lucide-react';
+import { AlertTriangle, Truck, PlusCircle, Eye, PhoneCall } from 'lucide-react';
 
 const { Option } = Select;
 
@@ -10,19 +10,19 @@ export default function TripIncidentsTab({
   setActiveIncidentModal,
   onReportIncident,
   isReadOnly = false
-}) {
+}){
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [selectedTripCode, setSelectedTripCode] = useState('');
-  const [incidentType, setIncidentType] = useState('BREAKDOWN');
+  const [incidentType, setIncidentType] = useState('Mechanical Breakdown');
   const [incidentDesc, setIncidentDesc] = useState('');
 
   const activeTrips = (trips || []).filter(t => t.status === 'IN_TRANSIT');
 
   const handleOpenReport = () => {
-    const defaultTrip = activeTrips[0]?.id || trips[0]?.id || 'TRIP-9993';
+    const defaultTrip = activeTrips[0]?.id || trips[0]?.id || '';
     setSelectedTripCode(defaultTrip);
-    setIncidentType('BREAKDOWN');
-    setIncidentDesc('Xe gặp sự cố kỹ thuật trên cao tốc Nội Bài - Bắc Ninh, đề xuất điều xe cứu hộ chuyển tải.');
+    setIncidentType('Mechanical Breakdown');
+    setIncidentDesc('');
     setReportModalOpen(true);
   };
 
@@ -51,7 +51,7 @@ export default function TripIncidentsTab({
       render: (_, r) => (
         <div>
           <span className="font-mono font-bold text-red-600 text-xs">{r.id}</span>
-          <div className="text-[11px] text-gray-500 mt-0.5">Báo cáo lúc: <b className="font-mono">{r.reported_at}</b></div>
+          <div className="text-[11px] text-gray-500 mt-0.5">Báo cáo lúc: <b className="font-mono">{r.reported_at || '—'}</b></div>
           <Tag color="error" className="font-bold text-[10px] mt-1">{r.severity === 'HIGH' ? 'MỨC ĐỘ CAO' : 'TRUNG BÌNH'}</Tag>
         </div>
       )
@@ -65,9 +65,9 @@ export default function TripIncidentsTab({
           <div className="font-bold text-[#7367f0] font-mono">{r.trip_code}</div>
           <div className="font-semibold text-gray-800 mt-0.5 flex items-center gap-1">
             <Truck size={13} className="text-gray-500" />
-            <span className="font-mono">{r.truck}</span>
+            <span className="font-mono">{r.truck || 'Chưa cập nhật'}</span>
           </div>
-          <div className="text-gray-500 text-[11px]">Tài xế: <b>{r.driver}</b></div>
+          <div className="text-gray-500 text-[11px]">Tài xế: <b>{r.driver || 'Chưa cập nhật'}</b></div>
         </div>
       )
     },
@@ -82,7 +82,7 @@ export default function TripIncidentsTab({
             <span>{r.type}</span>
           </div>
           <div className="text-gray-600 mt-1 line-clamp-2 text-[11px]">{r.description}</div>
-          <div className="text-gray-400 text-[10px] mt-0.5">Vị trí: {r.location}</div>
+          <div className="text-gray-400 text-[10px] mt-0.5">Vị trí: {r.location || 'Chưa có vị trí'}</div>
         </div>
       )
     },
@@ -90,31 +90,48 @@ export default function TripIncidentsTab({
       title: 'Trạng thái & Xử lý',
       key: 'status_action',
       width: '26%',
-      render: (_, r) => (
-        <div className="text-xs space-y-1.5">
-          <div>
-            <Tag
-              color={r.status === 'RESOLVED' ? 'green' : r.status === 'ESCALATED' ? 'orange' : 'red'}
-              className="font-bold text-xs py-0.5 px-2"
-            >
-              {r.status === 'RESOLVED'
-                ? 'ĐÃ XỬ LÝ / ĐỔI XE'
-                : r.status === 'ESCALATED'
-                  ? 'ĐÃ CHUYỂN QUẢN LÝ'
-                  : 'CHỜ ĐIỀU PHỐI XỬ LÝ'}
-            </Tag>
-          </div>
-          {r.status !== 'RESOLVED' ? (
-            isReadOnly ? (
+      render: (_, r) => {
+        const pendingCallClaim = (Array.isArray(r.claims) ? r.claims : []).find(
+          (cl) => ['APPROVED', 'REJECTED'].includes(String(cl.status || '').toUpperCase()) && !cl.called_at
+        );
+        const canDispatcherAct = !isReadOnly && (r.status === 'PENDING' || r.status === 'ESCALATED');
+        const statusTag = (() => {
+          if (r.status === 'RESOLVED') {
+            return { color: 'green', label: r.resolution_note?.includes('Điều xe thay thế') ? 'ĐÃ ĐỔI XE' : 'ĐÃ XỬ LÝ' };
+          }
+          if (r.status === 'PAID') {
+            return { color: 'cyan', label: 'ĐÃ CHI TRẢ - CHỜ KHÁCH XÁC NHẬN' };
+          }
+          if (r.status === 'APPROVED') {
+            return { color: 'blue', label: 'ĐÃ DUYỆT BỒI THƯỜNG' };
+          }
+          if (r.status === 'REJECTED') {
+            return { color: 'red', label: 'ĐÃ TỪ CHỐI BỒI THƯỜNG' };
+          }
+          if (r.status === 'ESCALATED') {
+            return { color: 'orange', label: 'ĐÃ CHUYỂN QUẢN LÝ' };
+          }
+          return { color: 'red', label: 'CHỜ ĐIỀU PHỐI XỬ LÝ' };
+        })();
+
+        return (
+          <div className="text-xs space-y-1.5">
+            <div>
+              <Tag color={statusTag.color} className="font-bold text-xs py-0.5 px-2">
+                {statusTag.label}
+              </Tag>
+            </div>
+            {!isReadOnly && pendingCallClaim ? (
               <Button
+                type="primary"
                 size="small"
-                className="text-xs font-semibold text-gray-700 bg-white"
-                icon={<Eye size={13} />}
+                className="bg-amber-600 hover:bg-amber-700 font-bold text-xs shadow-sm"
+                icon={<PhoneCall size={13} />}
                 onClick={() => setActiveIncidentModal(r)}
               >
-                Xem chi tiết sự cố
+                Ghi nhận gọi khách
               </Button>
-            ) : (
+            ) : canDispatcherAct ? (
               <Button
                 type="primary"
                 danger
@@ -123,21 +140,21 @@ export default function TripIncidentsTab({
                 icon={<AlertTriangle size={13} />}
                 onClick={() => setActiveIncidentModal(r)}
               >
-                Phát lệnh Đổi xe &amp; Cấp lại Vận đơn
+                Xử lý sự cố
               </Button>
-            )
-          ) : (
-            <Button
-              size="small"
-              className="text-xs text-gray-600"
-              icon={<Eye size={13} />}
-              onClick={() => setActiveIncidentModal(r)}
-            >
-              Xem biên bản giải quyết
-            </Button>
-          )}
-        </div>
-      )
+            ) : (
+              <Button
+                size="small"
+                className="text-xs text-gray-600"
+                icon={<Eye size={13} />}
+                onClick={() => setActiveIncidentModal(r)}
+              >
+                {r.status === 'RESOLVED' ? 'Xem biên bản giải quyết' : 'Xem chi tiết'}
+              </Button>
+            )}
+          </div>
+        );
+      }
     }
   ];
 
@@ -199,11 +216,15 @@ export default function TripIncidentsTab({
           <div>
             <label className="font-bold text-gray-700 block mb-1">Phân loại sự cố *</label>
             <Select className="w-full text-xs" value={incidentType} onChange={setIncidentType}>
-              <Option value="BREAKDOWN">Hỏng xe giữa đường (BREAKDOWN)</Option>
-              <Option value="ACCIDENT">Va chạm giao thông (ACCIDENT)</Option>
-              <Option value="CARGO_DAMAGED">Hư hỏng hàng hóa (CARGO_DAMAGED)</Option>
-              <Option value="ROAD_BAN">Cấm đường / Kẹt xe nghiêm trọng (ROAD_BAN)</Option>
-              <Option value="HELD_BY_AUTHORITIES">Kiểm tra Hải quan / CSGT (HELD_BY_AUTHORITIES)</Option>
+              <Option value="Mechanical Breakdown">Hỏng xe giữa đường</Option>
+              <Option value="Traffic Accident">Tai nạn giao thông</Option>
+              <Option value="Cargo Damage">Hư hỏng hàng hóa</Option>
+              <Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa</Option>
+              <Option value="Traffic Congestion">Ùn tắc / Cấm đường</Option>
+              <Option value="Weather Delay">Chậm trễ do thời tiết</Option>
+              <Option value="Delivery Delay">Giao trễ gây thiệt hại cho khách</Option>
+              <Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận</Option>
+              <Option value="Other">Sự cố khác</Option>
             </Select>
           </div>
           <div>

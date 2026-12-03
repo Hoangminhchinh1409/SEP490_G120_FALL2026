@@ -378,14 +378,19 @@ const updateUser = async (id, updateData, adminId = null, ipAddress = null) => {
     const updated = await adminModel.updateUser(numId, fieldsToUpdate);
     userModel.invalidateAuthSessionCache(numId);
 
-    // Auto-audit log
+    // Auto-audit log (strip sensitive password_hash)
+    const auditChanges = { ...fieldsToUpdate };
+    if (auditChanges.password_hash !== undefined) {
+        delete auditChanges.password_hash;
+        auditChanges.password_changed = true;
+    }
     await adminModel.createActivityLog({
         actorId: adminId,
         actorType: "USER",
         action: "UPDATE_USER",
         targetType: "USER",
         targetId: numId,
-        changes: fieldsToUpdate,
+        changes: auditChanges,
         reason: "Administrator updated user details",
         ipAddress
     });
@@ -510,7 +515,7 @@ const VALID_SETTING_SPECS = {
     },
     claim_window_days: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 30,
-        error: "claim_window_days must be an integer between 1 and 30 days (default 14 by BR-14)"
+        error: "Thời hạn khiếu nại phải là số nguyên từ 1 đến 30 ngày (mặc định 14 ngày)."
     },
     document_deadline_hours: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 168,
@@ -527,6 +532,26 @@ const VALID_SETTING_SPECS = {
     maintenance_mode: {
         validate: (v) => String(v) === "true" || String(v) === "false" || typeof v === "boolean",
         error: "maintenance_mode must be a boolean ('true' or 'false')"
+    },
+    geofence_radius_meters: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 50 && Number(v) <= 5000,
+        error: "geofence_radius_meters must be an integer between 50 and 5000 meters"
+    },
+    phone_clock_limit_minutes: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 60,
+        error: "phone_clock_limit_minutes must be an integer between 1 and 60 minutes"
+    },
+    job_driver_check_interval_seconds: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 10 && Number(v) <= 3600,
+        error: "job_driver_check_interval_seconds must be an integer between 10 and 3600 seconds"
+    },
+    job_sla_interval_seconds: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 10 && Number(v) <= 3600,
+        error: "job_sla_interval_seconds must be an integer between 10 and 3600 seconds"
+    },
+    job_claim_autoclose_days: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 90,
+        error: "job_claim_autoclose_days must be an integer between 1 and 90 days"
     }
 };
 
@@ -542,7 +567,7 @@ const validateSingleSetting = (key, value) => {
 
     // BR-34: Statutory lock
     if (LOCKED_STATUTORY_KEYS.includes(cleanKey)) {
-        const err = new Error(`${cleanKey} is fixed by statutory law (BR-34) and cannot be modified`);
+        const err = new Error(`Tham số ${cleanKey} được khóa cố định theo quy định pháp luật và không thể chỉnh sửa.`);
         err.statusCode = 400;
         throw err;
     }
@@ -608,7 +633,7 @@ const updateSystemSettingsBulk = async (settingsObj, adminId = null, ipAddress =
     for (const [k, v] of Object.entries(settingsObj)) {
         if (LOCKED_STATUTORY_KEYS.includes(k)) {
             if (Number(v) !== 11) {
-                const err = new Error(`${k} is fixed by statutory law (BR-34) and cannot be modified`);
+                const err = new Error(`Tham số ${k} được khóa cố định theo quy định pháp luật và không thể chỉnh sửa.`);
                 err.statusCode = 400;
                 throw err;
             }

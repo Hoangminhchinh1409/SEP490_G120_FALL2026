@@ -1,0 +1,38 @@
+const {
+  getAllIncidents,
+  createIncident,
+  updateIncidentStatus,
+  getIncidents,
+  getIncidentById
+} = require('./incidentQueryController');
+
+const {
+  resolveIncident,
+  decideIncidentCompensation,
+  closeIncidentCase
+} = require('./incidentReviewController');
+
+const {
+  createDispatcherClaim,
+  getClaims,
+  getClaimById,
+  recordDispatcherClaimCall,
+  sendIncidentDecisionEmail
+} = require('./incidentClaimController');
+
+module.exports = {
+  getAllIncidents,
+  createIncident,
+  updateIncidentStatus,
+  createDispatcherClaim,
+  getIncidents,
+  getIncidentById,
+  resolveIncident,
+  decideIncidentCompensation,
+  sendIncidentDecisionEmail,
+  closeIncidentCase,
+  getClaims,
+  getClaimById,
+  recordDispatcherClaimCall,
+  getApprovals: getClaims
+};

@@ -165,14 +165,17 @@ export default function UsersPage() {
   };
 
   const handleRoleFilterChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, roleId: value }));
   };
 
   const handleStatusFilterChange = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, status: value }));
   };
 
   const handleSearch = (value) => {
+    setPagination(prev => ({ ...prev, current: 1 }));
     setFilters(prev => ({ ...prev, keyword: value }));
   };
 
@@ -305,8 +308,8 @@ export default function UsersPage() {
       render: (status) => {
         const map = {
           ACTIVE: { color: 'success', text: 'Đang hoạt động' },
-          LOCKED: { color: 'error', text: 'Đã khóa (Locked)' },
-          INACTIVE: { color: 'default', text: 'Vô hiệu hóa (Inactive)' }
+          LOCKED: { color: 'error', text: 'Đã khóa' },
+          INACTIVE: { color: 'default', text: 'Vô hiệu hóa' }
         };
         const cfg = map[status] || { color: 'default', text: status || 'Không xác định' };
         return (
@@ -379,7 +382,7 @@ export default function UsersPage() {
             <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
               <Shield size={22} />
             </div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Quản lý Tài khoản (User Accounts)</h1>
+            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">Quản lý Tài khoản</h1>
           </div>
           <p className="text-slate-500 text-sm mt-1.5">
             Quản trị danh sách người dùng toàn hệ thống, gán vai trò quyền hạn và quản lý trạng thái kích hoạt.
@@ -439,8 +442,8 @@ export default function UsersPage() {
           options={[
             { value: 'ALL', label: 'Tất cả trạng thái' },
             { value: 'ACTIVE', label: 'Đang hoạt động' },
-            { value: 'LOCKED', label: 'Đã khóa (Locked)' },
-            { value: 'INACTIVE', label: 'Vô hiệu hóa (Inactive)' }
+            { value: 'LOCKED', label: 'Đã khóa' },
+            { value: 'INACTIVE', label: 'Vô hiệu hóa' }
           ]}
         />
       </div>
@@ -525,11 +528,22 @@ export default function UsersPage() {
 
           <Form.Item
             name="password"
-            label={modalMode === 'CREATE' ? 'Mật khẩu khởi tạo' : 'Mật khẩu mới (Để trống nếu không đổi)'}
+            label={modalMode === 'CREATE' ? 'Mật khẩu khởi tạo' : 'Mật khẩu mới'}
+            extra={modalMode === 'EDIT' ? 'Để trống nếu không đổi mật khẩu.' : undefined}
             rules={modalMode === 'CREATE' ? [
               { required: true, message: 'Vui lòng nhập mật khẩu' },
-              { min: 6, message: 'Mật khẩu tối thiểu 6 ký tự' }
-            ] : []}
+              { min: 8, message: 'Mật khẩu tối thiểu 8 ký tự' }
+            ] : [
+              {
+                validator(_, value) {
+                  if (!value) return Promise.resolve();
+                  if (String(value).trim().length < 8) {
+                    return Promise.reject(new Error('Mật khẩu tối thiểu 8 ký tự'));
+                  }
+                  return Promise.resolve();
+                }
+              }
+            ]}
           >
             <Input.Password placeholder="••••••••" className="h-10 rounded-lg" />
           </Form.Item>
@@ -565,7 +579,7 @@ export default function UsersPage() {
 
           <Form.Item
             name="role_id"
-            label="Vai trò (Role)"
+            label="Vai trò"
             rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}
           >
             <Select
@@ -579,9 +593,9 @@ export default function UsersPage() {
             <Select
               className="h-10"
               options={[
-                { value: 'ACTIVE', label: 'ACTIVE (Đang hoạt động)' },
-                { value: 'LOCKED', label: 'LOCKED (Đã khóa)' },
-                { value: 'INACTIVE', label: 'INACTIVE (Vô hiệu hóa)' }
+                { value: 'ACTIVE', label: 'Đang hoạt động' },
+                { value: 'LOCKED', label: 'Đã khóa' },
+                { value: 'INACTIVE', label: 'Vô hiệu hóa' }
               ]}
             />
           </Form.Item>

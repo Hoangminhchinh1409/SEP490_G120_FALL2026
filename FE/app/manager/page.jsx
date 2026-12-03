@@ -1,7 +1,7 @@
 "use client";
 import ManagerDashboard from '../../src/views/manager/ManagerDashboard';
 import { useAuth } from '../../src/providers/AuthProvider';
-import AccessDenied from '../../src/components/common/AccessDenied';
+import AccessDenied from '../../src/components/common/feedback/AccessDenied';
 
 export default function Page() {
   const { user } = useAuth();

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { API_URL } from "@/src/api/apiConfig";
 import BlogDetailView from "./components/BlogDetailView";
 import BlogListView from "./components/BlogListView";
+import Footer from "@/src/components/common/layout/Footer";
 
 const CATEGORIES = [
     "Tất cả",
@@ -27,6 +28,7 @@ const BlogPage = () => {
     // Danh sách bài viết
     const [articles, setArticles] = useState([]);
     const [listLoading, setListLoading] = useState(true);
+    const [listError, setListError] = useState(null);
 
     // Trạng thái bộ lọc và phân trang
     const [selectedCategory, setSelectedCategory] = useState("Tất cả");
@@ -42,29 +44,43 @@ const BlogPage = () => {
     const [copied, setCopied] = useState(false);
     const [copyError, setCopyError] = useState(false);
     const activeRequestRef = useRef(0);
+    const [reloadTrigger, setReloadTrigger] = useState(0);
+
+    const handleRetryBlogs = useCallback(() => {
+        setListLoading(true);
+        setListError(null);
+        setReloadTrigger((prev) => prev + 1);
+    }, []);
 
     // Fetch danh sách bài viết đã xuất bản từ backend
     useEffect(() => {
         let mounted = true;
-        const fetchBlogs = async () => {
+        const loadBlogs = async () => {
             try {
                 const res = await fetch(`${API_URL}/blogs`);
-                const data = await res.json();
-                if (mounted && data.success && Array.isArray(data.blogs)) {
+                const data = await res.json().catch(() => null);
+                if (!res.ok || !data?.success || !Array.isArray(data.blogs)) {
+                    throw new Error(data?.message || "Không thể tải danh sách tin tức.");
+                }
+                if (mounted) {
                     setArticles(data.blogs);
+                    setListError(null);
                 }
             } catch (error) {
                 console.error("Lỗi khi tải danh sách tin tức từ server:", error);
+                if (mounted) {
+                    setListError(error?.message || "Không thể kết nối máy chủ để tải danh sách tin tức.");
+                }
             } finally {
                 if (mounted) setListLoading(false);
             }
         };
 
-        fetchBlogs();
+        loadBlogs();
         return () => {
             mounted = false;
         };
-    }, []);
+    }, [reloadTrigger]);
 
     // Tải chi tiết bài viết từ API (tăng 1 lượt xem và lấy bài viết liên quan)
     const loadArticleById = useCallback(async (id, fallbackArticle = null) => {
@@ -297,13 +313,13 @@ const BlogPage = () => {
                             </span>
                         </Link>
                         <nav className="hidden lg:flex items-center gap-space-lg ml-space-md">
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#about">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#gioi-thieu">
                                 Về NEXLOG
                             </Link>
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#services">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#tinh-nang">
                                 Dịch vụ
                             </Link>
-                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#clients">
+                            <Link className="font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="/#he-thong">
                                 Khách hàng &amp; Đối tác
                             </Link>
                             <Link className="font-label-lg text-label-lg text-secondary font-bold" href="/blog">
@@ -363,6 +379,28 @@ const BlogPage = () => {
                         trendingArticles={trendingArticles}
                         onSelectCategory={handleSelectCategoryFromDetail}
                     />
+                ) : listError && !listLoading ? (
+                    <div className="w-full px-margin-lg py-space-xl">
+                        <div className="max-w-2xl mx-auto bg-surface-container-lowest p-space-xl rounded-2xl shadow-sm border border-red-200 text-center flex flex-col items-center gap-space-md">
+                            <div className="w-16 h-16 rounded-full bg-red-50 flex items-center justify-center text-red-600">
+                                <span className="material-symbols-outlined text-4xl">error_outline</span>
+                            </div>
+                            <h2 className="font-headline-lg text-xl text-primary font-bold">
+                                Không thể tải danh sách tin tức
+                            </h2>
+                            <p className="font-body-md text-on-surface-variant max-w-md">
+                                {listError}
+                            </p>
+                            <button
+                                onClick={handleRetryBlogs}
+                                type="button"
+                                className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg transition-colors cursor-pointer shadow-sm"
+                            >
+                                <span className="material-symbols-outlined text-base">refresh</span>
+                                Thử lại
+                            </button>
+                        </div>
+                    </div>
                 ) : (
                     <BlogListView
                         CATEGORIES={CATEGORIES}
@@ -388,43 +426,7 @@ const BlogPage = () => {
             </main>
 
             {/* Footer chung */}
-            <footer className="w-full bg-primary text-surface-container-high mt-auto">
-                <div className="w-full px-margin-lg py-space-xl">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg pb-space-xl">
-                        <div className="lg:col-span-7 flex flex-col gap-space-sm">
-                            <div className="font-headline-lg text-headline-lg text-on-primary tracking-tight">CÔNG TY CỔ PHẦN LOGISTICS NEXLOG</div>
-                            <p className="font-body-md text-body-md text-surface-dim">Cổng thông tin logistics và điều phối vận chuyển hàng không thông minh đa phương thức, kiểm soát chuỗi cung ứng chuẩn xác tuyệt đối.</p>
-                            <div className="flex flex-col gap-space-xs font-body-md text-body-md text-surface-container mt-space-sm">
-                                <p className="flex items-center gap-space-xs"><span className="material-symbols-outlined text-secondary-fixed text-sm">verified</span><span>Giấy phép ĐKKD: 0108992834 do Sở KH&amp;ĐT cấp ngày 15/04/2018</span></p>
-                                <p className="flex items-center gap-space-xs"><span className="material-symbols-outlined text-secondary-fixed text-sm">location_on</span><span>Trụ sở chính: Tầng 12A, NEXLOG Aviation Tower, Đường Trường Sơn, Phường 2, Tân Bình, TP. Hồ Chí Minh</span></p>
-                                <p className="flex items-center gap-space-xs"><span className="material-symbols-outlined text-secondary-fixed text-sm">phone_in_talk</span><span>Hotline hỗ trợ: <strong className="text-on-primary">1900 3133</strong></span></p>
-                                <p className="flex items-center gap-space-xs"><span className="material-symbols-outlined text-secondary-fixed text-sm">mail</span><span>Email tiếp nhận thông tin: <strong className="text-on-primary">contact@nexlog.vn</strong></span></p>
-                            </div>
-                            <div className="mt-space-md"><a className="font-label-md text-label-md text-secondary-fixed hover:text-on-primary transition-colors underline decoration-outline-variant underline-offset-4" data-path="chinh-sach-bao-mat" href="#">Chính sách bảo mật dữ liệu &amp; vận hành</a></div>
-                        </div>
-                        <div className="lg:col-span-5 flex flex-col justify-start bg-primary-container p-space-lg rounded-xl shadow-lg">
-                            <h3 className="font-headline-md text-headline-md text-on-primary uppercase tracking-tight">Đăng ký nhận bản tin từ NEXLOG</h3>
-                            <p className="font-body-md text-body-md text-surface-variant mt-space-xs mb-space-md">Cập nhật biến động cước vận chuyển hàng không, lịch trình bay và cảnh báo tắc nghẽn cảng biển hàng tuần.</p>
-                            <form className="flex flex-col sm:flex-row gap-space-xs" onSubmit={(e) => e.preventDefault()}>
-                                <input className="flex-1 px-space-md py-space-sm rounded-lg bg-surface text-on-surface font-body-md text-body-md placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-secondary" placeholder="Nhập email doanh nghiệp của bạn..." type="email" />
-                                <button className="px-space-lg py-space-sm bg-on-tertiary-container hover:bg-tertiary-container text-on-primary font-label-lg text-label-lg rounded-lg transition-colors text-center whitespace-nowrap cursor-pointer" type="submit">Đăng ký</button>
-                            </form>
-                            <div className="flex items-center gap-space-xs mt-space-sm text-surface-dim font-label-sm text-label-sm"><span className="material-symbols-outlined text-sm text-secondary-fixed">shield</span><span>Bảo vệ quyền riêng tư theo tiêu chuẩn IATA Security.</span></div>
-                        </div>
-                    </div>
-                    <div className="pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-sm text-surface-dim font-label-sm text-label-sm border-t border-surface-container/20">
-                        <p>© 2026 NEXLOG Logistics JSC. All rights reserved.</p>
-                        <p>Hệ thống giám sát không gian điều vận hàng không thông minh quốc tế.</p>
-                    </div>
-                </div>
-            </footer>
-
-            {/* Nút Chat hỗ trợ nổi */}
-            <div className="fixed bottom-space-lg right-space-lg z-50">
-                <button aria-label="Hỗ trợ trực tuyến" className="w-14 h-14 rounded-full bg-on-tertiary-container text-on-primary shadow-xl hover:bg-tertiary-container flex items-center justify-center transition-all cursor-pointer" type="button">
-                    <span className="material-symbols-outlined text-2xl">chat</span>
-                </button>
-            </div>
+            <Footer variant="full" showCta showFloatingButton />
         </div>
     );
 };

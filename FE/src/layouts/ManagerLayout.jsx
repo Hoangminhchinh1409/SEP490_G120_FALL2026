@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../providers/AuthProvider';
+import Footer from '../components/common/layout/Footer';
 
 export default function ManagerLayout({ children }) {
   const pathname = usePathname();
@@ -19,11 +20,11 @@ export default function ManagerLayout({ children }) {
     { href: '/manager/vendors', icon: 'handshake', name: 'Nhà xe & Hợp đồng', permission: 'VENDOR_MANAGE' },
     { href: '/manager/blogs', icon: 'newspaper', name: 'Tin tức', permission: 'NEWS_MANAGE' },
     { href: '/manager/accounts', icon: 'manage_accounts', name: 'Tài khoản nhân viên' },
-    // Menu xem chéo được cấp quyền bởi Admin (Chỉ xem - Read-only)
-    { href: '/manager/all-orders', icon: 'assignment', name: 'Đơn hàng ĐP (Chỉ xem)', permission: 'ORDER_MANAGE', isCrossRole: true },
-    { href: '/manager/trips', icon: 'alt_route', name: 'Kế hoạch chuyến xe (Chỉ xem)', permission: 'ORDER_ASSIGN', isCrossRole: true },
-    { href: '/manager/tracking', icon: 'explore', name: 'Bản đồ giám sát GPS (Chỉ xem)', permission: 'TRIP_MONITOR', isCrossRole: true },
-    { href: '/manager/contracts', icon: 'description', name: 'Hợp đồng Vận chuyển (Chỉ xem)', permission: 'CONTRACT_MANAGE', isCrossRole: true },
+    // Menu xem chéo được cấp quyền bởi Admin (Chỉ xem)
+    { href: '/manager/all-orders', icon: 'assignment', name: 'Đơn hàng ĐP', permission: 'ORDER_MANAGE', isCrossRole: true },
+    { href: '/manager/trips', icon: 'alt_route', name: 'Kế hoạch chuyến xe', permission: 'ORDER_ASSIGN', isCrossRole: true },
+    { href: '/manager/tracking', icon: 'explore', name: 'Bản đồ giám sát GPS', permission: 'TRIP_MONITOR', isCrossRole: true },
+    { href: '/manager/contracts', icon: 'description', name: 'Hợp đồng Vận chuyển', permission: 'CONTRACT_MANAGE', isCrossRole: true },
   ];
 
   const navItems = allNavItems.filter(item => {
@@ -49,6 +50,8 @@ export default function ManagerLayout({ children }) {
     }
     return pathname?.startsWith(href);
   };
+
+  const isMapPage = Boolean(pathname?.includes('/tracking'));
 
   const handleLogout = async () => {
     if (logout) {
@@ -104,11 +107,11 @@ export default function ManagerLayout({ children }) {
                 href={item.href}
                 className={`flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-colors ${
                   active
-                    ? 'bg-secondary text-on-secondary font-semibold shadow-[0_1px_3px_0_rgba(15,43,92,0.04)]'
+                    ? 'bg-primary-container text-on-primary font-semibold shadow-[0_2px_6px_0_rgba(15,43,92,0.22)]'
                     : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                 }`}
               >
-                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-on-secondary' : ''}`}>
+                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-on-primary' : ''}`}>
                   {item.icon}
                 </span>
                 <span>{item.name}</span>
@@ -135,35 +138,8 @@ export default function ManagerLayout({ children }) {
       {/* Main Wrapper */}
       <div className="pl-64 flex flex-col min-h-screen">
         {/* Fixed Top Header */}
-        <header className="fixed top-0 left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-space-lg flex items-center justify-between border-b border-surface-container/60">
-          <div className="flex items-center gap-space-md">
-            <div className="relative flex items-center">
-              <span className="material-symbols-outlined absolute left-3 text-outline text-[18px] pointer-events-none">
-                search
-              </span>
-              <input
-                className="w-80 h-10 pl-9 pr-space-md bg-surface-container-low rounded-xl font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-1 focus:ring-secondary transition-all"
-                placeholder="Tìm kiếm mã vận đơn, xe, tài xế..."
-                type="text"
-              />
-            </div>
-          </div>
-
+        <header className="fixed top-0 left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-space-lg flex items-center justify-end border-b border-surface-container/60">
           <div className="flex items-center gap-space-lg">
-            {/* Notification */}
-            <div className="relative flex items-center">
-              <button
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors relative cursor-pointer"
-                type="button"
-                title="Thông báo hệ thống"
-              >
-                <span className="material-symbols-outlined text-[22px]">notifications</span>
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-error ring-2 ring-surface-container-lowest"></span>
-              </button>
-            </div>
-
-            <div className="h-6 w-[1px] bg-surface-container"></div>
-
             {/* User Profile Pill */}
             <div className="relative">
               <button
@@ -213,6 +189,7 @@ export default function ManagerLayout({ children }) {
         <main className="w-full pt-16 bg-background flex-1 px-space-lg py-space-lg">
           {children}
         </main>
+        {!isMapPage && <Footer variant="compact" />}
       </div>
     </div>
   );

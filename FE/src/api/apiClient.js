@@ -42,8 +42,8 @@ async function parseJsonResponse(response) {
     }
 
     if (!response.ok) {
-        // BUG-ADM-11: Nếu hệ thống bật chế độ bảo trì (MSG86) và người dùng không phải Admin, chuyển hướng ra trang đăng nhập
-        if (response.status === 403 && data?.code === "MSG86") {
+        // Nếu hệ thống bật chế độ bảo trì (MSG56/MSG86) và người dùng không phải Admin, chuyển hướng ra trang đăng nhập
+        if (response.status === 403 && (data?.code === "MSG56" || data?.code === "MSG86")) {
             if (typeof window !== "undefined" && !window.location.pathname.startsWith("/admin") && !window.location.pathname.startsWith("/login")) {
                 window.location.href = "/login?maintenance=true";
             }
@@ -62,7 +62,7 @@ async function fetchWithRetry(fullUrl, fetchOptions, retries = 2, delayMs = 800)
         try {
             return await fetch(fullUrl, fetchOptions);
         } catch (err) {
-            if (attempt === retries) {
+            if (err?.name === "AbortError" || fetchOptions?.signal?.aborted || attempt === retries) {
                 throw err;
             }
             await new Promise((resolve) => setTimeout(resolve, delayMs));

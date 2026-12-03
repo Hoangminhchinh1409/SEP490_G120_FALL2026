@@ -24,12 +24,14 @@ export default function BlogManagementPage({ readOnly = false }) {
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const defaultAuthor = user?.full_name || user?.username || 'Ban Biên Tập';
+
   // New Article Form State
   const initialArticleState = {
     id: null,
     title: '',
     category: 'Thị trường & Vận hành',
-    author: 'Nguyễn Quản Lý',
+    author: defaultAuthor,
     summary: '',
     content: '',
     image: '',
@@ -68,6 +70,9 @@ export default function BlogManagementPage({ readOnly = false }) {
       })
       .catch(error => {
         console.warn('Lỗi khi tải danh sách tin tức:', error?.message || error);
+        if (isMounted) {
+          showToast(error?.message || 'Không thể kết nối máy chủ để lấy danh sách tin tức', 'error');
+        }
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -155,7 +160,7 @@ export default function BlogManagementPage({ readOnly = false }) {
       id: item.id,
       title: item.title || '',
       category: item.category || 'Thị trường & Vận hành',
-      author: item.author || 'Nguyễn Quản Lý',
+      author: item.author || defaultAuthor,
       summary: item.summary || '',
       content: item.content || '',
       image: item.image || item.image_url || '',
@@ -182,7 +187,7 @@ export default function BlogManagementPage({ readOnly = false }) {
         summary: newArticle.summary || '',
         content: newArticle.content.trim(),
         category: newArticle.category,
-        author: newArticle.author || 'Nguyễn Quản Lý',
+        author: newArticle.author || defaultAuthor,
         status: newArticle.status,
         image: newArticle.image || 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=80',
         is_featured: Boolean(newArticle.is_featured)
@@ -323,7 +328,7 @@ export default function BlogManagementPage({ readOnly = false }) {
         {/* Published Metric */}
         <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm flex flex-col justify-between group hover:shadow-md transition-shadow relative overflow-hidden border border-outline-variant/30">
           <div className="flex items-center justify-between">
-            <span className="font-label-sm text-xs text-outline uppercase tracking-wider font-semibold">Đã xuất bản (Live)</span>
+            <span className="font-label-sm text-xs text-outline uppercase tracking-wider font-semibold">Đã xuất bản</span>
             <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center text-secondary">
               <span className="material-symbols-outlined text-[18px]">verified</span>
             </span>
@@ -497,6 +502,7 @@ export default function BlogManagementPage({ readOnly = false }) {
         onClose={() => setPreviewArticle(null)}
         setDeleteConfirmTarget={setDeleteConfirmTarget}
         handleOpenEditModal={handleOpenEditModal}
+        isReadOnly={isReadOnly}
       />
 
       {/* Modal: Delete Confirmation */}

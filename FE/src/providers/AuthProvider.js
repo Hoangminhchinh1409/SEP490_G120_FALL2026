@@ -6,6 +6,7 @@ import React, {
     useState,
     useEffect,
     useRef,
+    useCallback,
 } from "react";
 
 import { useRouter } from "next/navigation";
@@ -69,13 +70,13 @@ export const AuthProvider = ({ children }) => {
     // Đánh dấu user đã thực hiện login/logout
     const authActionRef = useRef(false);
 
-    const setUser = (nextUser) => {
+    const setUser = useCallback((nextUser) => {
         setUserState((prev) => {
             const resolved = typeof nextUser === "function" ? nextUser(prev) : nextUser;
             writeCachedUser(resolved);
             return resolved;
         });
-    };
+    }, []);
 
     // Kiểm tra đăng nhập khi mở ứng dụng
     useEffect(() => {
@@ -85,6 +86,13 @@ export const AuthProvider = ({ children }) => {
             if (cached) {
                 setUserState(cached);
                 setLoading(false);
+            }
+
+            // Trang theo dõi đơn của khách (/t/{token}) không dùng đăng nhập (SRS LI-02): bỏ gọi /auth/me
+            // để không phát sinh request + lỗi 401 trên trang công khai
+            if (typeof window !== "undefined" && window.location.pathname.startsWith("/t/")) {
+                setLoading(false);
+                return;
             }
 
             try {
@@ -105,7 +113,7 @@ export const AuthProvider = ({ children }) => {
         };
 
         initializeAuth();
-    }, []);
+    }, [setUser]);
 
     // Chuyển hướng theo role
     const redirectByRole = (roleId) => {

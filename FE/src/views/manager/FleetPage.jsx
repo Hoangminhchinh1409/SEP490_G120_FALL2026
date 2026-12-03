@@ -4,10 +4,11 @@ import { Form, message } from 'antd';
 import dayjs from 'dayjs';
 import { managerApi } from '../../api/managerApi';
 import { useAuth } from '../../providers/AuthProvider';
-import ReadOnlyBanner from '../../components/common/ReadOnlyBanner';
+import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
 import FleetTrucksTab from './fleet/FleetTrucksTab';
 import FleetDriversTab from './fleet/FleetDriversTab';
 import { FleetTruckModal, FleetDriverModal } from './fleet/FleetModals';
+import { getExpiryInfo, getTruckStatusMeta } from './fleet/fleetUtils';
 
 export default function FleetPage({ readOnly = false }) {
   const { user } = useAuth();
@@ -105,7 +106,7 @@ export default function FleetPage({ readOnly = false }) {
         gps_device_id: truck.gps_device_id,
         inspection_expiry: truck.inspection_expiry ? dayjs(truck.inspection_expiry): null,
         insurance_expiry: truck.insurance_expiry ? dayjs(truck.insurance_expiry): null,
-        status: truck.status
+        status: String(truck.status || 'AVAILABLE').trim().toUpperCase()
       });
     }, 0);
   };
@@ -125,7 +126,8 @@ export default function FleetPage({ readOnly = false }) {
         gps_device_id: values.gps_device_id,
         inspection_expiry: values.inspection_expiry ? values.inspection_expiry.format('YYYY-MM-DD'): null,
         insurance_expiry: values.insurance_expiry ? values.insurance_expiry.format('YYYY-MM-DD'): null,
-        status: values.status
+        // "Đang chạy chuyến" do hệ thống tự gán — không gửi lại khi sửa thông tin xe
+        ...(values.status && values.status !== 'ON_TRIP' ? { status: values.status } : {})
       };
 
       if (editingTruck) {
@@ -149,7 +151,7 @@ export default function FleetPage({ readOnly = false }) {
   const handleQuickStatusChange = async (truckId, newStatus) => {
     try {
       await managerApi.updateTruckStatus(truckId, newStatus);
-      message.success(`Đã cập nhật trạng thái xe thành ${newStatus}.`);
+      message.success(`Đã chuyển xe sang trạng thái "${getTruckStatusMeta(newStatus).label}".`);
       fetchFleetData();
     } catch (error) {
       console.error('Lỗi khi đổi trạng thái xe:', error);
@@ -160,7 +162,7 @@ export default function FleetPage({ readOnly = false }) {
   const handleDeleteTruck = async (truckId) => {
     try {
       await managerApi.deleteTruck(truckId);
-      message.success('Đã chuyển xe sang trạng thái Ngưng hoạt động (Inactive).');
+      message.success('Đã chuyển xe sang trạng thái Ngưng hoạt động.');
       fetchFleetData();
     } catch (error) {
       console.error('Lỗi khi xóa xe:', error);
@@ -196,7 +198,7 @@ export default function FleetPage({ readOnly = false }) {
         license_number: driver.license_number,
         license_class: driver.license_class || driver.license,
         expiry: driver.expiry || driver.license_expiry ? dayjs(driver.expiry || driver.license_expiry): null,
-        status: driver.status || 'ACTIVE'
+        status: String(driver.status || 'ACTIVE').trim().toUpperCase().replace(/\s+/g, '_')
       });
     }, 0);
   };
@@ -204,140 +206,111 @@ export default function FleetPage({ readOnly = false }) {
   const handleSaveDriver = async (values) => {
     try {
       setSubmittingDriver(true);
-      const payload = {
-        name: values.full_name,
-        full_name: values.full_name,
-        email: values.email,
-        phone: values.phone,
-        license_number: values.license_number,
-        license_class: values.license_class,
-        expiry: values.expiry ? values.expiry.format('YYYY-MM-DD'): null,
-        status: values.status
-      };
+      const expiryStr = values.expiry ? values.expiry.format('YYYY-MM-DD') : null;
 
       if (editingDriver) {
-        await managerApi.updateDriverProfile(editingDriver.id, payload);
+        const updatePayload = {
+          license_number: values.license_number,
+          license_class: values.license_class,
+          expiry: expiryStr,
+          license_expiry: expiryStr,
+          ...(values.status && values.status !== 'ON_TRIP' ? { status: values.status } : {})
+        };
+        await managerApi.updateDriverProfile(editingDriver.id, updatePayload);
         message.success('Cập nhật hồ sơ tài xế thành công.');
       } else {
-        await managerApi.createDriver(payload);
+        const createPayload = {
+          name: values.full_name,
+          full_name: values.full_name,
+          email: values.email,
+          phone: values.phone,
+          license_number: values.license_number,
+          license_class: values.license_class,
+          expiry: expiryStr,
+          license_expiry: expiryStr,
+          status: values.status
+        };
+        await managerApi.createDriver(createPayload);
         message.success('Đăng ký tài xế mới thành công.');
       }
 
       setIsDriverModalOpen(false);
       fetchFleetData();
     } catch (error) {
-      console.error('Lỗi khi lưu tài xế:', error);
+      if (!error?.status || error.status >= 500) console.error('Lỗi khi lưu tài xế:', error);
       message.error(error.message || 'Lỗi khi lưu hồ sơ tài xế.');
     } finally {
       setSubmittingDriver(false);
     }
   };
 
-  // KPIs
-  const totalTrucks = trucks.length;
-  const activeTrucks = trucks.filter((t) => t.status === 'ON_TRIP').length;
-  const maintenanceTrucks = trucks.filter((t) => t.status === 'MAINTENANCE').length;
-  const expiredTrucks = trucks.filter((t) => t.inspection_alert_level === 'EXPIRED' || t.is_inspection_expired).length;
-  const dueSoonTrucks = trucks.filter((t) => t.inspection_alert_level === 'URGENT' || t.inspection_alert_level === 'WARNING').length;
-  const dueMaintenanceCount = trucks.filter((t) => t.maintenance_status === 'DUE_SOON' || t.maintenance_status === 'OVERDUE').length;
+  // Cảnh báo tổng hợp hiển thị trên tab
+  const docAlertTrucks = trucks.filter((t) => {
+    const a = getExpiryInfo(t.inspection_expiry).level;
+    const b = getExpiryInfo(t.insurance_expiry).level;
+    return a === 'EXPIRED' || b === 'EXPIRED';
+  }).length;
+  const expiredLicenseDrivers = drivers.filter((d) => getExpiryInfo(d.expiry || d.license_expiry).level === 'EXPIRED').length;
+
+  const tabs = [
+    { key: 'TRUCKS', label: 'Đội xe tải', icon: 'local_shipping', count: trucks.length, alert: docAlertTrucks },
+    { key: 'DRIVERS', label: 'Hồ sơ tài xế', icon: 'badge', count: drivers.length, alert: expiredLicenseDrivers }
+  ];
 
   return (
-    <div className="flex flex-col w-full space-y-6">
+    <div className="flex flex-col w-full space-y-5">
       {isReadOnly && <ReadOnlyBanner moduleName="Quản lý Đội xe &amp; Tài xế (Chế độ xem chéo)" />}
-      {/* Top Banner & Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+
+      {/* Tiêu đề trang */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Quản lý Đội xe &amp; Kỹ thuật bảo dưỡng
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-semibold text-xs border border-blue-200">
-              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-              Đang chạy: {activeTrucks}/{totalTrucks} Xe
-            </span>
-            {maintenanceTrucks > 0 && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold text-xs border border-amber-200">
-                <span className="material-symbols-outlined text-sm">build</span>
-                {maintenanceTrucks} xe nằm xưởng bảo dưỡng
-              </span>
-            )}
-            {expiredTrucks > 0 && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-50 text-red-700 font-semibold text-xs border border-red-200">
-                <span className="material-symbols-outlined text-sm">warning</span>
-                {expiredTrucks} xe hết hạn đăng kiểm (khóa)
-              </span>
-            )}
-            {dueMaintenanceCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-orange-50 text-orange-700 font-semibold text-xs border border-orange-200">
-                <span className="material-symbols-outlined text-sm">alarm</span>
-                {dueMaintenanceCount} xe đến kỳ bảo dưỡng
-              </span>
-            )}
-          </div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Đội xe &amp; Tài xế</h1>
           <p className="text-sm text-slate-500 mt-1 max-w-3xl">
-            Giám sát thời hạn đăng kiểm (TT 02/2023), chu kỳ bảo dưỡng định kỳ ODO km và theo dõi thời gian gián đoạn sửa chữa (Downtime).
+            Quản lý thông tin xe tải, giấy tờ, bảo dưỡng định kỳ theo số km và giấy phép lái xe của tài xế.
+            Hệ thống cảnh báo khi giấy tờ sắp hết hạn trong 30 ngày hoặc xe sắp đến kỳ bảo dưỡng.
           </p>
         </div>
-
-        {/* Action Buttons */}
         {!isReadOnly && (
-          <div className="flex items-center gap-2 flex-wrap">
-            {activeTab === 'TRUCKS' && (
-              <button
-                onClick={handleOpenCreateTruck}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold shadow hover:bg-blue-700 active:scale-95 transition-all cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">add_circle</span>
-                <span>+ Khai báo xe mới</span>
-              </button>
-            )}
-
-            {activeTab === 'DRIVERS' && (
-              <button
-                onClick={handleOpenCreateDriver}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow hover:bg-emerald-700 active:scale-95 transition-all cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">person_add</span>
-                <span>+ Thêm hồ sơ tài xế</span>
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={activeTab === 'TRUCKS' ? handleOpenCreateTruck : handleOpenCreateDriver}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold shadow-sm hover:bg-slate-800 active:scale-95 transition-all cursor-pointer self-start lg:self-auto"
+          >
+            <span className="material-symbols-outlined text-[18px]">{activeTab === 'TRUCKS' ? 'add' : 'person_add'}</span>
+            {activeTab === 'TRUCKS' ? 'Thêm xe mới' : 'Thêm tài xế'}
+          </button>
         )}
       </div>
 
-      {/* Tabs Chuyển đổi Modules: Đội xe & Tài xế */}
-      <div className="flex items-center justify-between border-b border-slate-200">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab('TRUCKS')}
-            className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition-all cursor-pointer ${
-              activeTab === 'TRUCKS'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]">local_shipping</span>
-            <span>Đội xe tải</span>
-            <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 font-mono">
-              {trucks.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('DRIVERS')}
-            className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition-all cursor-pointer ${
-              activeTab === 'DRIVERS'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]">badge</span>
-            <span>Hồ sơ tài xế</span>
-            <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 font-mono">
-              {drivers.length}
-            </span>
-          </button>
-        </div>
+      {/* Chuyển tab */}
+      <div className="inline-flex p-1 rounded-xl bg-slate-100 self-start">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`relative flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[19px]">{tab.icon}</span>
+              {tab.label}
+              <span className={`px-1.5 py-px rounded-md text-xs tabular-nums ${active ? 'bg-slate-100 text-slate-600' : 'bg-slate-200/70 text-slate-500'}`}>
+                {tab.count}
+              </span>
+              {tab.alert > 0 && (
+                <span
+                  title={tab.key === 'TRUCKS' ? `${tab.alert} xe có giấy tờ quá hạn` : `${tab.alert} tài xế có GPLX quá hạn`}
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center"
+                >
+                  {tab.alert}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* TAB 1: QUẢN LÝ ĐỘI XE TẢI */}
@@ -352,6 +325,7 @@ export default function FleetPage({ readOnly = false }) {
           handleOpenEditTruck={handleOpenEditTruck}
           handleQuickStatusChange={handleQuickStatusChange}
           handleDeleteTruck={handleDeleteTruck}
+          onMaintenanceSaved={fetchFleetData}
           isReadOnly={isReadOnly}
         />
       )}

@@ -1,7 +1,7 @@
 "use client";
 import LocationsManagement from '../../../src/views/dispatcher/LocationsManagement';
 import { useAuth } from '../../../src/providers/AuthProvider';
-import AccessDenied from '../../../src/components/common/AccessDenied';
+import AccessDenied from '../../../src/components/common/feedback/AccessDenied';
 
 export default function Page() {
   const { user } = useAuth();

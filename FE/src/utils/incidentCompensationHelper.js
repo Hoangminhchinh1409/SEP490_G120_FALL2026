@@ -30,18 +30,45 @@ export function calculateAutoCompensation({
   const pct = Math.max(0, Math.min(100, Number(damagePercentage) || 0));
   const cap = Number(liabilityCap) || 500000000;
 
-  if (decVal <= 0 || pct <= 0) {
+  if (decVal <= 0) {
     return 0;
   }
 
   if (handlingMethod === 'COMPANY_RECOVERY') {
-    // Thu hồi hàng thanh lý -> Đền bù 100% giá trị khai báo, khống chế bởi trần HĐ
+    // Thu hồi hàng thanh lý -> Đền bù 100% giá trị khai báo, khống chế bởi trần HĐ (không phụ thuộc % hỏng)
     return Math.min(decVal, cap);
+  }
+
+  if (pct <= 0) {
+    return 0;
   }
 
   // Khách giữ lại hàng hỏng -> Đền bù theo tỷ lệ hư hỏng thực tế làm tròn đến 100.000đ
   const calculated = Math.round((decVal * (pct / 100)) / 100000) * 100000;
   return Math.min(calculated, cap);
+}
+
+/**
+ * Method 1.1b: Mức hệ thống gợi ý — khớp getSuggestedCompensationAmount ở BE (BE/utils/incidentCompensationRules.js).
+ * Trả về null khi chưa đủ dữ liệu: chưa khai báo giá trị, chưa chọn hướng xử lý,
+ * hoặc hướng "khách giữ hàng" mà chưa có % hư hỏng.
+ * @returns {number|null}
+ */
+export function getSuggestedCompensation({ declaredValue, damagePercentage, handlingMethod, liabilityCap } = {}) {
+  const decVal = Number(declaredValue);
+  if (!Number.isFinite(decVal) || decVal <= 0 || !handlingMethod) return null;
+  const hasPct =
+    damagePercentage !== null &&
+    damagePercentage !== undefined &&
+    String(damagePercentage).trim() !== '' &&
+    Number.isFinite(Number(damagePercentage));
+  if (handlingMethod !== 'COMPANY_RECOVERY' && !hasPct) return null;
+  return calculateAutoCompensation({
+    declaredValue: decVal,
+    damagePercentage: hasPct ? Number(damagePercentage) : 0,
+    handlingMethod,
+    liabilityCap
+  });
 }
 
 /**
@@ -52,13 +79,7 @@ export function calculateAutoCompensation({
  * @returns {boolean}
  */
 export function checkHasFrameworkContract({ order, contract } = {}) {
-  return Boolean(
-    order?.contract_id ||
-    contract?.id ||
-    (contract?.contract_number &&
-      !contract.contract_number.includes('VÃNG-LAI') &&
-      !contract.contract_number.includes(order?.order_code))
-  );
+  return Boolean(order?.contract_id || contract?.id);
 }
 
 /**
@@ -80,20 +101,81 @@ export function getEffectiveLiabilityCap({ order, contract } = {}) {
 // 2. MODULE: DecisionValidationModule
 // ==========================================
 
+const FILE_MARKER_REGEX = /\s*\[FILE:(https?:\/\/[^\]]+)\]\s*$/i;
+
+export function parseSurveyReportField(rawValue) {
+  const raw = typeof rawValue === 'string' ? rawValue.trim() : '';
+  if (!raw) {
+    return {
+      surveyOrgName: '',
+      surveyReportNumber: '',
+      surveyOrgReport: '',
+      surveyReportFileUrl: ''
+    };
+  }
+  let fileUrl = '';
+  let text = raw;
+  const match = FILE_MARKER_REGEX.exec(raw);
+  if (match) {
+    fileUrl = match[1].trim();
+    text = raw.slice(0, match.index).trim();
+  }
+  let orgName = '';
+  let reportNumber = '';
+  if (text) {
+    const sepIdx = text.indexOf(' - ');
+    if (sepIdx > 0) {
+      orgName = text.slice(0, sepIdx).trim();
+      reportNumber = text.slice(sepIdx + 3).trim();
+    } else {
+      orgName = text;
+    }
+  }
+  return {
+    surveyOrgName: orgName,
+    surveyReportNumber: reportNumber,
+    surveyOrgReport: text,
+    surveyReportFileUrl: fileUrl
+  };
+}
+
+export function buildSurveyReportDisplay(orgName, reportNumber) {
+  const org = String(orgName || '').trim();
+  const num = String(reportNumber || '').trim();
+  if (org && num) return `${org} - ${num}`;
+  return org || num || '';
+}
+
 /**
  * Method 2.1: Validate khi Manager phê duyệt bồi thường (APPROVE)
  * @param {Object} params
  * @returns {{ isValid: boolean, error?: string }}
  */
-export function validateApprovalDecision({ fault, resolutionNote, compensationAmount } = {}) {
+export function validateApprovalDecision({
+  fault,
+  damagePercentage,
+  surveyReportFileUrl,
+  goodsHandlingMethod,
+  resolutionNote,
+  compensationAmount
+} = {}) {
   if (!fault || !String(fault).trim()) {
-    return { isValid: false, error: 'Vui lòng xác định bên chịu trách nhiệm lỗi!' };
+    return { isValid: false, error: 'Vui lòng chọn bên chịu trách nhiệm lỗi!' };
+  }
+  if (damagePercentage === null || damagePercentage === undefined || damagePercentage === '' || Number(damagePercentage) < 0 || Number(damagePercentage) > 100) {
+    return { isValid: false, error: 'Vui lòng nhập hoặc chọn tỷ lệ hàng hỏng (0 - 100%)!' };
+  }
+  if (!surveyReportFileUrl || !String(surveyReportFileUrl).trim()) {
+    return { isValid: false, error: 'Vui lòng tải lên tệp hoặc ảnh Biên bản giám định trước khi chốt bồi thường!' };
+  }
+  if (!goodsHandlingMethod || !String(goodsHandlingMethod).trim()) {
+    return { isValid: false, error: 'Vui lòng chọn hướng xử lý bồi thường!' };
+  }
+  if (compensationAmount === null || compensationAmount === undefined || compensationAmount === '' || Number(compensationAmount) <= 0) {
+    return { isValid: false, error: 'Vui lòng nhập số tiền chốt bồi thường lớn hơn 0 đ!' };
   }
   if (!resolutionNote || !String(resolutionNote).trim()) {
     return { isValid: false, error: 'Vui lòng nhập nhận xét & căn cứ giải quyết!' };
-  }
-  if (compensationAmount !== undefined && Number(compensationAmount) < 0) {
-    return { isValid: false, error: 'Số tiền bồi thường không thể âm!' };
   }
   return { isValid: true };
 }
@@ -150,39 +232,59 @@ export function validateRequestMoreInfo({ requestInfoNote } = {}) {
  * @returns {Object}
  */
 export function determineIncidentStatus(incident = {}) {
-  const rawStatus = (incident.status || incident.raw_status || '').toUpperCase();
+  const rawStatus = (incident.raw_status || incident.status || '').toUpperCase();
+  const normStatus = (incident.status || '').toUpperCase();
+  const claimStatus = String(incident.claim_status || '').toUpperCase();
+  const isClosedRejected =
+    claimStatus === 'CLOSED_REJECTED' ||
+    normStatus === 'CLOSED_REJECTED' ||
+    rawStatus === 'CLOSED_REJECTED';
   const isRejected =
-    Boolean(incident.rejection_reason) ||
+    isClosedRejected ||
+    claimStatus === 'REJECTED' ||
+    normStatus === 'REJECTED' ||
     rawStatus === 'REJECTED' ||
-    String(incident.claim_status || '').toUpperCase() === 'REJECTED' ||
+    Boolean(incident.rejection_reason) ||
     Boolean(incident.resolution_note && String(incident.resolution_note).includes('Từ chối bồi thường'));
-  const isPaymentClosed =
-    rawStatus === 'DONE' ||
-    rawStatus === 'CLOSED' ||
-    rawStatus === 'RESOLVED' ||
-    Boolean(incident.closed_at) ||
-    Boolean(incident.payment_proof_url) ||
-    Boolean(incident.transaction_code);
-  const isDone = isRejected || isPaymentClosed;
+  const isPaid =
+    !isRejected &&
+    (claimStatus === 'PAID' || normStatus === 'PAID' || rawStatus === 'PAID');
+  const isClosedCompensated =
+    !isPaid &&
+    !isRejected &&
+    (claimStatus === 'CLOSED_COMPENSATED' ||
+      normStatus === 'CLOSED_COMPENSATED' ||
+      normStatus === 'DONE' ||
+      (['DONE', 'CLOSED', 'RESOLVED'].includes(rawStatus) && !['APPROVED', 'PAID', 'PENDING'].includes(claimStatus)));
   const isApproved =
-    !isDone &&
-    (rawStatus === 'APPROVED' || (Number(incident.approved_compensation_amount) > 0 && !isDone));
-  const isPending = !isDone && !isApproved;
+    !isClosedCompensated &&
+    !isPaid &&
+    !isRejected &&
+    (normStatus === 'APPROVED' || rawStatus === 'APPROVED' || claimStatus === 'APPROVED');
+  const isDone = isClosedCompensated || isClosedRejected || (isRejected && !claimStatus);
+  const isPending = !isDone && !isApproved && !isRejected && !isPaid;
+  const isNeedInfo = isPending && (claimStatus === 'NEED_INFO' || rawStatus === 'IN_PROGRESS');
 
   let badge = { color: 'orange', label: 'Chờ Quản lý xét duyệt' };
-  if (isApproved) {
-    badge = { color: 'cyan', label: 'Đã duyệt · Chờ chi trả' };
-  } else if (isDone) {
-    badge = isRejected
-      ? { color: 'red', label: 'Đã từ chối bồi thường (Đóng)' }
-      : { color: 'green', label: 'Đã hoàn tất (Đóng)' };
+  if (isClosedRejected || isRejected) {
+    badge = { color: 'red', label: 'Đã từ chối bồi thường (Đóng)' };
+  } else if (isClosedCompensated) {
+    badge = { color: 'green', label: 'Đã hoàn tất (Đóng)' };
+  } else if (isPaid) {
+    badge = { color: 'cyan', label: 'Đã chi trả (Chờ khách xác nhận)' };
+  } else if (isApproved) {
+    badge = { color: 'blue', label: 'Đã duyệt (Chờ khách xác nhận)' };
+  } else if (isNeedInfo) {
+    badge = { color: 'gold', label: 'Chờ bổ sung hồ sơ' };
   }
 
   return {
     isPending,
+    isNeedInfo,
     isApproved,
+    isPaid,
     isRejected,
-    isPaymentClosed,
+    isPaymentClosed: isClosedCompensated,
     isDone,
     badge
   };
@@ -199,27 +301,16 @@ export function canPerformAction({ currentStatus, action, isReadOnly = false } =
   const status = (currentStatus || '').toUpperCase();
   const act = (action || '').toUpperCase();
 
-  // Hồ sơ đã DONE/CLOSED/RESOLVED/REJECTED không được thao tác thêm
-  if (status === 'DONE' || status === 'CLOSED' || status === 'REJECTED' || status === 'RESOLVED') {
+  // Hồ sơ đã DONE/CLOSED/RESOLVED/APPROVED/REJECTED không được thao tác thêm
+  if (status === 'DONE' || status === 'CLOSED' || status === 'REJECTED' || status === 'RESOLVED' || status === 'APPROVED') {
     return false;
   }
 
-  if (status === 'PENDING_APPROVAL' || status === 'REPORTED' || status === 'ESCALATED') {
+  if (status === 'PENDING_APPROVAL' || status === 'REPORTED' || status === 'ESCALATED' || status === 'IN_PROGRESS') {
     if (['APPROVE', 'REJECT', 'REQUEST_MORE_INFO'].includes(act)) {
       return true;
     }
-    // Chưa duyệt thì không thể chi tiền
     if (act === 'RECORD_PAYMENT' || act === 'CLOSE') {
-      return false;
-    }
-  }
-
-  if (status === 'APPROVED') {
-    if (act === 'RECORD_PAYMENT' || act === 'CLOSE') {
-      return true;
-    }
-    // Đã duyệt rồi không thể duyệt lại hoặc từ chối lại
-    if (['APPROVE', 'REJECT'].includes(act)) {
       return false;
     }
   }
@@ -242,9 +333,16 @@ export function buildApprovalPayload({
   damagePercentage,
   goodsHandlingMethod,
   contractClauseRef,
+  surveyOrgName,
+  surveyReportNumber,
   surveyOrgReport,
+  surveyReportFileUrl,
   resolutionNote
 } = {}) {
+  const cleanOrg = String(surveyOrgName || '').trim();
+  const cleanNum = String(surveyReportNumber || '').trim();
+  const cleanDisplay = buildSurveyReportDisplay(cleanOrg, cleanNum) || String(surveyOrgReport || '').trim();
+  const cleanFileUrl = String(surveyReportFileUrl || '').trim();
   return {
     action: 'APPROVE',
     fault,
@@ -252,7 +350,10 @@ export function buildApprovalPayload({
     damage_percentage: Number(damagePercentage) || 0,
     goods_handling_method: goodsHandlingMethod,
     contract_clause_ref: contractClauseRef,
-    survey_org_report: surveyOrgReport,
+    survey_org_name: cleanOrg || undefined,
+    survey_report_number: cleanNum || undefined,
+    survey_org_report: cleanDisplay || undefined,
+    survey_report_file_url: cleanFileUrl || undefined,
     resolution_note: String(resolutionNote || '').trim()
   };
 }
@@ -265,11 +366,19 @@ export function buildApprovalPayload({
 export function buildRejectionPayload({
   rejectionReason,
   rejectionClause,
-  contactHotline
+  contactHotline,
+  surveyOrgName,
+  surveyReportNumber,
+  surveyOrgReport,
+  surveyReportFileUrl
 } = {}) {
   const reason = String(rejectionReason || '').trim();
   const clause = String(rejectionClause || '').trim();
   const hotline = String(contactHotline || '').trim();
+  const cleanOrg = String(surveyOrgName || '').trim();
+  const cleanNum = String(surveyReportNumber || '').trim();
+  const cleanDisplay = buildSurveyReportDisplay(cleanOrg, cleanNum) || String(surveyOrgReport || '').trim();
+  const cleanFileUrl = String(surveyReportFileUrl || '').trim();
 
   return {
     action: 'REJECT',
@@ -277,6 +386,10 @@ export function buildRejectionPayload({
     rejection_reason: reason,
     contract_clause_ref: clause,
     contact_hotline: hotline,
+    ...(cleanOrg ? { survey_org_name: cleanOrg } : {}),
+    ...(cleanNum ? { survey_report_number: cleanNum } : {}),
+    ...(cleanDisplay ? { survey_org_report: cleanDisplay } : {}),
+    ...(cleanFileUrl ? { survey_report_file_url: cleanFileUrl } : {}),
     resolution_note: `Từ chối bồi thường theo ${clause}. Lý do: ${reason}`
   };
 }

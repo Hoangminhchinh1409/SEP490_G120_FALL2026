@@ -127,7 +127,7 @@ export default function ReportIncidentPage() {
             clientActionId: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID(): undefined
           }
         });
-        message.warning("Đang mất kết nối mạng. Sự cố đã được lưu tạm trên máy (Offline First) và sẽ tự động gửi ngay khi có mạng!");
+        message.warning("Đang mất kết nối mạng. Sự cố đã được lưu tạm trên máy và sẽ tự động gửi ngay khi có mạng!");
         form.resetFields();
       } else {
         const res = await driverApi.reportIncident(payload);
@@ -153,7 +153,14 @@ export default function ReportIncidentPage() {
   const nextActiveStop = (activeTrip?.stops || []).find(s => s.status !== "Done");
 
   return (
-    <div className="p-4 max-w-md mx-auto bg-slate-900 min-h-screen text-slate-100 font-sans">
+    <div className="flex-1 font-sans text-slate-100 relative overflow-x-hidden">
+      {/* Ambient background glow giống DriverDashboard */}
+      <div className="absolute top-0 left-0 right-0 h-96 bg-gradient-to-b from-blue-700/20 via-indigo-900/10 to-transparent pointer-events-none overflow-hidden">
+        <div className="absolute -top-20 -right-10 w-72 h-72 bg-blue-500/15 rounded-full blur-3xl"></div>
+        <div className="absolute top-0 -left-10 w-64 h-64 bg-indigo-500/15 rounded-full blur-3xl"></div>
+      </div>
+
+      <div className="p-4 max-w-md mx-auto relative z-10">
       <div className="mb-5 flex items-center gap-3">
         <Link href="/driver" className="text-slate-400 hover:text-white transition-colors p-2 bg-slate-800 rounded-xl border border-slate-700">
           <ArrowLeft size={20}/>
@@ -172,7 +179,7 @@ export default function ReportIncidentPage() {
           <Spin size="small" /> Đang nhận diện chuyến xe của bạn...
         </div>
       ) : activeTrip ? (
-        <div className="mb-5 p-4 rounded-2xl bg-gradient-to-r from-blue-950/80 via-slate-800/90 to-indigo-950/80 border border-blue-500/30 shadow-lg">
+        <div className="mb-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-700/80 shadow-lg">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
               <Truck size={14} className="text-blue-400" /> Chuyến xe đang chạy
@@ -229,7 +236,7 @@ export default function ReportIncidentPage() {
         </div>
       )}
 
-      <div className="bg-slate-800/80 backdrop-blur-xl border border-slate-700/80 p-5 rounded-3xl shadow-2xl">
+      <div className="bg-slate-900/60 border border-slate-700/80 p-4 rounded-2xl shadow-lg">
         <Alert 
           title="Thông báo tự động đến Điều phối viên"
           description="Báo cáo này được cập nhật ngay lập tức lên bản đồ giám sát GPS và bảng điều phối để hỗ trợ cứu hộ hoặc đổi xe/tài xế khẩn cấp." 
@@ -245,12 +252,16 @@ export default function ReportIncidentPage() {
             rules={[{ required: true, message: "Vui lòng chọn loại sự cố" }]}
           >
             <Select placeholder="Chọn phân loại sự cố..." className="w-full">
-              <Select.Option value="Breakdown">Hỏng xe / Nổ lốp (Breakdown)</Select.Option>
-              <Select.Option value="Accident">Tai nạn giao thông (Accident)</Select.Option>
-              <Select.Option value="Cargo Damaged">Hàng hóa hư hỏng (Cargo Damaged)</Select.Option>
-              <Select.Option value="Cargo Lost">Thất thoát niêm phong / Hàng hóa (Cargo Lost)</Select.Option>
-              <Select.Option value="Road Ban">Cấm đường / Ngập lụt (Road Ban)</Select.Option>
-              <Select.Option value="Other">Sự cố vận hành khác (Other)</Select.Option>
+              <Select.Option value="Mechanical Breakdown">Hỏng xe / Nổ lốp</Select.Option>
+              <Select.Option value="Traffic Accident">Tai nạn giao thông</Select.Option>
+              <Select.Option value="Cargo Damage">Hàng hóa hư hỏng</Select.Option>
+              <Select.Option value="Cargo Theft/Loss">Thất thoát / Mất cắp hàng hóa</Select.Option>
+              <Select.Option value="Traffic Congestion">Ùn tắc / Cấm đường</Select.Option>
+              <Select.Option value="Weather Delay">Chậm trễ do thời tiết</Select.Option>
+              {/* "Giao trễ gây thiệt hại" do Điều phối viên ghi nhận (cần xác định thiệt hại của khách), không cho tài xế chọn */}
+              <Select.Option value="Customs Clearance Failed">Hàng không được thông quan</Select.Option>
+              <Select.Option value="Wrong Delivery">Giao nhầm / sai địa chỉ / sai người nhận</Select.Option>
+              <Select.Option value="Other">Sự cố vận hành khác</Select.Option>
             </Select>
           </Form.Item>
 
@@ -313,6 +324,7 @@ export default function ReportIncidentPage() {
             <AlertTriangle size={20}/> GỬI BÁO CÁO SỰ CỐ
           </Button>
         </Form>
+      </div>
       </div>
     </div>
   );

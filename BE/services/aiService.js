@@ -1,4 +1,11 @@
-const CANDIDATE_MODELS = [
+const prisma = require("../config/prisma");
+
+const MUSE_API_URL =
+  process.env.MUSE_API_URL || "https://api.meta.ai/v1/responses";
+const MUSE_DEFAULT_MODEL = process.env.MUSE_MODEL || "muse-ember-1.0";
+const MUSE_REASONING_EFFORT = process.env.MUSE_REASONING_EFFORT || "low";
+
+const CANDIDATE_GEMINI_MODELS = [
   "gemini-3.6-flash",
   "gemini-flash-lite-latest",
   "gemini-3.8-flash",
@@ -6,37 +13,185 @@ const CANDIDATE_MODELS = [
 ];
 
 /**
- * Gọi Google Gemini Generative Language API với cơ chế tự động fallback model
- * Hỗ trợ cả text prompt và multimodal inline data (file base64 / mimeType)
+ * Loại bỏ thông tin nhạy cảm / PII trước khi gửi sang AI bên ngoài (BR-06)
  */
-const callGeminiGenerateContent = async (promptInput, responseJson = true) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY chưa được cấu hình trong biến môi trường");
+const sanitizePiiForAi = (text = "") => {
+  return String(text || "")
+    // Email
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[EMAIL]")
+    // Số điện thoại VN (+84 / 0xxxxxxxxx có hoặc không dấu chấm/gạch)
+    .replace(/(?:\+?84|0)(?:[\s.\-]*\d){8,10}/g, "[PHONE]")
+    // Mã số thuế / CCCD 10-13 chữ số
+    .replace(/\b\d{10}(?:-\d{3})?\b/g, "[TAX_ID]")
+    .replace(/\b\d{12,13}\b/g, "[ID]")
+    // Số nhà + tên đường chi tiết trước dấu phẩy
+    .replace(/\b(?:số|so|lô|lo|ngõ|ngo|hẻm|hem|ngách|ngach|tổ|to)\s+[\w\d\/-]+(?:\s+[^,\n]{1,40})?/gi, "[ADDRESS]")
+    .trim();
+};
+
+const isDocumentAssistantEnabledInDb = async () => {
+  try {
+    const setting = await prisma.system_settings.findUnique({
+      where: { key: "document_assistant_enabled" },
+      select: { value: true },
+    });
+    if (!setting) return true;
+    return String(setting.value).toLowerCase() !== "false" && setting.value !== false;
+  } catch {
+    return true;
   }
+};
+
+const getMuseApiKey = () =>
+  String(process.env.MUSE_API_KEY || process.env.MODEL_API_KEY || "").trim();
+
+const isMuseEnabled = () => {
+  if (String(process.env.MUSE_ENABLED || "").toLowerCase() === "false") {
+    return false;
+  }
+  return Boolean(getMuseApiKey());
+};
+
+const isGeminiEnabled = () => {
+  if (String(process.env.GEMINI_ENABLED || "").toLowerCase() === "false") {
+    return false;
+  }
+  return Boolean(
+    process.env.GEMINI_API_KEY && String(process.env.GEMINI_API_KEY).trim(),
+  );
+};
+
+const isAnyAiEnabled = () => isMuseEnabled() || isGeminiEnabled();
+
+const parseJsonFromAiText = (rawText) => {
+  const cleaned = String(rawText || "")
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("AI không trả về định dạng JSON hợp lệ.");
+  }
+};
+
+const extractMuseOutputText = (data) => {
+  if (!data || typeof data !== "object") return "";
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+  if (Array.isArray(data.output)) {
+    const chunks = [];
+    for (const item of data.output) {
+      if (item?.type === "message" && Array.isArray(item.content)) {
+        for (const part of item.content) {
+          if (typeof part?.text === "string" && part.text.trim()) {
+            chunks.push(part.text);
+          }
+        }
+      }
+    }
+    if (chunks.length > 0) return chunks.join("\n").trim();
+  }
+  return "";
+};
+
+/**
+ * Gọi Meta Muse Responses API (mặc định model muse-ember-1.0)
+ */
+const callMuseResponses = async (
+  promptText,
+  responseJson = true,
+  options = {},
+) => {
+  const apiKey = getMuseApiKey();
+  if (!isMuseEnabled() || !apiKey) {
+    const err = new Error("Chưa cấu hình MUSE_API_KEY cho Meta Muse AI.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const model = options.model || MUSE_DEFAULT_MODEL;
+  const maxOutputTokens = Number(options.maxOutputTokens) || 2048;
+  const effort = options.reasoningEffort || MUSE_REASONING_EFFORT;
+
+  const inputPrompt = responseJson
+    ? `${String(promptText || "")}\n\nCHỈ trả về duy nhất 1 JSON object hợp lệ, không kèm giải thích ngoài JSON và không dùng markdown fence.`
+    : String(promptText || "");
+
+  const res = await fetch(MUSE_API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      reasoning: { effort },
+      input: inputPrompt,
+      max_output_tokens: maxOutputTokens,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Muse API (${model}) HTTP ${res.status}: ${errBody}`);
+  }
+
+  const data = await res.json();
+  const rawText = extractMuseOutputText(data);
+  if (!rawText) {
+    throw new Error(`Muse API (${model}) returned empty content`);
+  }
+
+  if (responseJson) {
+    return {
+      model: data.model || model,
+      data: parseJsonFromAiText(rawText),
+    };
+  }
+
+  return {
+    model: data.model || model,
+    text: rawText,
+  };
+};
+
+/**
+ * Gọi AI tạo nội dung: ưu tiên Meta Muse (muse-ember-1.0), tự động fallback sang Gemini nếu cần
+ */
+const callGeminiGenerateContent = async (promptText, responseJson = true) => {
   let lastError = null;
 
-  let parts = [];
-  if (typeof promptInput === "string") {
-    parts = [{ text: promptInput }];
-  } else if (Array.isArray(promptInput)) {
-    parts = promptInput;
-  } else if (typeof promptInput === "object" && promptInput !== null) {
-    if (promptInput.inlineData) {
-      parts = [
-        { inlineData: promptInput.inlineData },
-        {
-          text:
-            promptInput.text ||
-            "Trích xuất thông tin chi tiết từ tài liệu này.",
-        },
-      ];
-    } else if (promptInput.text) {
-      parts = [{ text: promptInput.text }];
+  if (isMuseEnabled()) {
+    try {
+      return await callMuseResponses(promptText, responseJson);
+    } catch (museErr) {
+      console.warn("[AI] Meta Muse call failed, checking Gemini fallback:", museErr.message);
+      lastError = museErr;
     }
   }
 
-  for (const modelName of CANDIDATE_MODELS) {
+  if (!isGeminiEnabled()) {
+    if (lastError) throw lastError;
+    const err = new Error(
+      "Chưa cấu hình MUSE_API_KEY hoặc GEMINI_API_KEY cho tính năng AI.",
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  const parts = [{ text: String(promptText || "") }];
+
+  for (const modelName of CANDIDATE_GEMINI_MODELS) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
       const bodyPayload = {
@@ -84,14 +239,9 @@ const callGeminiGenerateContent = async (promptInput, responseJson = true) => {
       }
 
       if (responseJson) {
-        const cleaned = rawText
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/\s*```$/i, "")
-          .trim();
         return {
           model: data.modelVersion || modelName,
-          data: JSON.parse(cleaned),
+          data: parseJsonFromAiText(rawText),
         };
       }
 
@@ -104,24 +254,108 @@ const callGeminiGenerateContent = async (promptInput, responseJson = true) => {
     }
   }
 
-  throw lastError || new Error("Không thể kết nối tới Google Gemini AI");
+  throw lastError || new Error("Không thể kết nối tới dịch vụ AI");
 };
 
 /**
- * 1. Trợ lý AI Phân tích & Gợi ý Chứng từ Hải quan Xuất Nhập Khẩu
+ * Trích xuất tên tỉnh/thành phố từ địa chỉ chi tiết để đảm bảo quyền riêng tư (BUG-CD-01)
+ */
+const extractProvinceOnly = (address = "") => {
+  const raw = String(address || "").trim();
+  if (!raw) return "Chưa xác định";
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "Chưa xác định";
+  const last = parts[parts.length - 1];
+  if (/^(việt nam|vietnam|vn)$/i.test(last) && parts.length >= 2) {
+    return parts[parts.length - 2];
+  }
+  return last;
+};
+
+/**
+ * Trợ lý AI Phân tích & Gợi ý Chứng từ Hải quan Xuất Nhập Khẩu
  */
 const analyzeCustomsDocuments = async (payload = {}) => {
   const { cargoDesc = "", order = {} } = payload;
+  const safeCargoDesc = sanitizePiiForAi(cargoDesc);
+  const safeCargoName = sanitizePiiForAi(order.cargo_name || "");
+  const dbAiEnabled = await isDocumentAssistantEnabledInDb();
+
+  if (!dbAiEnabled || !isAnyAiEnabled()) {
+    const text = `${safeCargoDesc} ${safeCargoName} ${order.cargo_type || ""}`.toLowerCase();
+    let categoryKey = "GENERAL";
+    let categoryName = "1. Hàng thông thường (Tiêu dùng, linh kiện điện tử mới, thời trang...)";
+    let hsCodeSuggestion = "Chương 84 / 85 - Máy móc, thiết bị điện tử & hàng tiêu dùng thông thường";
+    let docs = [
+      {
+        name: "Giấy chứng nhận xuất xứ (C/O)",
+        shortCode: "C/O",
+        description: "Xác nhận xuất xứ hàng hóa để hưởng ưu đãi thuế quan theo hiệp định thương mại.",
+      },
+    ];
+
+    if (/(nông sản|thực phẩm|trái cây|rau|thịt|thủy sản|động vật|thực vật|perishable)/.test(text)) {
+      categoryKey = "AGRI_FOOD";
+      categoryName = "2. Hàng nông sản, thực phẩm, động thực vật sống";
+      hsCodeSuggestion = "Chương 02 - 21 - Nông sản, thực phẩm & chế phẩm ăn được";
+      docs = [
+        { name: "Giấy chứng nhận kiểm dịch thực vật / động vật (Phytosanitary / Veterinary)", shortCode: "PHYTO", description: "Xác nhận lô hàng không mang mầm bệnh, sinh vật gây hại." },
+        { name: "Giấy đăng ký kiểm tra An toàn thực phẩm", shortCode: "ATTP", description: "Phục vụ kiểm tra chuyên ngành trước khi thông quan." },
+      ];
+    } else if (/(hóa chất|mỹ phẩm|dược phẩm|thuốc|pin|dung dịch)/.test(text)) {
+      categoryKey = "CHEMICAL_PHARMA";
+      categoryName = "3. Hàng hóa chất, mỹ phẩm, dược phẩm";
+      hsCodeSuggestion = "Chương 28 - 38 - Sản phẩm công nghiệp hóa chất, dược phẩm, mỹ phẩm";
+      docs = [
+        { name: "Bảng chỉ dẫn an toàn hóa chất (MSDS)", shortCode: "MSDS", description: "Khai báo thành phần hóa học và quy chuẩn an toàn vận chuyển." },
+        { name: "Phiếu công bố sản phẩm / Giấy phép nhập khẩu", shortCode: "LICENSE", description: "Chứng từ quản lý chuyên ngành của Bộ Y tế / Bộ Công Thương." },
+      ];
+    } else if (/(gỗ|nội thất gỗ|ván ép|pallet gỗ)/.test(text)) {
+      categoryKey = "WOOD_PRODUCTS";
+      categoryName = "4. Hàng gỗ và sản phẩm từ gỗ";
+      hsCodeSuggestion = "Chương 44 - Gỗ và các mặt hàng bằng gỗ";
+      docs = [
+        { name: "Giấy chứng nhận hun trùng (Fumigation Certificate)", shortCode: "FUMI", description: "Xác nhận gỗ/pallet gỗ đã được xử lý khử trùng đạt chuẩn ISPM 15." },
+        { name: "Bảng kê lâm sản hợp pháp", shortCode: "TIMBER", description: "Xác nhận nguồn gốc gỗ hợp pháp khi làm thủ tục hải quan." },
+      ];
+    } else if (/(máy cũ|thiết bị cũ|đã qua sử dụng)/.test(text)) {
+      categoryKey = "USED_MACHINERY";
+      categoryName = "5. Hàng máy móc thiết bị cũ / Đã qua sử dụng";
+      hsCodeSuggestion = "Chương 84 / 85 - Máy móc thiết bị đã qua sử dụng (QĐ 18/2019/QĐ-TTg)";
+      docs = [
+        { name: "Chứng thư giám định tuổi thiết bị & chất lượng còn lại", shortCode: "INSPECT", description: "Bắt buộc theo Quyết định 18/2019/QĐ-TTg đối với máy móc đã qua sử dụng." },
+      ];
+    }
+
+    return {
+      model: "rule-based-offline",
+      categoryKey,
+      categoryName,
+      hsCodeSuggestion,
+      aiSummary: "Phân tích tự động theo bộ quy tắc nghiệp vụ hải quan nội bộ. Vui lòng đối chiếu mã HS thực tế trên Invoice & Packing List.",
+      riskNotes: [
+        "Kiểm tra khớp số kiện và trọng lượng Gross Weight giữa Vận đơn và Packing List.",
+        "Đảm bảo nhãn phụ hàng hóa đầy đủ thông tin xuất xứ trước khi thông quan.",
+      ],
+      recommendedSpecializedDocs: docs,
+    };
+  }
+
+  const pickupProvince = extractProvinceOnly(order.pickup_address || order.pickup || "");
+  const deliveryProvince = extractProvinceOnly(order.delivery_address || order.dropoff || "");
 
   const prompt = `Bạn là Chuyên gia Thủ tục Hải quan & Logistics Xuất Nhập Khẩu tại Việt Nam (Hệ thống NEXLOG).
 Hãy phân tích thông tin lô hàng dưới đây và trả về kết quả JSON chuẩn xác để tư vấn bộ chứng từ cần nộp:
 
-- Mô tả lô hàng: "${cargoDesc}"
-- Tên hàng trong đơn: "${order.cargo_name || ""}"
+- Mô tả lô hàng: "${safeCargoDesc}"
+- Tên hàng trong đơn: "${safeCargoName}"
 - Loại hàng: "${order.cargo_type || ""}"
 - Số lượng / Quy cách: "${order.package_count || ""} ${order.package_unit || ""}"
 - Trọng lượng: "${order.weight || order.actual_weight_kg || ""} kg"
-- Tuyến vận chuyển: "${order.pickup_address || order.pickup || ""} -> ${order.delivery_address || order.dropoff || ""}"
+- Tuyến vận chuyển (Tỉnh/Thành phố): "${pickupProvince} -> ${deliveryProvince}"
 
 Yêu cầu trả về đúng định dạng JSON với cấu trúc sau:
 {
@@ -146,255 +380,10 @@ Yêu cầu trả về đúng định dạng JSON với cấu trúc sau:
   };
 };
 
-/**
- * 2. Trợ lý AI Phân tích Phương án Xe tải, Thẩm định Kích thước & Soạn ghi chú tư vấn gửi khách
- */
-const analyzeVehicleAndQuote = async (payload = {}) => {
-  const {
-    order = {},
-    customerRequestedVehicle = "2.5T",
-    systemRecommendedVehicle = "3.5T",
-    distanceKm = 30,
-    estimatedPriceVnd = 2500000,
-  } = payload;
-
-  const prompt = `Bạn là Kỹ sư Điều phối Vận tải & Định giá Cước Logistics của NEXLOG.
-Hãy phân tích lô hàng dưới đây để tư vấn loại xe tải tối ưu và soạn lời giải thích thuyết phục gửi khách hàng:
-
-Thông số đội xe NEXLOG:
-- 1.25T: Xe tải 1.25 tấn (Thùng 320x165x170 cm, 9.0 m³, tối đa 1.250 kg)
-- 2.5T: Xe tải 2.5 tấn (Thùng 420x190x190 cm, 15.2 m³, tối đa 2.500 kg)
-- 3.5T: Xe tải 3.5 tấn (Thùng 500x205x205 cm, 21.0 m³, tối đa 3.500 kg)
-- 5T: Xe tải 5 tấn (Thùng 620x220x220 cm, 30.0 m³, tối đa 5.000 kg)
-- 8T: Xe tải 8 tấn (Thùng 780x235x240 cm, 44.0 m³, tối đa 8.000 kg)
-- 15T: Xe tải 15 tấn / Cont (Thùng 960x240x250 cm, 57.6 m³, tối đa 15.000 kg)
-
-Thông tin đơn hàng khách đặt:
-- Mặt hàng: ${order.cargo_name || "Hàng hóa"} (${order.cargo_type || "GENERAL"})
-- Số lượng: ${order.package_count || 1} ${order.package_unit || "kiện"}
-- Kích thước khai báo (DxRxC): ${order.length_cm || 0} x ${order.width_cm || 0} x ${order.height_cm || 0} cm
-- Trọng lượng thực tế: ${order.weight || order.actual_weight_kg || 0} kg
-- Tải trọng tính cước: ${order.chargeable || order.chargeable_weight_kg || 0} kg
-- Quãng đường bộ thực tế: ${distanceKm} km (${order.pickup_address || order.pickup || ""} -> ${order.delivery_address || order.dropoff || ""})
-- Xe khách chọn ban đầu: ${customerRequestedVehicle}
-- Xe hệ thống tính toán: ${systemRecommendedVehicle}
-- Giá cước hệ thống tạm tính: ${Number(estimatedPriceVnd).toLocaleString("vi-VN")} VNĐ
-
-Trả về JSON với cấu trúc:
-{
-  "recommendedVehicleKey": "Mã xe tối ưu (1.25T | 2.5T | 3.5T | 5T | 8T | 15T)",
-  "technicalAssessment": "Phân tích kỹ thuật (2-3 câu) đối chiếu kích thước DxRxC cm, thể tích m3 và tải trọng kg với lòng thùng xe",
-  "customerAdvisoryNote": "Lời tư vấn lịch sự, chuyên nghiệp gửi trực tiếp cho khách hàng giải thích vì sao chọn phương án xe này và mức giá cước đi kèm để khách yên tâm bấm đồng ý chốt",
-  "loadingTips": "Gợi ý ngắn gọn cách xếp ${order.package_count || 1} ${order.package_unit || "kiện"} lên thùng xe"
-}`;
-
-  const result = await callGeminiGenerateContent(prompt, true);
-  return {
-    model: result.model,
-    ...result.data,
-  };
-};
-
-/**
- * 3. Trợ lý AI Phân tích Sơ đồ Xếp hàng 3D & Hướng dẫn Bốc xếp An toàn
- */
-const analyzeLoadPlan3D = async (payload = {}) => {
-  const {
-    truck = {},
-    summary = {},
-    cargoSpecDetails = [],
-    stops = [],
-  } = payload;
-
-  const prompt = `Bạn là Chuyên gia Kỹ thuật Xếp dỡ Hàng hóa 3D (Load Planning Engineer) của NEXLOG.
-Hãy phân tích sơ đồ xếp hàng 3D hiện tại trên xe tải và đưa ra hướng dẫn bốc xếp thực tế cho đội kho & tài xế:
-
-- Thông số lòng thùng xe: Dài ${truck.length_cm}cm x Rộng ${truck.width_cm}cm x Cao ${truck.height_cm}cm (Tải cho phép: ${truck.max_payload} kg, Thể tích: ${summary.maxVolume} m³)
-- Tổng số kiện đã xếp: ${summary.packedPackagesCount}/${summary.totalPackagesCount} kiện (Tràn: ${summary.overflowPackagesCount || 0} kiện)
-- Tổng khối lượng: ${summary.totalWeight} kg (${summary.weightPercent}% tải trọng)
-- Tổng thể tích: ${summary.totalVolume} m³ (${summary.volumePercent}% dung tích)
-- Chi tiết hàng hóa: ${JSON.stringify(cargoSpecDetails)}
-- Danh sách điểm trả hàng (LIFO): ${stops.map((s) => `${s.name} (${s.packageCount} kiện, ${s.weight} kg)`).join("; ")}
-
-Trả về JSON với cấu trúc:
-{
-  "safetyStatus": "SAFE | WARNING | OVERLOADED",
-  "headline": "Đánh giá tổng quan 1 câu về độ an toàn trọng tâm và tỷ lệ lấp đầy thùng xe",
-  "stepByStepInstructions": [
-    "Bước 1: Hướng dẫn xếp lớp sàn, vị trí sát đầu xe...",
-    "Bước 2: Hướng dẫn xếp chồng tầng trên, chằng buộc dây tăng đơ hoặc màng PE...",
-    "Bước 3: Hướng dẫn thứ tự dỡ hàng tại điểm giao..."
-  ],
-  "driverChecklist": "Lưu ý kiểm tra kẹp chì niêm phong Seal và phanh lốp với mức tải trọng hiện tại"
-}`;
-
-  const result = await callGeminiGenerateContent(prompt, true);
-  return {
-    model: result.model,
-    ...result.data,
-  };
-};
-
-/**
- * 4. Tự động scan thông tin từ bộ chứng từ khách hàng đã upload (Packing List, Invoice, v.v.)
- * để tự điền form Tờ khai hải quan điện tử (VNACCS) bằng Gemini AI
- */
-const autoScanCustomsDeclaration = async (payload = {}) => {
-  const { order = {}, uploadedDocs = [] } = payload;
-  const docSummary = (uploadedDocs || []).map((d) => ({
-    name: d.name,
-    file: d.file,
-    categoryName: d.categoryName,
-  }));
-
-  const prompt = `Bạn là Trợ lý AI Hải quan cao cấp của Hệ thống thông quan hàng hóa ALS / VNACCS.
-Khách hàng vừa ký hợp đồng vận chuyển cho đơn hàng:
-- Mã đơn: ${order.order_id || order.order_code || order.id}
-- Khách hàng (Người nhập khẩu/xuất khẩu): ${order.customer || order.customer_name || "Công ty CP"}
-- Loại hàng: ${order.cargo_name || order.cargo_description || "Linh kiện điện tử"}
-- Số lượng: ${order.package_count || 1} ${order.package_unit || "kiện"}
-- Tổng trọng lượng thực: ${order.actual_weight_kg || order.weight || 0} kg
-- Tải trọng tính cước: ${order.chargeable_weight_kg || order.chargeable || 0} kg
-- Danh sách chứng từ khách đã nộp: ${JSON.stringify(docSummary)}
-- Chi tiết các mặt hàng trong đơn: ${JSON.stringify(order.items || [])}
-
-Hãy trích xuất thông tin nghiệp vụ và tự động điền Tờ khai hải quan điện tử chuẩn xác (VNACCS/VCIS):
-1. Số tờ khai hải quan giả định chuẩn định dạng (12 chữ số)
-2. Mã loại hình tờ khai (ví dụ: A11 - Nhập kinh doanh tiêu dùng, A12 - Nhập kinh doanh sản xuất, E21 - Nhập gia công, B11 - Xuất kinh doanh...)
-3. Phân luồng hải quan dự kiến (GREEN - Luồng Xanh, YELLOW - Luồng Vàng, RED - Luồng Đỏ)
-4. Mã địa điểm lưu kho / làm thủ tục hải quan tại ALS (01B1A02 - Ga hàng hóa ALS Nội Bài hoặc ICD tương ứng)
-5. Trị giá tính thuế ước tính (USD và quy đổi VNĐ)
-6. Danh mục hàng hóa với mã HS (HS Code 8 số) dự kiến phù hợp nhất với tên hàng
-7. Tên tệp tờ khai phát hành: Tờ_khai_hải_quan_${order.order_id || order.order_code || "NEX"}_ĐÃ_SCAN.pdf
-
-Trả về JSON với cấu trúc:
-{
-  "declarationNumber": "105892341234",
-  "declarationType": "A11",
-  "declarationTypeName": "Nhập kinh doanh tiêu dùng",
-  "customsOffice": "Chi cục Hải quan Cửa khẩu Sân bay Quốc tế Nội Bài (Mã: 01B1)",
-  "customsWarehouse": "01B1A02 - Kho Hàng Hóa ALS Nội Bài",
-  "channel": "GREEN",
-  "channelName": "Luồng Xanh (Thông quan tự động)",
-  "hsCode": "8544.42.99",
-  "taxableValueUsd": 12500,
-  "taxableValueVnd": 318000000,
-  "fileName": "To_khai_hai_quan_${order.order_id || order.order_code || "NEX"}_VNACCS.pdf",
-  "fileSize": "245 KB",
-  "summaryNote": "Hệ thống đã tự động trích xuất thông tin từ Hóa đơn thương mại và Packing List do khách hàng cung cấp."
-}`;
-
-  const result = await callGeminiGenerateContent(prompt, true);
-  return {
-    model: result.model,
-    ...result.data,
-  };
-};
-
-/**
- * 5. AI DOCUMENT AGENT: Đọc tệp PDF hoặc ảnh Tờ khai hải quan / Chứng từ vận chuyển qua OCR
- * Trích xuất toàn bộ thông tin đơn hàng để tự động điền form Dispatcher trong vòng <= 15s.
- */
-const extractOrderFromDocument = async (payload = {}) => {
-  const {
-    fileBase64,
-    mimeType = "application/pdf",
-    fileName = "",
-    textContent = "",
-  } = payload;
-
-  const extractionPrompt = `Bạn là Chuyên gia AI OCR & Nghiệp vụ Logistic Hải quan của hệ thống ALS Logistics.
-Nhiệm vụ của bạn là đọc và trích xuất dữ liệu thực tế từ tài liệu đính kèm (Tờ khai hải quan thông quan Việt Nam, hoặc Packing List/Invoice).
-Hãy trích xuất chính xác các thông tin sau và trả về định dạng JSON thuần túy (RFC 8259).
-
-LƯU Ý NGHIỆP VỤ QUAN TRỌNG:
-1. "order_type": Xác định là "IMPORT" (Hàng nhập khẩu về Việt Nam qua Nội Bài/Cảng) hoặc "EXPORT" (Hàng xuất khẩu đi nước ngoài).
-2. "customer_name": Tên doanh nghiệp nhập khẩu/xuất khẩu tại Việt Nam (không lấy tên hãng bay).
-3. "customer_tax_code": Mã số thuế doanh nghiệp (10 hoặc 13 số).
-4. "customer_phone": Số điện thoại liên hệ của người nhận/gửi nếu có trong tài liệu.
-5. "customer_email": Email nếu có.
-6. "pickup_address": Địa điểm lấy hàng (Ví dụ: "Kho hàng ALS Nội Bài, Sóc Sơn, Hà Nội" nếu là hàng nhập; hoặc địa chỉ kho nhà máy nếu là hàng xuất).
-7. "delivery_address": Địa chỉ giao hàng cuối cùng tại Việt Nam (ghi rõ số nhà, đường, quận/huyện, tỉnh thành phố).
-8. "receiver_name": Tên người đại diện nhận hàng hoặc tên công ty nhận hàng.
-9. "receiver_phone": Số điện thoại người nhận hàng.
-10. "declaration_number": Số tờ khai hải quan (nếu có, 12 số).
-11. "cargo_lines": Danh sách các dòng mặt hàng cụ thể gồm:
-    - cargo_name: Tên mặt hàng tiếng Việt hoặc tiếng Anh
-    - package_count: Số lượng kiện (số nguyên >= 1)
-    - package_unit: Đơn vị tính (Kiện / Thùng / Pallet / Hộp / Cuộn / Bao)
-    - actual_weight_kg: Trọng lượng thực tế (Gross weight) tính bằng kg (số dương)
-    - length_cm: Chiều dài mỗi kiện (cm, ước tính theo tiêu chuẩn hoặc trích xuất từ Packing List)
-    - width_cm: Chiều rộng mỗi kiện (cm)
-    - height_cm: Chiều cao mỗi kiện (cm)
-    - stackable: Hàng có được xếp chồng không (true / false)
-12. "special_handling": Yêu cầu bảo quản đặc biệt ("GENERAL" - Hàng bách hóa, "PERISHABLE" - Hàng tươi sống/nhiệt độ mát, "VALUABLE" - Hàng giá trị cao, "FRAGILE" - Hàng dễ vỡ).
-13. "recommended_vehicle": Gợi ý loại xe tải phù hợp nhất dựa trên tổng trọng lượng và kích thước ("TRUCK_1.25T", "TRUCK_2.5T", "TRUCK_3.5T", "TRUCK_5T", "CONTAINER_20", "CONTAINER_40").
-
-Cấu trúc JSON bắt buộc:
-{
-  "document_type": "CUSTOMS_DECLARATION | PACKING_LIST | OTHER",
-  "order_type": "IMPORT | EXPORT",
-  "declaration_number": "string",
-  "customer_name": "string",
-  "customer_tax_code": "string",
-  "customer_phone": "string",
-  "customer_email": "string",
-  "pickup_address": "string",
-  "delivery_address": "string",
-  "receiver_name": "string",
-  "receiver_phone": "string",
-  "cargo_lines": [
-    {
-      "cargo_name": "string",
-      "package_count": 1,
-      "package_unit": "Kiện",
-      "actual_weight_kg": 100,
-      "length_cm": 60,
-      "width_cm": 40,
-      "height_cm": 40,
-      "stackable": true
-    }
-  ],
-  "total_actual_weight_kg": 100,
-  "total_package_count": 1,
-  "special_handling": "GENERAL",
-  "recommended_vehicle": "TRUCK_1.25T",
-  "notes": "Trích xuất tự động từ văn bản bởi ALS AI Document Agent",
-  "confidence_score": 0.95
-}`;
-
-  let promptInput;
-  if (fileBase64) {
-    const cleanBase64 = fileBase64.includes("base64,")
-      ? fileBase64.split("base64,")[1]
-      : fileBase64;
-    promptInput = [
-      {
-        inlineData: {
-          data: cleanBase64,
-          mimeType: mimeType || "application/pdf",
-        },
-      },
-      {
-        text: extractionPrompt + `\nTên tệp đính kèm: ${fileName}`,
-      },
-    ];
-  } else {
-    promptInput = `${extractionPrompt}\nNội dung văn bản nhận được:\n${textContent}`;
-  }
-
-  const result = await callGeminiGenerateContent(promptInput, true);
-  return {
-    model: result.model,
-    ...result.data,
-  };
-};
-
 module.exports = {
+  callMuseResponses,
   callGeminiGenerateContent,
+  callAiGenerateContent: callGeminiGenerateContent,
   analyzeCustomsDocuments,
-  analyzeVehicleAndQuote,
-  analyzeLoadPlan3D,
-  autoScanCustomsDeclaration,
-  extractOrderFromDocument,
+  sanitizePiiForAi,
 };

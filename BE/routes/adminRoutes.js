@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const { requireAuth, requireRole } = require("../middlewares/authMiddleware");
-const adminController = require("../controllers/adminController");
+const adminController = require("../controllers/admin/adminController");
 
 // Require authentication and Administrator role for all Admin endpoints
 router.use(requireAuth);

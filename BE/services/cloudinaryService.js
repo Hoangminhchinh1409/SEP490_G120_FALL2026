@@ -39,9 +39,12 @@ class CloudinaryService {
    */
   async uploadFile(fileContent, folder = 'nexlog/general') {
     assertCloudinaryConfigured();
+    const rawStr = typeof fileContent === 'string' ? fileContent.trim() : '';
+    const isNonImageDataUri =
+      rawStr.startsWith('data:') && !/^data:image\//i.test(rawStr);
     const uploadResult = await cloudinary.uploader.upload(fileContent, {
       folder,
-      resource_type: 'auto'
+      resource_type: isNonImageDataUri ? 'raw' : 'auto'
     });
     return {
       success: true,

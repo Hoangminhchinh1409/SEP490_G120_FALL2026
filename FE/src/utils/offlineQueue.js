@@ -74,7 +74,7 @@ export async function enqueueAction(action) {
 
       countReq.onsuccess = () => {
         if (countReq.result >= MAX_QUEUE_LIMIT) {
-          return reject(new Error("Điện thoại đang giữ quá nhiều cập nhật chưa gửi. Hãy kết nối mạng để gửi trước khi làm tiếp. (MSG39)"));
+          return reject(new Error("Điện thoại đang giữ quá nhiều cập nhật chưa gửi. Hãy kết nối mạng để gửi trước khi làm tiếp."));
         }
         const addReq = store.add(item);
         addReq.onsuccess = () => resolve(item);
@@ -86,7 +86,7 @@ export async function enqueueAction(action) {
     // Fallback to localStorage
     const queue = getLocalStorageQueue();
     if (queue.length >= MAX_QUEUE_LIMIT) {
-      throw new Error("Điện thoại đang giữ quá nhiều cập nhật chưa gửi. Hãy kết nối mạng để gửi trước khi làm tiếp. (MSG39)");
+      throw new Error("Điện thoại đang giữ quá nhiều cập nhật chưa gửi. Hãy kết nối mạng để gửi trước khi làm tiếp.");
     }
     queue.push(item);
     saveLocalStorageQueue(queue);
@@ -148,6 +148,38 @@ export async function clearOfflineQueue() {
     });
   } catch (err) {
     saveLocalStorageQueue([]);
+    return true;
+  }
+}
+
+/**
+ * Chỉ xóa những hành động đã đồng bộ thành công (giữ lại action lỗi để tránh mất dữ liệu)
+ */
+export async function removeActionsByClientIds(clientActionIds = []) {
+  const idSet = new Set((clientActionIds || []).filter(Boolean));
+  if (idSet.size === 0) return false;
+
+  const currentLs = getLocalStorageQueue();
+  saveLocalStorageQueue(currentLs.filter((item) => !idSet.has(item.clientActionId)));
+
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_QUEUE, "readwrite");
+      const store = tx.objectStore(STORE_QUEUE);
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const items = getAllReq.result || [];
+        items.forEach((item) => {
+          if (idSet.has(item.clientActionId) && item.id !== undefined) {
+            store.delete(item.id);
+          }
+        });
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
     return true;
   }
 }

@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const {
   getAllOrders,
   createConsultationOrder,
@@ -9,40 +10,128 @@ const {
   cancelOrder,
   closeOrder,
   splitOrder,
+  redirectOrderToAlsWarehouse,
+  updateVendorOrderStatus,
+  handleVendorStatusWebhook,
+  recordDispatcherExtraFee,
+  putOrderOnCustomsHold,
+  resumeOrderFromHoldOrWarehouse,
   getOrderByToken,
+  publicQuickLookupOrder,
+  sendTrackingLinkFromLookup,
+  submitGuestClaimByToken,
+  confirmGuestClaimPayment,
+  supplementGuestClaim,
+  getPublicCaptcha,
   customerAgreeOrderPrice,
   customerUploadDocuments,
   rejectOrderDocument,
   approveWebOrderDocuments,
   uploadContractFile,
+  customerUploadContractFile,
   uploadOrderDocuments,
   issueInvoiceToAccounting,
   sendContractToCustomer,
   confirmHardcopyContractReceived
-} = require('../controllers/orderController');
+} = require('../controllers/order');
 
 const router = express.Router();
-const locationController = require('../controllers/locationController');
+const locationController = require('../controllers/location/locationController');
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 const requireDispatcherOrAdmin = [requireAuth, requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1])];
 
-// 1. Lấy danh sách đơn hàng
-router.get('/', getAllOrders);
+// 1. Lấy danh sách đơn hàng (Điều phối viên, Quản trị viên, và Quản lý có quyền xem chéo)
+router.get(
+  '/',
+  requireAuth,
+  requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
+  getAllOrders
+);
+
+// 1b. Webhook Vendor cập nhật trạng thái đơn thuê ngoài tự động (API-07)
+const vendorWebhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Quá nhiều yêu cầu webhook. Vui lòng thử lại sau.' }
+});
+router.post('/vendor-webhook', vendorWebhookLimiter, handleVendorStatusWebhook);
 
 // 1b. Khách hàng: Lấy danh sách hệ thống kho ALS công khai (Public)
 router.get('/public-locations', locationController.getPublicAlsWarehouses);
 
-// 2. Khách hàng gửi tư vấn từ Homepage (Public)
-router.post('/consultation', createConsultationOrder);
+// 1c. Khách hàng: Captcha cho tra cứu nhanh đơn hàng trên Trang chủ (Public)
+// (Đã gỡ tra cứu / tải hóa đơn điện tử công khai: ngoài phạm vi, Report 1 LI-03)
+router.get('/public-captcha', getPublicCaptcha);
 
-// 3. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail (Public)
-router.get('/customer-view/:token', getOrderByToken);
+const consultationLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+
+const trackingViewLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+
+// 2. Khách hàng gửi tư vấn từ Homepage (Public, rate limit BR-02 / MSG28)
+router.post('/consultation', consultationLimiter, createConsultationOrder);
+
+// 3. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail (Public, rate limit BR-24)
+router.get('/customer-view/:token', trackingViewLimiter, getOrderByToken);
+
+// 3b. Khách hàng: Tra cứu nhanh đơn hàng tại Trang chủ với 2FA (Mã đơn + SĐT/Email - UC-01, BR-24)
+const quickLookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+router.post('/public-quick-lookup', quickLookupLimiter, publicQuickLookupOrder);
+
+// 3c. Khách hàng: Gửi link trang theo dõi /t/{token} (có ô khiếu nại) về email đã lưu, dùng vé do tra cứu nhanh cấp
+const trackingLinkLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Bạn đã yêu cầu gửi link quá nhiều lần. Vui lòng thử lại sau.', code: 'MSG28' }
+});
+router.post('/public-lookup/tracking-link', trackingLinkLimiter, sendTrackingLinkFromLookup);
 
 // 4. Khách hàng: Đồng ý chốt giá cước đơn hàng (Public)
 router.post('/customer-agree/:token', customerAgreeOrderPrice);
 
+const claimSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Quý khách gửi yêu cầu quá nhiều lần. Vui lòng thử lại sau 15 phút.' }
+});
+
 // 5. Khách hàng: Upload hồ sơ chứng từ liên quan (Public)
 router.post('/customer-upload-docs/:token', customerUploadDocuments);
+
+// 5.1 Khách hàng: Upload bản scan hợp đồng PDF đã ký qua token công khai (Public)
+router.post('/public/:token/contract-file', customerUploadContractFile);
+
+// 5a. Khách hàng: Gửi yêu cầu bồi thường thiệt hại hàng hóa từ Tracking Page (Public, <= 14 ngày - BR-59)
+router.post('/customer-claim/:token', claimSubmitLimiter, submitGuestClaimByToken);
+
+// 5b. Khách hàng: Xác nhận đã nhận tiền bồi thường trên Tracking Page (Public - BF-04)
+router.post('/customer-confirm-claim/:token', claimSubmitLimiter, confirmGuestClaimPayment);
+
+// 5c. Khách hàng: Bổ sung hồ sơ bồi thường đang chờ thẩm định (Public - BF-04)
+router.post('/customer-claim/:token/:claimId/supplement', claimSubmitLimiter, supplementGuestClaim);
 
 // 5b. Điều phối viên: Từ chối 1 chứng từ & tự động gửi email yêu cầu khách tải lại
 router.post('/:id/reject-document', ...requireDispatcherOrAdmin, rejectOrderDocument);
@@ -85,5 +174,20 @@ router.post('/:id/split', ...requireDispatcherOrAdmin, splitOrder);
 
 // 13. Đóng đơn hàng (chuyển sang CLOSED)
 router.post('/:id/close', ...requireDispatcherOrAdmin, closeOrder);
+
+// 14. Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn ngoại lệ (Chỉ Điều phối viên / Quản trị)
+router.post('/:id/redirect-warehouse', ...requireDispatcherOrAdmin, redirectOrderToAlsWarehouse);
+
+// 15. Chuyển đơn sang Tắc thông quan / Lưu kho chờ chứng từ (+ tùy chọn rút xe về, phí chờ/lưu kho + gửi Gmail)
+router.post('/:id/customs-hold', ...requireDispatcherOrAdmin, putOrderOnCustomsHold);
+
+// 16. Xác nhận thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới + gửi Gmail phụ phí)
+router.post('/:id/resume-from-hold', ...requireDispatcherOrAdmin, resumeOrderFromHoldOrWarehouse);
+
+// 15. Điều phối viên cập nhật trạng thái đơn giao Vendor thủ công (BF-02 / BF-03)
+router.patch('/:id/vendor-status', ...requireDispatcherOrAdmin, updateVendorOrderStatus);
+
+// 16. Điều phối viên ghi nhận phụ phí phát sinh cho đơn hàng (BR-11 / BR-23)
+router.post('/:id/extra-fees', ...requireDispatcherOrAdmin, recordDispatcherExtraFee);
 
 module.exports = router;

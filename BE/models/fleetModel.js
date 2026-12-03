@@ -58,14 +58,45 @@ const mapVendor = (v) => {
 
 const findAllTrucks = async () => {
   const rows = await prisma.trucks.findMany({
+    where: { deleted_at: null },
     orderBy: { id: 'asc' }
   });
   return (rows || []).map(mapTruck);
 };
 
-const createTruck = async (truckData) => {
-  const data = { ...truckData };
+const normalizeTruckPayload = (raw = {}, isCreate = false) => {
+  const data = { ...raw };
   delete data.id;
+  if (data.payload_kg !== undefined) {
+    data.allowed_payload = Number(data.payload_kg);
+    delete data.payload_kg;
+  }
+  if (data.box_length_cm !== undefined) {
+    data.box_length = Number(data.box_length_cm);
+    delete data.box_length_cm;
+  }
+  if (data.box_width_cm !== undefined) {
+    data.box_width = Number(data.box_width_cm);
+    delete data.box_width_cm;
+  }
+  if (data.box_height_cm !== undefined) {
+    data.box_height = Number(data.box_height_cm);
+    delete data.box_height_cm;
+  }
+  if (data.license_class_required !== undefined) {
+    data.required_license_class = String(data.license_class_required);
+    delete data.license_class_required;
+  }
+  if (isCreate) {
+    const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    if (!data.inspection_expiry) data.inspection_expiry = nextYear;
+    if (!data.insurance_expiry) data.insurance_expiry = nextYear;
+  }
+  return data;
+};
+
+const createTruck = async (truckData) => {
+  const data = normalizeTruckPayload(truckData, true);
   if (data.inspection_expiry) data.inspection_expiry = toDateObj(data.inspection_expiry);
   if (data.insurance_expiry) data.insurance_expiry = toDateObj(data.insurance_expiry);
   if (data.last_located_at) data.last_located_at = new Date(data.last_located_at);
@@ -77,8 +108,7 @@ const createTruck = async (truckData) => {
 };
 
 const updateTruck = async (id, updateData) => {
-  const data = { ...updateData };
-  delete data.id;
+  const data = normalizeTruckPayload(updateData, false);
   if (data.inspection_expiry !== undefined) {
     data.inspection_expiry = toDateObj(data.inspection_expiry);
   }

@@ -1,15 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Input, Badge, Button, message } from 'antd';
-import { Search, MapPin, Truck, RefreshCw, Clock, Activity } from 'lucide-react';
+import { Input, Badge, Button, Select, message } from 'antd';
+import { Search, MapPin, Truck, RefreshCw, Clock, Activity, Play, Square, Radio } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { dispatcherApi } from '../../api/dispatcherApi';
-import IncidentDetailsModal from '../../components/dispatcher/IncidentDetailsModal';
+import IncidentDetailsModal from '../../components/dispatcher/incidents/IncidentDetailsModal';
 import { VIETMAP_TILE_URL, fetchShortestRoadRoute } from '../../utils/roadRouting';
 import { getCoordsFromAddress } from '../../data/dispatcherPresets';
 import { useAuth } from '../../providers/AuthProvider';
-import AccessDenied from '../../components/common/AccessDenied';
+import AccessDenied from '../../components/common/feedback/AccessDenied';
 
 const SAFE_VIETMAP_TILE_URL = VIETMAP_TILE_URL;
 
@@ -55,29 +55,45 @@ function MapController({ center }) {
   return null;
 }
 
-const TrackingMap = () => {
-  const { user, hasPermission } = useAuth();
+const RESOLVED_INCIDENT_STATUSES = ['RESOLVED', 'CLOSED', 'APPROVED', 'REJECTED', 'PAID'];
+
+const TrackingMap = ({ readOnly = false }) => {
+  const { user, isReadOnly, hasPermission } = useAuth();
+  const isManager = Number(user?.role_id) === 2;
+  const effectiveReadOnly = readOnly || isManager || (isReadOnly && isReadOnly('TRIP_MONITOR'));
   const allowed = !user || Number(user.role_id) === 1 || Number(user.role_id) === 3 || (hasPermission && hasPermission('TRIP_MONITOR'));
   const [mapCenter, setMapCenter] = useState([21.1285, 105.8542]);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTrucks, setActiveTrucks] = useState([]);
   const [selectedTruck, setSelectedTruck] = useState(null);
   const [selectedRouteData, setSelectedRouteData] = useState(null);
-  const [incidents, setIncidents] = useState([]);
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [simSpeed, setSimSpeed] = useState(5);
+  const [simStatusMap, setSimStatusMap] = useState({});
+  const [simLoading, setSimLoading] = useState(false);
 
   const handleSelectTruck = useCallback(async (truck) => {
     setSelectedTruck(truck);
-    setMapCenter([truck.lat, truck.lng]);
+    const hasCoords = Number.isFinite(truck.lat) && Number.isFinite(truck.lng);
+    if (hasCoords) {
+      setMapCenter([truck.lat, truck.lng]);
+    }
     try {
-      const pCoords = getCoordsFromAddress(truck.pickup || '', 'A') || { lat: 21.2187, lng: 105.8042 };
-      const dCoords = getCoordsFromAddress(truck.dropoff || '', 'B') || { lat: 21.1215, lng: 105.9754 };
-      const routeRes = await fetchShortestRoadRoute([
+      const pCoords = getCoordsFromAddress(truck.pickup || '', 'A');
+      const dCoords = getCoordsFromAddress(truck.dropoff || '', 'B');
+      const waypoints = [
         pCoords,
-        { lat: truck.lat, lng: truck.lng },
+        hasCoords ? { lat: truck.lat, lng: truck.lng } : null,
         dCoords
-      ]);
+      ].filter((pt) => pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lng));
+
+      if (waypoints.length < 2) {
+        setSelectedRouteData(null);
+        return;
+      }
+
+      const routeRes = await fetchShortestRoadRoute(waypoints);
       if (routeRes?.success) {
         setSelectedRouteData(routeRes);
         const summary = routeRes.trafficSummary;
@@ -116,32 +132,35 @@ const TrackingMap = () => {
     setLoading(true);
     try {
       const [tripsData, incidentsData] = await Promise.all([
-        dispatcherApi.getTrips().catch(() => []),
+        dispatcherApi.getTrips({ throwOnError: true }),
         dispatcherApi.getIncidents().catch(() => [])
       ]);
 
-      setIncidents(incidentsData || []);
-
       if (Array.isArray(tripsData) && tripsData.length > 0) {
-        const mapped = tripsData.slice(0, 12).map((t, idx) => {
+        const mapped = tripsData.map((t, idx) => {
           const pendingInc = (incidentsData || []).find(
-            i => i.trip_code === t.id && i.status !== 'RESOLVED'
+            (i) =>
+              i.trip_code === t.id &&
+              !RESOLVED_INCIDENT_STATUSES.includes(String(i.status || '').toUpperCase())
           );
           const hasInc = Boolean(t.has_incident || pendingInc);
-          const lat = t.current_coords?.lat || (21.18 - idx * 0.035);
-          const lng = t.current_coords?.lng || (105.82 + idx * 0.045);
+          const rawLat = t.current_coords?.lat;
+          const rawLng = t.current_coords?.lng;
+          const parsedLat = rawLat !== null && rawLat !== undefined ? Number(rawLat) : NaN;
+          const parsedLng = rawLng !== null && rawLng !== undefined ? Number(rawLng) : NaN;
+          const hasGps = Number.isFinite(parsedLat) && Number.isFinite(parsedLng);
           const hasSpeed = t.speed_kmh !== undefined && t.speed_kmh !== null;
 
           return {
             id: t.plate || `XE-${t.raw_id || idx + 1}`,
             trip_code: t.id,
             raw_trip_id: t.raw_id,
-            driver_name: t.driver_name,
-            driver_phone: t.driver_phone,
+            driver_name: t.driver_name || '',
+            driver_phone: t.driver_phone || '',
             orders: t.orders || [],
-            pickup: t.pickup || 'Kho ALS Nội Bài',
-            dropoff: t.dropoff || 'Điểm giao hàng',
-            route: `${t.pickup} -> ${t.dropoff}`,
+            pickup: t.pickup || 'Chưa rõ điểm lấy',
+            dropoff: t.dropoff || 'Chưa rõ điểm giao',
+            route: `${t.pickup || '—'} -> ${t.dropoff || '—'}`,
             status: hasInc
               ? `Sự cố (${pendingInc?.type || 'Hiện trường'})`
               : t.status === 'COMPLETED'
@@ -149,33 +168,36 @@ const TrackingMap = () => {
                 : t.progress >= 85
                   ? 'Sắp đến'
                   : 'Đang di chuyển',
-            time: 'Cập nhật tức thời (VietMap GPS)',
+            time: hasGps ? 'Cập nhật tức thời' : 'Chưa có tín hiệu GPS',
             progress: t.progress || 0,
-            lat,
-            lng,
+            lat: hasGps ? parsedLat : null,
+            lng: hasGps ? parsedLng : null,
+            has_gps: hasGps,
             speed: hasInc || t.status === 'COMPLETED'
               ? '0km/h'
               : hasSpeed
                 ? `${Math.round(Number(t.speed_kmh))}km/h`
                 : '--',
             eta_live: hasInc
-              ? 'Tạm hoãn (Đang xử lý sự cố)'
+              ? 'Tạm hoãn do sự cố'
               : t.status === 'COMPLETED'
                 ? 'Đã đến điểm giao'
-                : t.eta_text || 'Đang tính ETA VietMap v4...',
+                : t.eta_text || 'Đang tính ETA...',
             traffic_status: hasInc ? 'CONGESTED' : 'SMOOTH',
             traffic_note: hasInc
               ? 'Đang dừng xử lý sự cố trên tuyến'
-              : 'Chọn xe để tải mật độ giao thông VietMap v4',
+              : hasGps
+                ? 'Chọn xe để xem mật độ giao thông'
+                : 'Chưa nhận được tọa độ GPS từ xe',
             has_incident: hasInc,
-            incident: pendingInc || (hasInc ? {
-              id: t.incident_id || `INC-${t.raw_id || 9}`,
-              raw_id: Number(String(t.incident_id || '9').replace(/\D/g, '')) || 9,
+            incident: pendingInc || (hasInc && t.incident_id ? {
+              id: t.incident_id,
+              raw_id: Number(String(t.incident_id).replace(/\D/g, '')) || undefined,
               trip_code: t.id,
-              truck: t.plate,
-              driver: t.driver_name,
-              phone: t.driver_phone,
-              type: 'HỎNG XE GIỮA ĐƯỜNG',
+              truck: t.plate || '',
+              driver: t.driver_name || '',
+              phone: t.driver_phone || '',
+              type: 'Sự cố vận hành',
               description: t.late_reason || 'Xe gặp sự cố trên hành trình vận chuyển'
             } : null)
           };
@@ -188,7 +210,8 @@ const TrackingMap = () => {
         setActiveTrucks([]);
       }
     } catch (err) {
-      console.warn('loadTrackingData fallback:', err);
+      console.warn('loadTrackingData error:', err);
+      message.error('Không thể tải dữ liệu theo dõi chuyến xe từ máy chủ.');
     } finally {
       setLoading(false);
     }
@@ -206,14 +229,115 @@ const TrackingMap = () => {
     };
   }, [loadTrackingData]);
 
+  // Polling trạng thái mô phỏng GPS thời gian thực (600ms/lần) khi có ít nhất 1 chuyến đang chạy mô phỏng
+  const hasRunningSim = Object.values(simStatusMap).some((s) => s?.running);
+  useEffect(() => {
+    if (!allowed || !hasRunningSim) return undefined;
+    const poll = setInterval(async () => {
+      const sims = await dispatcherApi.getGpsSimulationStatus();
+      const nextMap = {};
+      sims.forEach((s) => {
+        nextMap[s.trip_code] = s;
+      });
+      setSimStatusMap(nextMap);
+
+      if (sims.length > 0) {
+        setActiveTrucks((prev) =>
+          prev.map((item) => {
+            const sim = nextMap[item.trip_code];
+            if (!sim) return item;
+            const nowTime = new Date().toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit'
+            });
+            return {
+              ...item,
+              lat: sim.lat,
+              lng: sim.lng,
+              progress: sim.progress,
+              speed: `${Math.round(sim.speed_kmh || 0)}km/h`,
+              status: sim.progress >= 100
+                ? 'Đã hoàn thành'
+                : sim.progress >= 85
+                  ? 'Sắp đến'
+                  : 'Đang di chuyển',
+              time: `GPS Live ${nowTime}`
+            };
+          })
+        );
+      }
+    }, 600);
+    return () => clearInterval(poll);
+  }, [allowed, hasRunningSim]);
+
+  const handleStartGpsSim = async () => {
+    if (!selectedTruck) return;
+    try {
+      setSimLoading(true);
+      const tripKey = selectedTruck.raw_trip_id || selectedTruck.trip_code;
+      const res = await dispatcherApi.startGpsSimulation(tripKey, {
+        speed_multiplier: simSpeed,
+        polyline: selectedRouteData?.polyline || null
+      });
+      if (res?.simulation) {
+        setSimStatusMap((prev) => ({
+          ...prev,
+          [res.simulation.trip_code]: res.simulation
+        }));
+        message.success(res.message || 'Đã bật mô phỏng GPS trực tuyến!');
+      }
+    } catch (err) {
+      message.error(err.message || 'Không thể bật mô phỏng GPS');
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
+  const handleStopGpsSim = async () => {
+    if (!selectedTruck) return;
+    try {
+      setSimLoading(true);
+      const tripKey = selectedTruck.raw_trip_id || selectedTruck.trip_code;
+      await dispatcherApi.stopGpsSimulation(tripKey);
+      setSimStatusMap((prev) => {
+        const copy = { ...prev };
+        delete copy[selectedTruck.trip_code];
+        return copy;
+      });
+      message.info(`Đã dừng mô phỏng GPS chuyến ${selectedTruck.trip_code}`);
+    } catch (err) {
+      message.error(err.message || 'Lỗi khi dừng mô phỏng GPS');
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
   const handleResolveIncident = async (incidentId, payload) => {
     try {
-      await dispatcherApi.updateIncidentStatus(incidentId, payload);
-      message.success('Đã xử lý sự cố và cập nhật lộ trình phương tiện trực tuyến!');
-      setSelectedIncident(null);
+      const res = await dispatcherApi.updateIncidentStatus(incidentId, payload);
+      const updatedInc = res?.incident || res;
+      const actionStatus = String(payload?.status || '').toUpperCase();
+      if (!actionStatus && payload?.type) {
+        message.success('Đã cập nhật phân loại sự cố.');
+        setSelectedIncident((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(updatedInc && typeof updatedInc === 'object' ? updatedInc : {}),
+                raw_type: payload.type
+              }
+            : prev
+        );
+      } else {
+        message.success('Đã xử lý sự cố và cập nhật lộ trình phương tiện trực tuyến!');
+        setSelectedIncident(null);
+      }
       await loadTrackingData();
     } catch (err) {
       message.error(err.message || 'Lỗi khi xử lý sự cố');
+      if (err && typeof err === 'object') err._handledToast = true;
+      throw err;
     }
   };
 
@@ -231,7 +355,7 @@ const TrackingMap = () => {
   if (!allowed) {
     return (
       <div className="p-4 sm:p-6 lg:p-8">
-        <AccessDenied moduleName="Bản đồ Theo dõi &amp; Giám sát GPS (TRIP_MONITOR)" />
+        <AccessDenied moduleName="Bản đồ Theo dõi &amp; Giám sát GPS" />
       </div>
     );
   }
@@ -244,7 +368,7 @@ const TrackingMap = () => {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-lg font-bold text-gray-800">Theo dõi trực tuyến</h2>
-              <p className="text-[11px] text-emerald-700 font-semibold">VietMap Live Traffic &amp; ETA Thời gian thực</p>
+              <p className="text-[11px] text-emerald-700 font-semibold">Giao thông VietMap &amp; Dự kiến đến (ETA) Thời gian thực</p>
             </div>
             <Button
               size="small"
@@ -297,7 +421,7 @@ const TrackingMap = () => {
                       {/* Hiển thị ETA & Giao thông trực tiếp */}
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] bg-slate-50 px-2 py-1 rounded border border-slate-200/80 my-1">
                         <span className="font-semibold text-emerald-700 flex items-center gap-1">
-                          <Clock size={11} /> {item.eta_live || 'ETA 15:30'}
+                          <Clock size={11} /> {item.eta_live || 'Chưa có ETA'}
                         </span>
                         <span className="font-mono text-[10px] font-bold text-slate-600">{item.speed}</span>
                       </div>
@@ -334,29 +458,17 @@ const TrackingMap = () => {
                     </div>
                   </div>
                 </div>
-                {item.status.includes('Sự cố') && (
+                {item.status.includes('Sự cố') && item.incident && (
                   <Button
                     size="small"
-                    danger
+                    danger={!effectiveReadOnly}
                     className="mt-2 w-full text-xs font-semibold"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedIncident(
-                        item.incident ||
-                        incidents[0] || {
-                          id: 'INC-9',
-                          raw_id: 9,
-                          trip_code: item.trip_code || 'TRIP-9993',
-                          truck: item.id,
-                          driver: item.driver_name || 'Nguyễn Văn Lái',
-                          phone: item.driver_phone || '0901234567',
-                          type: 'HỎNG XE GIỮA ĐƯỜNG',
-                          description: `Xe ${item.id} gặp sự cố kỹ thuật trên tuyến ${item.route}`
-                        }
-                      );
+                      setSelectedIncident(item.incident);
                     }}
                   >
-                    Điều xe Thay thế Cấp cứu
+                    {effectiveReadOnly ? 'Xem chi tiết sự cố' : 'Điều xe Thay thế Cấp cứu'}
                   </Button>
                 )}
               </div>
@@ -395,21 +507,68 @@ const TrackingMap = () => {
               </Polyline>
             ))}
 
-          {filteredTrucks.map((truck) => (
-            <Marker key={`${truck.id}-${truck.trip_code}`} position={[truck.lat, truck.lng]} icon={createCustomIcon(truck)}>
-              <Popup className="custom-popup">
-                <div className="font-sans">
-                  <h3 className="font-bold text-gray-800 text-sm mb-1">{truck.id} ({truck.trip_code})</h3>
-                  <p className="text-xs text-gray-600 mb-1"><b>Tài xế:</b> {truck.driver_name || 'Nguyễn Văn Lái'}</p>
-                  <p className="text-xs text-gray-600 mb-1"><b>Tuyến:</b> {truck.route}</p>
-                  <p className="text-xs text-gray-600 mb-1"><b>Tốc độ:</b> <span className="text-green-600 font-semibold">{truck.speed}</span></p>
-                  <p className="text-xs text-gray-600 mb-1"><b>ETA trực tiếp:</b> <span className="text-indigo-700 font-semibold">{truck.eta_live}</span></p>
-                  <p className="text-xs text-gray-600"><b>Giao thông:</b> {truck.traffic_note}</p>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+          {filteredTrucks
+            .filter((truck) => Number.isFinite(truck.lat) && Number.isFinite(truck.lng))
+            .map((truck) => (
+              <Marker key={`${truck.id}-${truck.trip_code}`} position={[truck.lat, truck.lng]} icon={createCustomIcon(truck)}>
+                <Popup className="custom-popup">
+                  <div className="font-sans">
+                    <h3 className="font-bold text-gray-800 text-sm mb-1">{truck.id} ({truck.trip_code})</h3>
+                    <p className="text-xs text-gray-600 mb-1"><b>Tài xế:</b> {truck.driver_name || 'Chưa phân công'}</p>
+                    <p className="text-xs text-gray-600 mb-1"><b>Tuyến:</b> {truck.route}</p>
+                    <p className="text-xs text-gray-600 mb-1"><b>Tốc độ:</b> <span className="text-green-600 font-semibold">{truck.speed}</span></p>
+                    <p className="text-xs text-gray-600 mb-1"><b>ETA trực tiếp:</b> <span className="text-indigo-700 font-semibold">{truck.eta_live}</span></p>
+                    <p className="text-xs text-gray-600"><b>Giao thông:</b> {truck.traffic_note}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
         </MapContainer>
+
+        {/* Thanh điều khiển Mô phỏng GPS Demo góc trái trên */}
+        {!effectiveReadOnly && selectedTruck && (
+          <div className="absolute top-3 left-3 z-[1000] bg-white/95 backdrop-blur-md px-3 py-2 rounded-lg border border-indigo-200 shadow-md flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+              <Radio size={14} className={simStatusMap[selectedTruck.trip_code]?.running ? 'text-emerald-600 animate-pulse' : 'text-indigo-500'} />
+              GPS Demo ({selectedTruck.trip_code})
+            </span>
+            <Select
+              size="small"
+              value={simSpeed}
+              onChange={setSimSpeed}
+              className="w-16"
+              disabled={Boolean(simStatusMap[selectedTruck.trip_code]?.running)}
+              options={[
+                { value: 1, label: '1x' },
+                { value: 5, label: '5x' },
+                { value: 10, label: '10x' }
+              ]}
+            />
+            {simStatusMap[selectedTruck.trip_code]?.running ? (
+              <Button
+                size="small"
+                danger
+                icon={<Square size={12} />}
+                loading={simLoading}
+                onClick={handleStopGpsSim}
+                className="font-semibold text-xs"
+              >
+                Dừng
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                type="primary"
+                icon={<Play size={12} />}
+                loading={simLoading}
+                onClick={handleStartGpsSim}
+                className="bg-emerald-600 hover:bg-emerald-700 font-semibold text-xs"
+              >
+                Chạy mô phỏng GPS
+              </Button>
+            )}
+          </div>
+        )}
 
         {/* Nhãn VietMap góc phải trên */}
         <div className="absolute top-3 right-3 z-[1000] flex items-center gap-2">
@@ -446,6 +605,8 @@ const TrackingMap = () => {
         incident={selectedIncident}
         onCancel={() => setSelectedIncident(null)}
         onResolveSuccess={handleResolveIncident}
+        onClaimCreated={loadTrackingData}
+        isReadOnly={effectiveReadOnly}
       />
     </div>
   );

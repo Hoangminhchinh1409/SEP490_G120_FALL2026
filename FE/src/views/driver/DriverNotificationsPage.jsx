@@ -10,7 +10,8 @@ import {
   Truck,
   RefreshCw,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  DollarSign
 } from "lucide-react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -78,14 +79,25 @@ export default function DriverNotificationsPage() {
   }, [fetchNotifications]);
 
   const handleMarkRead = async (id) => {
+    let previousReadTime = null;
+    // Optimistic update ngay lập tức trên UI
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (n.id === id) {
+          previousReadTime = n.read_time ?? null;
+          return { ...n, read_time: new Date().toISOString() };
+        }
+        return n;
+      })
+    );
     try {
-      // Optimistic update ngay lập tức trên UI
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, read_time: new Date().toISOString() } : n))
-      );
       await driverApi.markNotificationRead(id);
     } catch (err) {
       console.error("markNotificationRead error:", err);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read_time: previousReadTime } : n))
+      );
+      message.error(err?.message || "Không thể đánh dấu đã đọc thông báo");
     }
   };
 
@@ -139,6 +151,10 @@ export default function DriverNotificationsPage() {
         return <RefreshCw size={18} className="text-cyan-400" />;
       case "ORDER":
         return <ArrowRight size={18} className="text-indigo-400" />;
+      case "INCIDENT":
+        return <AlertCircle size={18} className="text-amber-400" />;
+      case "EXTRA_FEE":
+        return <DollarSign size={18} className="text-emerald-400" />;
       default:
         return <Bell size={18} className="text-amber-400" />;
     }
@@ -183,6 +199,7 @@ export default function DriverNotificationsPage() {
             const isRead = !!notif.read_time;
             const timeAgo = dayjs(notif.created_time).fromNow();
             const isSyncNotif = notif.target_type === "OFFLINE_SYNC" || notif.target_type === "SYNC";
+            const isShiftNotif = notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT";
 
             return (
               <div
@@ -191,6 +208,7 @@ export default function DriverNotificationsPage() {
                   if (!isRead) handleMarkRead(notif.id);
                   if (isSyncNotif) handleOpenSyncModal(notif);
                   else if (notif.target_type === "TRIP") router.push(getTripNotifHref(notif));
+                  else if (isShiftNotif) router.push("/driver/shifts");
                 }}
                 className={`p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden ${
                   isRead
@@ -233,9 +251,19 @@ export default function DriverNotificationsPage() {
                               : "text-blue-300"
                           }`}
                         >
-                          {notif.target_type === "OFFLINE_SYNC"
+                          {notif.target_type === "OFFLINE_SYNC" || notif.target_type === "SYNC"
                             ? "ĐỒNG BỘ NGOẠI TUYẾN"
-                            : notif.target_type || "Hệ thống"}
+                            : notif.target_type === "TRIP"
+                              ? "CHUYẾN XE"
+                              : notif.target_type === "INCIDENT"
+                                ? "SỰ CỐ"
+                                : notif.target_type === "EXTRA_FEE"
+                                  ? "PHỤ PHÍ"
+                                  : notif.target_type === "SHIFT" || notif.target_type === "DRIVER_SHIFT"
+                                  ? "CA LÀM VIỆC"
+                                  : notif.target_type === "ORDER"
+                                    ? "ĐƠN HÀNG"
+                                    : "HỆ THỐNG"}
                         </span>
                         {!isRead && (
                           <span
@@ -262,7 +290,7 @@ export default function DriverNotificationsPage() {
                         isRead ? "font-normal text-slate-300" : "font-bold text-white"
                       }`}
                     >
-                      {notif.message}
+                      {String(notif.message || "").replace(/^(?:\[(?:MSG\d+|ORDER:\d+|TRIP:\d+|STOP:\d+|SHIFT:\d+)\]\s*)+/g, "")}
                     </p>
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
                       <span className="flex items-center gap-1">
@@ -288,6 +316,18 @@ export default function DriverNotificationsPage() {
                           className="text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1"
                         >
                           Xem chuyến <ArrowRight size={12} />
+                        </Link>
+                      )}
+                      {isShiftNotif && (
+                        <Link
+                          href="/driver/shifts"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isRead) handleMarkRead(notif.id);
+                          }}
+                          className="text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1"
+                        >
+                          Xem lịch ca <ArrowRight size={12} />
                         </Link>
                       )}
                       {isSyncNotif && (

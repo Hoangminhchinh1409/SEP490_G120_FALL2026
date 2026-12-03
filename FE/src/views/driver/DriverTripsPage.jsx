@@ -38,6 +38,7 @@ export default function DriverTripsPage() {
   const [activeTab, setActiveTab] = useState("UPCOMING"); // 'UPCOMING', 'HISTORY', 'ALL'
 
   // Data
+  const [activeTrip, setActiveTrip] = useState(null);
   const [upcomingTrips, setUpcomingTrips] = useState([]);
   const [historyTrips, setHistoryTrips] = useState([]);
   const [historyTotal, setHistoryTotal] = useState(0);
@@ -68,6 +69,7 @@ export default function DriverTripsPage() {
 
       const upcoming =
         activeRes?.upcomingTrips || (activeRes?.trip ? [activeRes.trip] : []);
+      setActiveTrip(activeRes?.trip || upcoming[0] || null);
       setUpcomingTrips(upcoming);
 
       const history = historyRes?.trips || [];
@@ -186,27 +188,35 @@ export default function DriverTripsPage() {
   };
 
   // Filtered trips based on active tab and search
-  const filteredUpcoming = upcomingTrips.filter(
-    (t) =>
-      !searchQuery.trim() ||
-      t.trip_code?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.truck?.plate_number?.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const matchesTripSearch = (t) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const plateCandidates = [
+      t.plate_number,
+      t.truck?.plate_number,
+      t.truck_assignments?.[0]?.truck?.plate_number,
+    ]
+      .filter(Boolean)
+      .map((p) => String(p).toLowerCase());
+    return (
+      String(t.trip_code || "").toLowerCase().includes(q) ||
+      plateCandidates.some((p) => p.includes(q))
+    );
+  };
 
-  const filteredHistory = historyTrips.filter(
-    (t) =>
-      !searchQuery.trim() ||
-      t.trip_code?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.truck_assignments?.[0]?.truck?.plate_number
-        ?.toLowerCase()
-        .includes(searchQuery.toLowerCase()),
-  );
+  const filteredUpcoming = upcomingTrips.filter(matchesTripSearch);
 
-  const allTrips = [...upcomingTrips, ...historyTrips].filter(
-    (t) =>
-      !searchQuery.trim() ||
-      t.trip_code?.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const filteredHistory = historyTrips.filter(matchesTripSearch);
+
+  const allTrips = (() => {
+    const seen = new Set();
+    return [...upcomingTrips, ...historyTrips].filter((t) => {
+      const key = String(t.id ?? t.trip_code ?? "");
+      if (key && seen.has(key)) return false;
+      if (key) seen.add(key);
+      return matchesTripSearch(t);
+    });
+  })();
 
   return (
     <div className="bg-slate-900 min-h-screen text-slate-100 font-sans pb-24 relative overflow-x-hidden">
@@ -370,6 +380,9 @@ export default function DriverTripsPage() {
               const stops = t.stops || [];
               const isAssigned = t.status === "Assigned";
               const isInProgress = t.status === "In Progress";
+              const isActiveTrip = Boolean(
+                activeTrip && String(t.id) === String(activeTrip.id),
+              );
 
               return (
                 <div
@@ -379,7 +392,7 @@ export default function DriverTripsPage() {
                     setDetailModalOpen(true);
                   }}
                   className={`bg-slate-800/90 border rounded-2xl p-4 shadow-lg transition-all active:scale-[0.99] cursor-pointer ${
-                    isInProgress || idx === 0
+                    isInProgress || isActiveTrip
                       ? "border-emerald-500/50 shadow-emerald-500/10"
                       : isAssigned
                         ? "border-blue-500/50 shadow-blue-500/10"
@@ -399,7 +412,7 @@ export default function DriverTripsPage() {
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {renderStatusBadge(t.status)}
-                      {idx === 0 && (
+                      {isActiveTrip && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-sans whitespace-nowrap shrink-0">
                           Chuyến hiện tại
                         </span>
@@ -462,7 +475,7 @@ export default function DriverTripsPage() {
                     className="pt-2 border-t border-slate-700/60 flex items-center gap-2"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {idx === 0 ? (
+                    {isActiveTrip ? (
                       <>
                         <button
                           type="button"
@@ -738,7 +751,8 @@ export default function DriverTripsPage() {
             <div className="pt-3.5 mt-3 border-t border-slate-800 flex items-center gap-2">
               {selectedTrip.status !== "Completed" &&
                 selectedTrip.status !== "Cancelled" &&
-                selectedTrip.id === upcomingTrips[0]?.id && (
+                activeTrip &&
+                String(selectedTrip.id) === String(activeTrip.id) && (
                   <button
                     type="button"
                     onClick={() => handleGoToExecuteTrip(selectedTrip.id)}
@@ -753,7 +767,7 @@ export default function DriverTripsPage() {
                 type="button"
                 onClick={() => setDetailModalOpen(false)}
                 className={`py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs border border-slate-700 transition-colors ${
-                  selectedTrip.id === upcomingTrips[0]?.id ? "px-6" : "w-full"
+                  activeTrip && String(selectedTrip.id) === String(activeTrip.id) ? "px-6" : "w-full"
                 }`}
               >
                 Đóng

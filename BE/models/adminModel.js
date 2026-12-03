@@ -78,7 +78,14 @@ const getActivityLogs = async ({
       where,
       include: {
         users: {
-          select: { id: true, username: true, full_name: true, email: true, role_id: true },
+          select: {
+            id: true,
+            username: true,
+            full_name: true,
+            email: true,
+            role_id: true,
+            roles: { select: { id: true, name: true } },
+          },
         },
       },
       orderBy: { created_time: "desc" },

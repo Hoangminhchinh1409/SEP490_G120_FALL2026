@@ -8,10 +8,12 @@ import {
   Modal, 
   Form, 
   Switch, 
+  DatePicker,
   message, 
   Tooltip, 
   Popconfirm
 } from 'antd';
+import dayjs from 'dayjs';
 import { 
   Search, 
   Plus, 
@@ -26,9 +28,7 @@ import {
   Mail, 
   Phone, 
   User, 
-  Calendar,
-  Copy,
-  Link2
+  Calendar
 } from 'lucide-react';
 import { managerApi } from '../../api/managerApi';
 
@@ -47,6 +47,7 @@ export default function StaffAccountsPage() {
   const [statusTogglingId, setStatusTogglingId] = useState(null);
 
   const [form] = Form.useForm();
+  const watchedRole = Form.useWatch('role', form);
 
   // Load danh sách tài khoản
   const fetchAccounts = React.useCallback(async () => {
@@ -82,6 +83,7 @@ export default function StaffAccountsPage() {
       } catch (error) {
         if (isMounted) {
           console.error('Lỗi khi tải danh sách tài khoản:', error);
+          message.error(error?.message || 'Không thể tải danh sách tài khoản nhân viên.');
           setLoading(false);
         }
       }
@@ -104,7 +106,8 @@ export default function StaffAccountsPage() {
       form.resetFields();
       form.setFieldsValue({
         role: 'DISPATCHER',
-        status: true
+        status: true,
+        license_class: 'C'
       });
     }, 0);
   };
@@ -116,6 +119,7 @@ export default function StaffAccountsPage() {
     setIsModalOpen(true);
     setTimeout(() => {
       form.resetFields();
+      const dp = account.driver_profile || null;
       form.setFieldsValue({
         id: account.id,
         username: account.username,
@@ -123,7 +127,10 @@ export default function StaffAccountsPage() {
         email: account.email,
         phone: account.phone,
         role: account.role_id === 3 ? 'DISPATCHER': 'DRIVER',
-        status: account.status === 'ACTIVE'
+        status: account.status === 'ACTIVE',
+        license_number: dp?.license_number || undefined,
+        license_class: dp?.license_class || 'C',
+        license_expiry: dp?.license_expiry ? dayjs(dp.license_expiry) : undefined
       });
     }, 0);
   };
@@ -143,6 +150,12 @@ export default function StaffAccountsPage() {
         status: values.status ? 'ACTIVE': 'LOCKED'
       };
 
+      if (values.role === 'DRIVER') {
+        payload.license_number = values.license_number;
+        payload.license_class = values.license_class || 'C';
+        payload.license_expiry = values.license_expiry ? values.license_expiry.format('YYYY-MM-DD') : undefined;
+      }
+
       if (values.password && values.password.trim() !== '') {
         payload.password = values.password.trim();
       }
@@ -151,8 +164,8 @@ export default function StaffAccountsPage() {
         await managerApi.updateStaffAccount(selectedAccount.id, payload);
         message.success(`Cập nhật thông tin tài khoản "${values.username}" thành công!`);
       } else {
-        const res = await managerApi.createStaffAccount(payload);
-        message.success(`Đã tạo tài khoản "${values.username}" thành công! Mật khẩu khởi tạo: ${res.account?.initial_password || 'Nexlog@2026'}`);
+        await managerApi.createStaffAccount(payload);
+        message.success(`Đã tạo tài khoản "${values.username}" thành công!`);
       }
 
       setIsModalOpen(false);
@@ -235,7 +248,7 @@ export default function StaffAccountsPage() {
       )
     },
     {
-      title: 'Vai trò (Role)',
+      title: 'Vai trò',
       dataIndex: 'role_id',
       key: 'role',
       align: 'center',
@@ -249,25 +262,8 @@ export default function StaffAccountsPage() {
                 : 'bg-emerald-50 text-emerald-700 border-emerald-200'
             }`}>
               <span className={`w-1.5 h-1.5 rounded-full ${isDispatcher ? 'bg-blue-600': 'bg-emerald-600'}`}></span>
-              {isDispatcher ? 'Điều phối viên (Dispatcher)': 'Tài xế (Driver)'}
+              {isDispatcher ? 'Điều phối viên': 'Tài xế'}
             </span>
-            {isDispatcher && record.order_form_token && (
-              <Tooltip title="Sao chép liên kết đặt đơn">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const url = `${window.location.origin}/customer/order?token=${record.order_form_token}`;
-                    navigator.clipboard.writeText(url);
-                    message.success('Đã sao chép link đặt đơn của điều phối viên!');
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 hover:underline cursor-pointer font-medium bg-blue-50/50 px-2 py-0.5 rounded border border-blue-100"
-                >
-                  <Link2 className="w-3 h-3" />
-                  <span>Link đặt đơn</span>
-                </button>
-              </Tooltip>
-            )}
           </div>
         );
       }
@@ -286,7 +282,7 @@ export default function StaffAccountsPage() {
               : 'bg-rose-50 text-rose-700 border border-rose-200'
           }`}>
             {isActive ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />: <XCircle className="w-3.5 h-3.5 text-rose-600" />}
-            {isActive ? 'Hoạt động (Active)': 'Đã khóa (Locked)'}
+            {isActive ? 'Hoạt động': 'Đã khóa'}
           </span>
         );
       }
@@ -359,7 +355,7 @@ export default function StaffAccountsPage() {
             Quản lý Tài khoản Nhân viên Vận hành
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Tra cứu, cấp mới, cập nhật thông tin và quản trị trạng thái đăng nhập của Điều phối viên (Dispatcher) & Tài xế (Driver).
+            Tra cứu, cấp mới, cập nhật thông tin và quản trị trạng thái đăng nhập của Điều phối viên và Tài xế.
           </p>
         </div>
 
@@ -397,7 +393,7 @@ export default function StaffAccountsPage() {
           <span className="text-xs font-semibold text-blue-600 uppercase tracking-wider">Điều phối viên</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-blue-700">{stats.dispatchers}</span>
-            <span className="text-xs font-medium px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full">Dispatcher</span>
+            <span className="text-xs font-medium px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full">Điều phối</span>
           </div>
         </div>
 
@@ -405,7 +401,7 @@ export default function StaffAccountsPage() {
           <span className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Tài xế</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-emerald-700">{stats.drivers}</span>
-            <span className="text-xs font-medium px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full">Driver</span>
+            <span className="text-xs font-medium px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full">Tài xế</span>
           </div>
         </div>
 
@@ -418,7 +414,7 @@ export default function StaffAccountsPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Đã khóa (Locked)</span>
+          <span className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Đã khóa</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-rose-700">{stats.locked}</span>
             <Lock className="w-5 h-5 text-rose-500" />
@@ -430,7 +426,7 @@ export default function StaffAccountsPage() {
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
           <Input
-            placeholder="Tìm kiếm theo Tên, Username hoặc Email..."
+            placeholder="Tìm kiếm theo họ tên, tên đăng nhập hoặc email..."
             prefix={<Search className="w-4 h-4 text-slate-400 mr-1" />}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -612,24 +608,77 @@ export default function StaffAccountsPage() {
             <Select 
               className="rounded-xl h-10"
               options={[
-                { value: 'DISPATCHER', label: 'Điều phối viên (Dispatcher)' },
-                { value: 'DRIVER', label: 'Tài xế (Driver)' }
+                { value: 'DISPATCHER', label: 'Điều phối viên' },
+                { value: 'DRIVER', label: 'Tài xế' }
               ]}
             />
           </Form.Item>
 
-          {/* Password (Tùy chọn) */}
+          {/* Driver License Fields when role === DRIVER */}
+          {watchedRole === 'DRIVER' && (
+            <div className="bg-emerald-50/60 p-4 rounded-xl border border-emerald-200 space-y-2 mb-2">
+              <span className="font-semibold text-emerald-900 text-xs uppercase tracking-wider block">
+                Thông tin Bằng lái xe (Bắt buộc cho Tài xế)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Form.Item
+                  name="license_number"
+                  label={<span className="font-semibold text-slate-700">Số GPLX</span>}
+                  rules={[
+                    { required: true, message: 'Vui lòng nhập số GPLX' },
+                    { max: 20, message: 'Số GPLX tối đa 20 ký tự' }
+                  ]}
+                  className="mb-1"
+                >
+                  <Input placeholder="VD: GPLX-012345" maxLength={20} className="rounded-xl h-10 font-mono" />
+                </Form.Item>
+                <Form.Item
+                  name="license_class"
+                  label={<span className="font-semibold text-slate-700">Hạng bằng lái</span>}
+                  rules={[{ required: true, message: 'Vui lòng chọn hạng bằng' }]}
+                  className="mb-1"
+                >
+                  <Select
+                    className="rounded-xl h-10"
+                    options={[
+                      { value: 'B2', label: 'B2' },
+                      { value: 'C', label: 'C' },
+                      { value: 'FC', label: 'FC' }
+                    ]}
+                  />
+                </Form.Item>
+              </div>
+              <Form.Item
+                name="license_expiry"
+                label={<span className="font-semibold text-slate-700">Ngày hết hạn GPLX</span>}
+                rules={[{ required: true, message: 'Vui lòng chọn ngày hết hạn GPLX' }]}
+                className="mb-0"
+              >
+                <DatePicker className="w-full h-10 rounded-xl" format="DD/MM/YYYY" placeholder="Chọn ngày hết hạn GPLX" />
+              </Form.Item>
+            </div>
+          )}
+
+          {/* Password (Chính sách >= 8 ký tự) */}
           <Form.Item
             name="password"
             label={
               <span className="font-semibold text-slate-700">
-                {isEditMode ? 'Đặt lại mật khẩu mới (Để trống nếu không đổi)': 'Mật khẩu ban đầu (Tùy chọn)'}
+                {isEditMode ? 'Đặt lại mật khẩu mới (Để trống nếu không đổi)' : 'Mật khẩu khởi tạo (Bắt buộc)'}
               </span>
             }
-            extra={isEditMode ? null: "Nếu để trống, mật khẩu mặc định khởi tạo sẽ là: Nexlog@2026"}
+            rules={
+              isEditMode
+                ? [{ min: 8, message: 'Mật khẩu mới phải có ít nhất 8 ký tự' }]
+                : [
+                    { required: true, message: 'Vui lòng nhập mật khẩu khởi tạo' },
+                    { min: 8, message: 'Mật khẩu phải có ít nhất 8 ký tự' }
+                  ]
+            }
+            extra={isEditMode ? "Để trống nếu giữ nguyên mật khẩu hiện tại. Tối thiểu 8 ký tự nếu đổi." : "Mật khẩu phải có ít nhất 8 ký tự."}
           >
             <Input.Password 
-              placeholder={isEditMode ? "Nhập mật khẩu mới nếu muốn đổi": "Mặc định: Nexlog@2026"} 
+              placeholder={isEditMode ? "Nhập mật khẩu mới (ít nhất 8 ký tự)" : "Nhập mật khẩu ít nhất 8 ký tự"} 
               className="rounded-xl h-10"
             />
           </Form.Item>
@@ -638,61 +687,26 @@ export default function StaffAccountsPage() {
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-2">
             <div className="flex items-center justify-between">
               <div>
-                <span className="font-semibold text-slate-800 text-sm block">Trạng thái tài khoản (Status)</span>
+                <span className="font-semibold text-slate-800 text-sm block">Trạng thái tài khoản</span>
                 <Form.Item noStyle shouldUpdate={(prev, cur) => prev?.status !== cur?.status}>
                   {({ getFieldValue }) => (
                     <span className="text-xs text-slate-500">
                       {getFieldValue('status') !== false 
-                        ? 'Tài khoản đang hoạt động bình thường (ACTIVE).' 
-                        : 'Tài khoản bị KHÓA (LOCKED) — người dùng sẽ không thể đăng nhập.'}
+                        ? 'Tài khoản đang hoạt động bình thường.' 
+                        : 'Tài khoản đang bị khóa — người dùng sẽ không thể đăng nhập.'}
                     </span>
                   )}
                 </Form.Item>
               </div>
               <Form.Item name="status" valuePropName="checked" className="mb-0">
                 <Switch 
-                  checkedChildren="ACTIVE" 
-                  unCheckedChildren="LOCKED"
+                  checkedChildren="Hoạt động" 
+                  unCheckedChildren="Đã khóa"
                   className="bg-slate-300"
                 />
               </Form.Item>
             </div>
           </div>
-
-          {/* Order Form Token for Dispatcher */}
-          {isEditMode && (selectedAccount?.role_id === 3 || selectedAccount?.order_form_token) && (
-            <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-200 mt-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-1.5 text-blue-900 font-semibold text-sm">
-                    <Link2 className="w-4 h-4 text-blue-600" />
-                    <span>Mã & Liên kết đặt đơn</span>
-                  </div>
-                  <p className="text-xs text-blue-700 mt-1">
-                    Liên kết độc quyền để Điều phối viên gửi cho khách hàng tự đặt đơn. Đơn tạo qua link này sẽ tự động gán cho Điều phối viên phụ trách:
-                  </p>
-                  <div className="mt-2 p-2 bg-white rounded-lg border border-blue-100 flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs text-slate-700 truncate select-all">
-                      {typeof window !== 'undefined' ? `${window.location.origin}/customer/order?token=${selectedAccount.order_form_token || 'chua-co-token'}`: `/customer/order?token=${selectedAccount.order_form_token}`}
-                    </span>
-                    <Button 
-                      size="small"
-                      type="primary"
-                      icon={<Copy className="w-3.5 h-3.5" />}
-                      className="bg-blue-600 hover:bg-blue-500 rounded-lg text-xs shrink-0 flex items-center gap-1"
-                      onClick={() => {
-                        const url = `${window.location.origin}/customer/order?token=${selectedAccount.order_form_token}`;
-                        navigator.clipboard.writeText(url);
-                        message.success('Đã sao chép link đặt đơn thành công!');
-                      }}
-                    >
-                      Sao chép
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
         </Form>
       </Modal>
 

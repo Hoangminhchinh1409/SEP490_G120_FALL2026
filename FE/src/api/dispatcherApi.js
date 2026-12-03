@@ -2,19 +2,20 @@ import { fetchWithAuth } from './apiClient';
 
 export const dispatcherApi = {
   // --- 1. Fleet & Drivers & Vendors ---
-  getTrucks: async () => {
+  getTrucks: async ({ throwOnError = false } = {}) => {
     try {
-      const data = await fetchWithAuth('/fleet/trucks');
+      const data = await fetchWithAuth('/dispatcher/fleet/trucks');
       return data.trucks || [];
     } catch (error) {
       console.warn('dispatcherApi.getTrucks warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
 
   createTruck: async (truckData) => {
     try {
-      const data = await fetchWithAuth('/fleet/trucks', {
+      const data = await fetchWithAuth('/dispatcher/fleet/trucks', {
         method: 'POST',
         body: JSON.stringify(truckData)
       });
@@ -27,7 +28,7 @@ export const dispatcherApi = {
 
   updateTruck: async (id, updateData) => {
     try {
-      const data = await fetchWithAuth(`/fleet/trucks/${id}`, {
+      const data = await fetchWithAuth(`/dispatcher/fleet/trucks/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(updateData)
       });
@@ -38,19 +39,20 @@ export const dispatcherApi = {
     }
   },
 
-  getDrivers: async () => {
+  getDrivers: async ({ throwOnError = false } = {}) => {
     try {
-      const data = await fetchWithAuth('/fleet/drivers');
+      const data = await fetchWithAuth('/dispatcher/fleet/drivers');
       return data.drivers || [];
     } catch (error) {
       console.warn('dispatcherApi.getDrivers warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
 
   updateDriver: async (id, updateData) => {
     try {
-      const data = await fetchWithAuth(`/fleet/drivers/${id}`, {
+      const data = await fetchWithAuth(`/dispatcher/fleet/drivers/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(updateData)
       });
@@ -61,12 +63,13 @@ export const dispatcherApi = {
     }
   },
 
-  getVendors: async () => {
+  getVendors: async ({ throwOnError = false } = {}) => {
     try {
-      const data = await fetchWithAuth('/fleet/vendors');
+      const data = await fetchWithAuth('/dispatcher/fleet/vendors');
       return data.vendors || [];
     } catch (error) {
       console.warn('dispatcherApi.getVendors warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
@@ -74,7 +77,7 @@ export const dispatcherApi = {
   // --- 2. Locations ---
   getLocations: async () => {
     try {
-      const data = await fetchWithAuth('/locations');
+      const data = await fetchWithAuth('/dispatcher/locations');
       return data.locations || [];
     } catch (error) {
       console.warn('dispatcherApi.getLocations warn:', error?.message);
@@ -84,7 +87,7 @@ export const dispatcherApi = {
 
   getAlsWarehouses: async () => {
     try {
-      const data = await fetchWithAuth('/locations?als_only=true');
+      const data = await fetchWithAuth('/dispatcher/locations?als_only=true');
       return data.locations || [];
     } catch (error) {
       console.warn('dispatcherApi.getAlsWarehouses warn:', error?.message);
@@ -94,7 +97,7 @@ export const dispatcherApi = {
 
   createLocation: async (locationData) => {
     try {
-      const data = await fetchWithAuth('/locations', {
+      const data = await fetchWithAuth('/dispatcher/locations', {
         method: 'POST',
         body: JSON.stringify(locationData)
       });
@@ -107,7 +110,7 @@ export const dispatcherApi = {
 
   updateLocation: async (id, locationData) => {
     try {
-      const data = await fetchWithAuth(`/locations/${id}`, {
+      const data = await fetchWithAuth(`/dispatcher/locations/${id}`, {
         method: 'PUT',
         body: JSON.stringify(locationData)
       });
@@ -120,7 +123,7 @@ export const dispatcherApi = {
 
   deleteLocation: async (id) => {
     try {
-      const data = await fetchWithAuth(`/locations/${id}`, {
+      const data = await fetchWithAuth(`/dispatcher/locations/${id}`, {
         method: 'DELETE'
       });
       return data;
@@ -133,7 +136,7 @@ export const dispatcherApi = {
   // --- 3. Transport Contracts ---
   getContracts: async () => {
     try {
-      const data = await fetchWithAuth('/contracts');
+      const data = await fetchWithAuth('/dispatcher/contracts');
       return data.contracts || [];
     } catch (error) {
       console.warn('dispatcherApi.getContracts warn:', error?.message);
@@ -143,7 +146,7 @@ export const dispatcherApi = {
 
   getOrderDocumentsBundle: async () => {
     try {
-      const data = await fetchWithAuth('/contracts/documents-bundle');
+      const data = await fetchWithAuth('/dispatcher/contracts/documents-bundle');
       return data.documents_bundle || [];
     } catch (error) {
       console.warn('dispatcherApi.getOrderDocumentsBundle warn:', error?.message);
@@ -153,7 +156,7 @@ export const dispatcherApi = {
 
   createContract: async (contractData) => {
     try {
-      const data = await fetchWithAuth('/contracts', {
+      const data = await fetchWithAuth('/dispatcher/contracts', {
         method: 'POST',
         body: JSON.stringify(contractData)
       });
@@ -166,7 +169,7 @@ export const dispatcherApi = {
 
   getCustomers: async () => {
     try {
-      const data = await fetchWithAuth('/customers');
+      const data = await fetchWithAuth('/dispatcher/customers');
       return data.customers || [];
     } catch (error) {
       console.warn('dispatcherApi.getCustomers warn:', error?.message);
@@ -175,19 +178,20 @@ export const dispatcherApi = {
   },
 
   // --- 4. Trips & Planning ---
-  getTrips: async () => {
+  getTrips: async ({ throwOnError = false } = {}) => {
     try {
-      const data = await fetchWithAuth('/trips');
+      const data = await fetchWithAuth('/dispatcher/trips');
       return data.trips || [];
     } catch (error) {
       console.warn('dispatcherApi.getTrips warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
 
   createTrip: async (tripData) => {
     try {
-      const data = await fetchWithAuth('/trips', {
+      const data = await fetchWithAuth('/dispatcher/trips', {
         method: 'POST',
         body: JSON.stringify(tripData)
       });
@@ -200,7 +204,7 @@ export const dispatcherApi = {
 
   updateTripStatus: async (id, status) => {
     try {
-      const data = await fetchWithAuth(`/trips/${id}/status`, {
+      const data = await fetchWithAuth(`/dispatcher/trips/${id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status })
       });
@@ -213,7 +217,7 @@ export const dispatcherApi = {
 
   getTripReplay: async (id) => {
     try {
-      const data = await fetchWithAuth(`/trips/${id}/replay`);
+      const data = await fetchWithAuth(`/dispatcher/trips/${id}/replay`);
       return data;
     } catch (error) {
       console.warn('dispatcherApi.getTripReplay warn:', error?.message);
@@ -221,19 +225,20 @@ export const dispatcherApi = {
     }
   },
 
-  getIncidents: async () => {
+  getIncidents: async ({ throwOnError = false } = {}) => {
     try {
-      const data = await fetchWithAuth('/incidents');
+      const data = await fetchWithAuth('/dispatcher/incidents');
       return data.incidents || [];
     } catch (error) {
       console.warn('dispatcherApi.getIncidents warn:', error?.message);
+      if (throwOnError) throw error;
       return [];
     }
   },
 
   createIncident: async (incidentData) => {
     try {
-      const data = await fetchWithAuth('/incidents', {
+      const data = await fetchWithAuth('/dispatcher/incidents', {
         method: 'POST',
         body: JSON.stringify(incidentData)
       });
@@ -251,13 +256,59 @@ export const dispatcherApi = {
           ? statusOrPayload
           : { status: statusOrPayload };
 
-      const data = await fetchWithAuth(`/incidents/${id}/status`, {
+      const data = await fetchWithAuth(`/dispatcher/incidents/${id}/status`, {
         method: 'PATCH',
         body: JSON.stringify(bodyPayload)
       });
       return data.incident;
     } catch (error) {
       console.error('dispatcherApi.updateIncidentStatus error:', error);
+      throw error;
+    }
+  },
+
+  createClaim: async (claimData) => {
+    try {
+      const data = await fetchWithAuth('/dispatcher/claims', {
+        method: 'POST',
+        body: JSON.stringify(claimData)
+      });
+      return data;
+    } catch (error) {
+      console.error('dispatcherApi.createClaim error:', error);
+      throw error;
+    }
+  },
+
+  getClaims: async () => {
+    try {
+      const data = await fetchWithAuth('/dispatcher/claims');
+      return data;
+    } catch (error) {
+      console.error('dispatcherApi.getClaims error:', error);
+      throw error;
+    }
+  },
+
+  getClaimById: async (id) => {
+    try {
+      const data = await fetchWithAuth(`/dispatcher/claims/${id}`);
+      return data.claim;
+    } catch (error) {
+      console.error('dispatcherApi.getClaimById error:', error);
+      throw error;
+    }
+  },
+
+  recordClaimCall: async (id, payload) => {
+    try {
+      const data = await fetchWithAuth(`/dispatcher/claims/${id}/record-call`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return data;
+    } catch (error) {
+      console.error('dispatcherApi.recordClaimCall error:', error);
       throw error;
     }
   },
@@ -304,25 +355,11 @@ export const dispatcherApi = {
       return baseKpi;
     } catch (error) {
       console.warn('dispatcherApi.getDashboardStats warn:', error?.message);
-      return null;
-    }
-  },
-
-  // --- 6. AI Document Agent ---
-  extractOrderDocument: async ({ fileBase64, mimeType, fileName, textContent }) => {
-    try {
-      const data = await fetchWithAuth('/ai/extract-order-document', {
-        method: 'POST',
-        body: JSON.stringify({ fileBase64, mimeType, fileName, textContent })
-      });
-      return data.extractedData;
-    } catch (error) {
-      console.error('dispatcherApi.extractOrderDocument error:', error);
       throw error;
     }
   },
 
-  // --- 7. VRPTW Engine (Vehicle Routing Problem with Time Windows & Hanoi Truck Ban) ---
+  // --- 6. VRPTW Engine (Vehicle Routing Problem with Time Windows & Hanoi Truck Ban) ---
   optimizeMultiStopRoute: async ({ stops, startTime, truckPayloadKg, avoidTruckBan }) => {
     try {
       const data = await fetchWithAuth('/dispatcher/trips/optimize-vrptw', {
@@ -334,5 +371,77 @@ export const dispatcherApi = {
       console.error('dispatcherApi.optimizeMultiStopRoute error:', error);
       throw error;
     }
+  },
+
+  // --- 7. Mô phỏng GPS Demo (ghi thật vào trucks & trip_track_points) ---
+  startGpsSimulation: async (tripId, { speed_multiplier = 1, polyline = null } = {}) => {
+    return fetchWithAuth(`/dispatcher/trips/${encodeURIComponent(tripId)}/gps-simulate/start`, {
+      method: 'POST',
+      body: JSON.stringify({ speed_multiplier, polyline })
+    });
+  },
+
+  stopGpsSimulation: async (tripId) => {
+    return fetchWithAuth(`/dispatcher/trips/${encodeURIComponent(tripId)}/gps-simulate/stop`, {
+      method: 'POST'
+    });
+  },
+
+  getGpsSimulationStatus: async () => {
+    try {
+      const data = await fetchWithAuth('/dispatcher/trips/gps-simulate/status');
+      return Array.isArray(data?.simulations) ? data.simulations : [];
+    } catch {
+      return [];
+    }
+  },
+
+  // --- 8. Duyệt phụ phí tài xế đề xuất (BUG-ITD-07) ---
+  getExtraFees: async (status = '') => {
+    try {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+      const data = await fetchWithAuth(`/dispatcher/extra-fees${qs}`);
+      return data.extra_fees || [];
+    } catch (error) {
+      console.warn('dispatcherApi.getExtraFees warn:', error?.message);
+      return [];
+    }
+  },
+
+  reviewExtraFee: async (id, action, note = '') => {
+    try {
+      return await fetchWithAuth(`/dispatcher/extra-fees/${id}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action, note })
+      });
+    } catch (error) {
+      console.error('dispatcherApi.reviewExtraFee error:', error);
+      throw error;
+    }
+  },
+
+  // --- 9. Thông báo hệ thống Điều phối viên ---
+  getNotifications: async (limit = 40) => {
+    try {
+      const data = await fetchWithAuth(`/dispatcher/notifications?limit=${limit}`);
+      return {
+        notifications: Array.isArray(data?.notifications) ? data.notifications : [],
+        unreadCount: Number(data?.unreadCount || 0)
+      };
+    } catch {
+      return { notifications: [], unreadCount: 0 };
+    }
+  },
+
+  markNotificationRead: async (id) => {
+    return await fetchWithAuth(`/dispatcher/notifications/${id}/read`, {
+      method: 'PATCH'
+    });
+  },
+
+  markAllNotificationsRead: async () => {
+    return await fetchWithAuth('/dispatcher/notifications/read-all', {
+      method: 'PATCH'
+    });
   }
 };

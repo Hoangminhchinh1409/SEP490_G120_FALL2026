@@ -75,7 +75,7 @@ const login = async (identifier, password) => {
     throw error;
   }
 
-  if (user.status !== "ACTIVE") {
+  if (String(user.status || "").trim().toUpperCase() !== "ACTIVE") {
     const error = new Error(
       "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản lý hoặc Quản trị viên.",
     );
@@ -339,7 +339,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
       "Mật khẩu mới phải có ít nhất 8 ký tự và khác mật khẩu cũ.",
     );
     error.statusCode = 400;
-    error.code = "";
+    error.code = "MSG59";
     throw error;
   }
 
@@ -355,7 +355,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
       "Mật khẩu mới phải có ít nhất 8 ký tự và khác mật khẩu cũ.",
     );
     error.statusCode = 400;
-    error.code = "";
+    error.code = "MSG59";
     throw error;
   }
 
@@ -374,7 +374,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   if (!isCurrentPasswordValid) {
     const error = new Error("Mật khẩu hiện tại không đúng.");
     error.statusCode = 400;
-    error.code = "";
+    error.code = "MSG58";
     throw error;
   }
 

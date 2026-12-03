@@ -1,16 +1,58 @@
-import { fetchWithoutAuth } from './apiClient';
+import { fetchWithAuth, fetchWithoutAuth } from './apiClient';
+
+const ORDERS_CACHE_TTL_MS = 15000;
+const ordersCache = new Map();
+const inFlightOrdersRequests = new Map();
+
+const getOrdersCacheKey = (params = {}) =>
+  params?.dispatcher_id ? `disp_${params.dispatcher_id}` : 'all';
+
+const invalidateOrdersCache = () => {
+  ordersCache.clear();
+};
 
 export const orderApi = {
-  // 1. Lấy danh sách toàn bộ đơn hàng từ Backend Supabase (hỗ trợ lọc theo dispatcher_id)
+  invalidateOrdersCache,
+
+  getCachedOrders: (params = {}) => {
+    const entry = ordersCache.get(getOrdersCacheKey(params));
+    return entry ? entry.orders : null;
+  },
+
+  // 1. Lấy danh sách toàn bộ đơn hàng từ Backend Supabase (có cache ngắn hạn & chống gọi trùng)
   getAllOrders: async (params = {}) => {
-    try {
-      const queryStr = params?.dispatcher_id ? `?dispatcher_id=${params.dispatcher_id}` : '';
-      const data = await fetchWithoutAuth(`/orders${queryStr}`);
-      return data.orders || [];
-    } catch (error) {
-      console.error('orderApi.getAllOrders Error:', error);
-      throw error;
+    const cacheKey = getOrdersCacheKey(params);
+    const force = Boolean(params?.force);
+    const silent = Boolean(params?.silent);
+    const cached = ordersCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.updatedAt < ORDERS_CACHE_TTL_MS) {
+      return cached.orders;
     }
+
+    if (inFlightOrdersRequests.has(cacheKey)) {
+      return inFlightOrdersRequests.get(cacheKey);
+    }
+
+    const requestPromise = (async () => {
+      try {
+        const queryStr = params?.dispatcher_id ? `?dispatcher_id=${params.dispatcher_id}` : '';
+        const fetchOpts = params?.signal ? { signal: params.signal } : {};
+        const data = await fetchWithAuth(`/orders${queryStr}`, fetchOpts);
+        const orders = data.orders || [];
+        ordersCache.set(cacheKey, { orders, updatedAt: Date.now() });
+        return orders;
+      } catch (error) {
+        if (!silent && error?.name !== 'AbortError') {
+          console.warn('orderApi.getAllOrders warn:', error?.message || error);
+        }
+        throw error;
+      } finally {
+        inFlightOrdersRequests.delete(cacheKey);
+      }
+    })();
+
+    inFlightOrdersRequests.set(cacheKey, requestPromise);
+    return requestPromise;
   },
 
   // 2. Khách hàng gửi yêu cầu tư vấn & báo giá từ Homepage
@@ -20,6 +62,7 @@ export const orderApi = {
         method: 'POST',
         body: JSON.stringify(orderData)
       });
+      invalidateOrdersCache();
       return data.order;
     } catch (error) {
       console.error('orderApi.createConsultationOrder Error:', error);
@@ -30,10 +73,11 @@ export const orderApi = {
   // 3. Điều phối viên tạo đơn trực tiếp
   createDirectOrder: async (orderData) => {
     try {
-      const data = await fetchWithoutAuth('/orders', {
+      const data = await fetchWithAuth('/orders', {
         method: 'POST',
         body: JSON.stringify(orderData)
       });
+      invalidateOrdersCache();
       return data.order;
     } catch (error) {
       console.error('orderApi.createDirectOrder Error:', error);
@@ -50,9 +94,16 @@ export const orderApi = {
           agreed_price: agreedPrice,
           adjustment_reason: adjustmentReason,
           proposed_vehicle_type: extraOptions.proposed_vehicle_type || null,
-          vehicle_analysis_note: extraOptions.vehicle_analysis_note || null
+          vehicle_analysis_note: extraOptions.vehicle_analysis_note || null,
+          ...(extraOptions.request_split_trucks !== undefined
+            ? { request_split_trucks: Boolean(extraOptions.request_split_trucks) }
+            : {}),
+          ...(extraOptions.split_details !== undefined
+            ? { split_details: extraOptions.split_details }
+            : {})
         })
       });
+      invalidateOrdersCache();
       return data;
     } catch (error) {
       console.error('orderApi.updateAgreedPrice Error:', error);
@@ -67,6 +118,7 @@ export const orderApi = {
         method: 'PATCH',
         body: JSON.stringify({ agreed_price: agreedPrice })
       });
+      invalidateOrdersCache();
       return data.order;
     } catch (error) {
       console.error('orderApi.confirmOrder Error:', error);
@@ -80,6 +132,7 @@ export const orderApi = {
       const data = await fetchWithoutAuth(`/orders/${orderId}/assign`, {
         method: 'POST'
       });
+      invalidateOrdersCache();
       return data.order;
     } catch (error) {
       console.error('orderApi.assignTrip Error:', error);
@@ -89,38 +142,111 @@ export const orderApi = {
 
   // 7. Hủy đơn hàng (chuyển sang CANCELLED)
   cancelOrder: async (orderId, { cancellation_reason, cancellation_fee }) => {
-    try {
-      const data = await fetchWithoutAuth(`/orders/${orderId}/cancel`, {
-        method: 'POST',
-        body: JSON.stringify({ cancellation_reason, cancellation_fee })
-      });
-      return data.order;
-    } catch (error) {
-      console.warn('orderApi.cancelOrder API note:', error);
-      return { id: orderId, status: 'CANCELLED', cancellation_reason, cancellation_fee };
-    }
+    const data = await fetchWithoutAuth(`/orders/${orderId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ cancellation_reason, cancellation_fee })
+    });
+    invalidateOrdersCache();
+    return data.order;
   },
 
   // 8. Đóng đơn hàng (chuyển sang CLOSED)
-  closeOrder: async (orderId) => {
+  closeOrder: async (orderId, payload = {}) => {
     try {
       const data = await fetchWithoutAuth(`/orders/${orderId}/close`, {
-        method: 'POST'
+        method: 'POST',
+        body: JSON.stringify(payload)
       });
+      invalidateOrdersCache();
       return data.order;
     } catch (error) {
-      console.warn('orderApi.closeOrder API note:', error);
-      return { id: orderId, status: 'CLOSED' };
+      console.error('orderApi.closeOrder Error:', error);
+      throw error;
+    }
+  },
+
+  // 8b. Điều tài xế chở hàng bị từ chối về Kho ALS hoặc xác nhận đã hạ hàng tại kho ALS & đóng đơn
+  redirectToAlsWarehouse: async (orderId, { location_id = null, warehouse_name = '', close_immediately = false, note = '' } = {}) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/redirect-warehouse`, {
+      method: 'POST',
+      body: JSON.stringify({
+        location_id,
+        warehouse_name,
+        close_immediately,
+        note
+      })
+    });
+    return data;
+  },
+
+  // 8b.1 Chuyển đơn sang Tắc thông quan / Lưu kho chờ bổ sung chứng từ (+ tùy chọn rút xe về & ghi nhận phụ phí)
+  putOrderOnCustomsHold: async (orderId, payload = {}) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/customs-hold`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    return data;
+  },
+
+  // 8b.2 Tiếp tục đơn sau khi thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới)
+  resumeOrderFromHold: async (orderId, payload = {}) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/resume-from-hold`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    return data;
+  },
+
+  // 8c. Lấy danh sách hệ thống kho ALS
+  getAlsWarehouses: async () => {
+    try {
+      const data = await fetchWithoutAuth('/orders/public-locations');
+      return data.locations || [];
+    } catch (error) {
+      console.warn('orderApi.getAlsWarehouses fallback:', error);
+      return [];
     }
   },
 
   // 9. Khách hàng: Lấy chi tiết đơn hàng qua Token bí mật gửi qua Gmail
-  getOrderByToken: async (token) => {
+  // scope='documents': bản rút gọn cho trang nộp chứng từ (BE bỏ truy vấn sự cố / bồi thường)
+  getOrderByToken: async (token, view = 'portal', { silent = false, scope = '' } = {}) => {
     try {
-      const data = await fetchWithoutAuth(`/orders/customer-view/${token}`);
+      const scopeQuery = scope ? `&scope=${encodeURIComponent(scope)}` : '';
+      const data = await fetchWithoutAuth(`/orders/customer-view/${encodeURIComponent(token)}?view=${encodeURIComponent(view)}${scopeQuery}`);
       return data.order;
     } catch (error) {
-      console.error('orderApi.getOrderByToken Error:', error);
+      if (!silent) {
+        console.error('orderApi.getOrderByToken Error:', error);
+      }
+      throw error;
+    }
+  },
+
+  // 9b. Khách hàng: Tra cứu đơn hàng 2FA + Captcha tại Trang chủ (Mã đơn + SĐT/Email - BR-24)
+  // Trả về { order } — chỉ trạng thái và mốc hành trình (BR-24)
+  publicQuickLookupOrder: async ({ order_code, contact, captcha_code, captcha_token }) => {
+    try {
+      const data = await fetchWithoutAuth('/orders/public-quick-lookup', {
+        method: 'POST',
+        body: JSON.stringify({ order_code, contact, captcha_code, captcha_token })
+      });
+      return { order: data.order };
+    } catch (error) {
+      console.error('orderApi.publicQuickLookupOrder Error:', error);
+      throw error;
+    }
+  },
+
+  // 9b. Khách hàng: Gửi link trang theo dõi (có ô khiếu nại) về email đã lưu, dùng vé do tra cứu nhanh cấp
+  requestTrackingLinkEmail: async (ticket) => {
+    try {
+      return await fetchWithoutAuth('/orders/public-lookup/tracking-link', {
+        method: 'POST',
+        body: JSON.stringify({ ticket })
+      });
+    } catch (error) {
+      console.error('orderApi.requestTrackingLinkEmail Error:', error);
       throw error;
     }
   },
@@ -149,6 +275,47 @@ export const orderApi = {
       return data;
     } catch (error) {
       console.error('orderApi.customerUploadDocuments Error:', error);
+      throw error;
+    }
+  },
+
+  // 11a. Khách hàng: Gửi yêu cầu bồi thường thiệt hại hàng hóa từ Tracking Page (BR-59)
+  submitGuestClaim: async (token, payload) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/customer-claim/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return data;
+    } catch (error) {
+      console.error('orderApi.submitGuestClaim Error:', error);
+      throw error;
+    }
+  },
+
+  // 11b. Khách hàng: Xác nhận đã nhận tiền bồi thường trên Tracking Page (BF-04)
+  confirmGuestClaimPayment: async (token, claimId) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/customer-confirm-claim/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        body: JSON.stringify({ claim_id: claimId })
+      });
+      return data;
+    } catch (error) {
+      console.error('orderApi.confirmGuestClaimPayment Error:', error);
+      throw error;
+    }
+  },
+
+  // Khách bổ sung hồ sơ bồi thường (nội dung + ảnh) khi hồ sơ còn chờ thẩm định
+  supplementGuestClaim: async (token, claimId, payload) => {
+    try {
+      return await fetchWithoutAuth(
+        `/orders/customer-claim/${encodeURIComponent(token)}/${encodeURIComponent(claimId)}/supplement`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+    } catch (error) {
+      console.error('orderApi.supplementGuestClaim Error:', error);
       throw error;
     }
   },
@@ -195,6 +362,20 @@ export const orderApi = {
     }
   },
 
+  // 14a. Khách hàng: Tải lên tệp hợp đồng đã ký (PDF) qua token công khai
+  customerUploadContractFile: async (token, payload) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/public/${encodeURIComponent(token)}/contract-file`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return data;
+    } catch (error) {
+      console.error('orderApi.customerUploadContractFile Error:', error);
+      throw error;
+    }
+  },
+
   // 14b. Gửi email hợp đồng vận tải chính thức kèm điều khoản bổ sung & thông tin điều chỉnh cho khách hàng
   sendContractToCustomer: async (orderId, { custom_terms = [], contract_details = {}, pdf_base64 = null } = {}) => {
     try {
@@ -214,7 +395,7 @@ export const orderApi = {
     try {
       const data = await fetchWithoutAuth(`/orders/${orderId}/hardcopy-contract`, {
         method: 'PATCH',
-        body: JSON.stringify({ received, notes, postal_code })
+        body: JSON.stringify({ received, notes, received_notes: notes, postal_code })
       });
       return data;
     } catch (error) {
@@ -275,5 +456,30 @@ export const orderApi = {
     } catch (error) {
       return [];
     }
+  },
+
+  // 18. Khách hàng: Lấy mã Captcha cho tra cứu nhanh đơn hàng trên Trang chủ (Public)
+  getPublicCaptcha: async () => {
+    return fetchWithoutAuth('/orders/public-captcha');
+  },
+
+  // 21. Điều phối viên: Cập nhật trạng thái đơn hàng đã giao Vendor thủ công (BF-02/BF-03)
+  updateVendorOrderStatus: async (orderId, payload) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/vendor-status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+    invalidateOrdersCache();
+    return data;
+  },
+
+  // 22. Điều phối viên: Ghi nhận phụ phí phát sinh vào đơn hàng (BR-11/BR-23)
+  addOrderExtraFee: async (orderId, payload) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/extra-fees`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    invalidateOrdersCache();
+    return data;
   }
 };

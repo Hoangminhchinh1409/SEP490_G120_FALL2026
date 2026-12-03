@@ -1,15 +1,18 @@
 import { fetchWithAuth } from './apiClient';
 
+const getCurrentMonthPeriod = () =>
+  new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+
 export const managerApi = {
   // 1. Thống kê Dashboard (Screen 16: Hybrid BI Overview)
-  getDashboardStats: async (period = '2026-10', options = {}) => {
+  getDashboardStats: async (period = getCurrentMonthPeriod(), options = {}) => {
     try {
       const params = new URLSearchParams({ period: period || 'ALL' });
       if (options?.refresh) params.set('refresh', '1');
       const data = await fetchWithAuth(`/manager/dashboard/overview?${params.toString()}`);
       return data;
     } catch (error) {
-      console.error('managerApi.getDashboardStats Error:', error);
+      console.warn('managerApi.getDashboardStats Notice:', error.message || error);
       throw error;
     }
   },
@@ -25,9 +28,23 @@ export const managerApi = {
       const data = await fetchWithAuth(url);
       return data;
     } catch (error) {
-      console.error('managerApi.getDriverPerformance Error:', error);
+      console.warn('managerApi.getDriverPerformance Notice:', error.message || error);
       throw error;
     }
+  },
+
+  // Bảng lương tài xế nháp (thử nghiệm — SRS_PLAN G49)
+  getDriverPayroll: async (period, options = {}) => {
+    const params = new URLSearchParams({ period });
+    if (options?.refresh) params.set('refresh', '1');
+    return fetchWithAuth(`/manager/payroll?${params.toString()}`);
+  },
+
+  updatePayrollPolicy: async (policy) => {
+    return fetchWithAuth('/manager/payroll/policy', {
+      method: 'PUT',
+      body: JSON.stringify({ policy })
+    });
   },
 
   // 2. Lấy danh sách đội xe & tài xế
@@ -50,7 +67,7 @@ export const managerApi = {
       });
       return data;
     } catch (error) {
-      console.error('managerApi.createDriver Error:', error);
+      if (!error?.status || error.status >= 500) console.error('managerApi.createDriver Error:', error);
       throw error;
     }
   },
@@ -87,6 +104,23 @@ export const managerApi = {
       return data;
     } catch (error) {
       console.error('managerApi.reassignOrder Error:', error);
+      throw error;
+    }
+  },
+
+  // Dữ liệu báo cáo đơn đã giao thành công (xuất Excel cho kế toán). from/to: "YYYY-MM-DD"
+  getDeliveredOrdersReport: async ({ from, to, dispatcherId } = {}) => {
+    const params = new URLSearchParams();
+    if (from && to) {
+      params.set('from', from);
+      params.set('to', to);
+    }
+    if (dispatcherId) params.set('dispatcher_id', String(dispatcherId));
+    const qs = params.toString();
+    try {
+      return await fetchWithAuth(`/manager/orders/delivered-report${qs ? `?${qs}` : ''}`);
+    } catch (error) {
+      console.error('managerApi.getDeliveredOrdersReport Error:', error);
       throw error;
     }
   },
@@ -238,19 +272,6 @@ export const managerApi = {
     }
   },
 
-  sendIncidentEmail: async (id, payload) => {
-    try {
-      const data = await fetchWithAuth(`/manager/incidents/${id}/send-email`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.sendIncidentEmail Error:', error);
-      throw error;
-    }
-  },
-
   closeIncidentCase: async (id, payload) => {
     try {
       const data = await fetchWithAuth(`/manager/incidents/${id}/close`, {
@@ -264,73 +285,12 @@ export const managerApi = {
     }
   },
 
-  closeIncident: async (id, payload) => {
-    try {
-      // Gọi endpoint chuẩn POST close
-      const data = await fetchWithAuth(`/manager/incidents/${id}/close`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      return data;
-    } catch (error) {
-      // Fallback nếu server chỉ nhận POST resolve
-      return managerApi.resolveIncident(id, payload);
-    }
-  },
-
-  getClaims: async () => {
-    try {
-      const data = await fetchWithAuth('/manager/claims');
-      return data;
-    } catch (error) {
-      console.error('managerApi.getClaims Error:', error);
-      throw error;
-    }
-  },
-
-  decideClaim: async (id, { action, comment }) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}/decide`, {
-        method: 'POST',
-        body: JSON.stringify({ action, comment })
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.decideClaim Error:', error);
-      throw error;
-    }
-  },
-
   getTripReplay: async (tripId) => {
     try {
       const data = await fetchWithAuth(`/manager/trips/${tripId}/replay`);
       return data;
     } catch (error) {
-      console.error('managerApi.getTripReplay Error:', error);
-      throw error;
-    }
-  },
-
-  // Legacy approval aliases
-  getApprovals: async () => {
-    try {
-      const data = await fetchWithAuth('/manager/claims');
-      return data;
-    } catch (error) {
-      console.error('managerApi.getApprovals Error:', error);
-      throw error;
-    }
-  },
-
-  decideApproval: async (id, { action, reason, note }) => {
-    try {
-      const data = await fetchWithAuth(`/manager/claims/${id}/decide`, {
-        method: 'POST',
-        body: JSON.stringify({ action, comment: reason || note })
-      });
-      return data;
-    } catch (error) {
-      console.error('managerApi.decideApproval Error:', error);
+      console.warn('managerApi.getTripReplay warn:', error?.message);
       throw error;
     }
   },
@@ -491,6 +451,32 @@ export const managerApi = {
       return data;
     } catch (error) {
       console.error('managerApi.deleteTruck Error:', error);
+      throw error;
+    }
+  },
+
+  // Cập nhật số km trên đồng hồ / chu kỳ bảo dưỡng của xe
+  updateTruckOdometer: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/trucks/${id}/odometer`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) console.error('managerApi.updateTruckOdometer Error:', error);
+      throw error;
+    }
+  },
+
+  // Ghi nhận một lần bảo dưỡng đã hoàn thành
+  recordTruckMaintenance: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/trucks/${id}/maintenance`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) console.error('managerApi.recordTruckMaintenance Error:', error);
       throw error;
     }
   },

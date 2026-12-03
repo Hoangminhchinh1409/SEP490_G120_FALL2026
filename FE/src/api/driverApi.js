@@ -1,5 +1,10 @@
 import { fetchWithAuth } from "./apiClient";
-import { enqueueAction, getPendingActions, clearOfflineQueue } from "../utils/offlineQueue";
+import {
+  enqueueAction,
+  getPendingActions,
+  clearOfflineQueue,
+  removeActionsByClientIds,
+} from "../utils/offlineQueue";
 
 // ==========================================
 // 1. OFFLINE STORAGE QUEUE
@@ -114,11 +119,31 @@ export const driverApi = {
     });
   },
 
+  // Báo hàng chưa thông quan tại điểm lấy hàng (BF-03: CUSTOMS_HOLD)
+  reportCustomsHold: async (tripId, stopId, holdData = {}) => {
+    return await fetchWithAuth(`/driver/trips/${tripId}/stops/${stopId}/customs-hold`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...holdData,
+        clientActionId: holdData.clientActionId || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID(): undefined),
+        phoneTime: holdData.phoneTime || new Date().toISOString()
+      })
+    });
+  },
+
   // Đề xuất phụ phí phát sinh
   proposeExtraFee: async (tripId, feeData) => {
     return await fetchWithAuth(`/driver/trips/${tripId}/extra-fees`, {
       method: "POST",
       body: JSON.stringify(feeData)
+    });
+  },
+
+  // Gửi tọa độ GPS thực tế từ thiết bị lên hệ thống để đồng bộ bản đồ theo dõi
+  sendDeviceGps: async (gpsPayload) => {
+    return await fetchWithAuth("/driver/gps", {
+      method: "POST",
+      body: JSON.stringify(gpsPayload)
     });
   },
 
@@ -208,7 +233,16 @@ export const driverApi = {
         method: "POST",
         body: JSON.stringify({ actions: pendingActions })
       });
-      await clearOfflineActions();
+      if (Number(res?.failedCount || 0) > 0) {
+        const succeededIds = Array.isArray(res?.results)
+          ? res.results.filter((r) => r.status === "SUCCESS").map((r) => r.actionId)
+          : [];
+        if (succeededIds.length > 0) {
+          await removeActionsByClientIds(succeededIds);
+        }
+      } else {
+        await clearOfflineActions();
+      }
       return res;
     } catch (err) {
       console.error("Error flushing offline queue:", err);
