@@ -16,7 +16,6 @@ export function OrderVehicleRecommendationBox({
   vehicleAnalysisNote,
   setVehicleAnalysisNote,
   onOpen3DModal,
-  onOpenSplitModal,
   isClosed,
   isLocked
 }) {

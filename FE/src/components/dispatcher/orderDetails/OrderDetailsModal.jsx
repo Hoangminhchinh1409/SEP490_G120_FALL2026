@@ -16,7 +16,6 @@ import { orderApi } from '../../../api/orderApi';
 const CancelOrderModal = dynamic(() => import('./CancelOrderModal'), { ssr: false });
 const DocumentAssistantDrawer = dynamic(() => import('./DocumentAssistantDrawer'), { ssr: false });
 const LoadPlan3DModal = dynamic(() => import('../loadPlan/LoadPlan3DModal'), { ssr: false });
-const SplitOrderModal = dynamic(() => import('./SplitOrderModal'), { ssr: false });
 
 // Subcomponents đã được tách module
 import OrderOverviewTab from './OrderOverviewTab';
@@ -76,7 +75,6 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
 
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const [splitModalOpen, setSplitModalOpen] = useState(false);
   const [savingPrice, setSavingPrice] = useState(false);
 
   // State Giá thỏa thuận, Phương án xe đề xuất, Lý do điều chỉnh lại giá
@@ -530,11 +528,6 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
             setSelected3DVehicleType(vType || proposedVehicleType);
             setIs3DModalOpen(true);
           }}
-          onOpenSplitModal={
-            !effectiveReadOnly && !isLocked && !isClosed && order.status === 'DRAFT'
-              ? () => setSplitModalOpen(true)
-              : null
-          }
         />
       )
     }
@@ -723,21 +716,6 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
         onCancel={() => setCancelModalOpen(false)}
         onConfirmCancel={handleExecuteCancel}
       />
-
-      {/* Modal Tách đơn sang nhiều xe nhỏ theo chuẩn BR-29 */}
-      {splitModalOpen && (
-        <SplitOrderModal
-          open={splitModalOpen}
-          order={order}
-          onCancel={() => setSplitModalOpen(false)}
-          onSuccess={() => {
-            onCancel?.();
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
-            }
-          }}
-        />
-      )}
 
       <DocumentAssistantDrawer
         open={assistantDrawerOpen}

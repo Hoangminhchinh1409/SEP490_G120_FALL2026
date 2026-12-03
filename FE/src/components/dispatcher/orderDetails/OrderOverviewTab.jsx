@@ -56,8 +56,7 @@ export default function OrderOverviewTab({
   documents = [],
   setDocuments,
   onOpenAssistant,
-  onOpen3DModal,
-  onOpenSplitModal
+  onOpen3DModal
 }) {
   const cleanPhone = (order.customer_phone || '').replace(/[^0-9]/g, '');
   const isClosed = order.status === 'CANCELLED' || order.status === 'CLOSED';
@@ -451,7 +450,6 @@ export default function OrderOverviewTab({
         vehicleAnalysisNote={vehicleAnalysisNote}
         setVehicleAnalysisNote={setVehicleAnalysisNote}
         onOpen3DModal={onOpen3DModal}
-        onOpenSplitModal={onOpenSplitModal}
         isClosed={isClosed}
         isLocked={isLocked}
       />
