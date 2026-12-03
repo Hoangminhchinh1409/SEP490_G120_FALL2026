@@ -174,7 +174,10 @@ const getReassignmentsNeededForDispatcher = async () => {
       select: { id: true, driver_id: true, date: true, start_time: true, end_time: true, status: true },
     }),
     prisma.trip_drivers.findMany({
-      where: { released_time: null },
+      where: {
+        released_time: null,
+        trips: { status: { in: ACTIVE_TRIP_STATUSES } },
+      },
       select: {
         driver_id: true,
         trips: { select: { id: true, trip_code: true, planned_start: true, status: true } },
