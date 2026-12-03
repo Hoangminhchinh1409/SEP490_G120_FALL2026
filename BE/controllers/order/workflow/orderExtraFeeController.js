@@ -1,6 +1,7 @@
 const prisma = require("../../../config/prisma");
 const { serializePrisma } = require("../../../utils/prismaHelper");
 const { saveOrderMeta } = require("../../../services/orderHelperService");
+const { assertOrderFeesEditable } = require("../../../services/oversight/accountingConfirmationService");
 const {
   buildOrderWhere,
   serializeOrderRow,
@@ -437,6 +438,13 @@ const reviewExtraFee = async (req, res) => {
         .status(404)
         .json({ message: "Không tìm thấy khoản phụ phí cần duyệt" });
     }
+    // Đơn kế toán đã nghiệm thu: số tiền đã chốt, không duyệt thêm phụ phí
+    try {
+      await assertOrderFeesEditable(existing.order_id);
+    } catch (lockErr) {
+      if (lockErr.statusCode) return res.status(lockErr.statusCode).json({ message: lockErr.message });
+      throw lockErr;
+    }
 
     const actorId = BigInt(Number(req.user?.id || 22));
     const updated = await prisma.extra_fees.update({
@@ -505,6 +513,12 @@ const recordDispatcherExtraFee = async (req, res) => {
     }
     if (currentOrder.is_closed || currentOrder.status === "CANCELLED") {
       return res.status(400).json({ message: "Không thể thêm phụ phí cho đơn hàng đã đóng hoặc đã hủy." });
+    }
+    try {
+      await assertOrderFeesEditable(currentOrder.id);
+    } catch (lockErr) {
+      if (lockErr.statusCode) return res.status(lockErr.statusCode).json({ message: lockErr.message });
+      throw lockErr;
     }
 
     const canonicalType = normalizeExtraFeeType(rawType);

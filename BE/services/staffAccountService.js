@@ -3,12 +3,17 @@ const crypto = require("crypto");
 const prisma = require("../config/prisma");
 const staffAccountModel = require("../models/staffAccountModel");
 const userModel = require("../models/userModel");
+const notificationModel = require("../models/notificationModel");
+const tripService = require("./tripService");
+const leaveModel = require("../models/leaveModel");
 const { toBigInt } = require("../utils/prismaHelper");
 
 // Role IDs hợp lệ theo quy định hệ thống: Chỉ Dispatcher (3) và Driver (4)
 const ALLOWED_STAFF_ROLE_IDS = [3, 4];
 const ALLOWED_STAFF_STATUSES = ["ACTIVE", "LOCKED"];
 const VALID_LICENSE_CLASSES = ["B2", "C", "FC"];
+const LICENSE_RANK = { B2: 1, C: 2, D: 3, E: 4, FC: 5 };
+const HANDOVER_REASON_MIN_LENGTH = 5;
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_BYTES = 72;
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]+$/;
@@ -24,10 +29,53 @@ const ROLE_ID_TO_NAME = {
   4: "DRIVER",
 };
 
-const createHttpError = (message, statusCode = 400) => {
+const createHttpError = (message, statusCode = 400, extra = null) => {
   const err = new Error(message);
   err.statusCode = statusCode;
+  if (extra && typeof extra === "object") {
+    if (extra.code) err.code = extra.code;
+    if (extra.details) err.details = extra.details;
+  }
   return err;
+};
+
+const assertNoActiveWork = async (existing, actionVerb = "khóa tài khoản") => {
+  const roleId = Number(existing.role_id);
+
+  if (roleId === 3) {
+    const activeOrders = await staffAccountModel.findActiveOrdersForDispatcher(existing.id);
+    if (activeOrders.length > 0) {
+      throw createHttpError(
+        `Không thể ${actionVerb}: Điều phối viên ${existing.full_name || existing.username} đang phụ trách ${activeOrders.length} đơn hàng chưa hoàn tất. Vui lòng chuyển giao toàn bộ đơn hàng trước.`,
+        409,
+        {
+          code: "ACCOUNT_HAS_ACTIVE_WORK",
+          details: {
+            blocking_type: "DISPATCHER_ACTIVE_ORDERS",
+            blocking_count: activeOrders.length,
+          },
+        },
+      );
+    }
+    return;
+  }
+
+  if (roleId === 4 && existing.driver_profiles?.id) {
+    const activeTrips = await staffAccountModel.findActiveTripsForDriver(existing.driver_profiles.id);
+    if (activeTrips.length > 0) {
+      throw createHttpError(
+        `Không thể ${actionVerb}: Tài xế ${existing.full_name || existing.username} đang thực hiện ${activeTrips.length} chuyến vận đơn chưa hoàn tất. Vui lòng đổi tài xế thay thế trước.`,
+        409,
+        {
+          code: "ACCOUNT_HAS_ACTIVE_WORK",
+          details: {
+            blocking_type: "DRIVER_ACTIVE_TRIPS",
+            blocking_count: activeTrips.length,
+          },
+        },
+      );
+    }
+  }
 };
 
 const getTodayGMT7Str = () =>
@@ -444,6 +492,14 @@ const staffAccountService = {
     // Đồng bộ hồ sơ tài xế theo vai trò mới (BUG-MGR-04)
     const existingProfile = existing.driver_profiles || null;
     const roleChanged = targetRoleId !== Number(existing.role_id);
+    const isLocking = updateData.status === "LOCKED" && String(existing.status || "").toUpperCase() !== "LOCKED";
+
+    if (isLocking || roleChanged) {
+      await assertNoActiveWork(
+        existing,
+        roleChanged && !isLocking ? "đổi vai trò tài khoản" : "khóa tài khoản",
+      );
+    }
     const hasLicensePayload =
       license_number !== undefined ||
       license_class !== undefined ||
@@ -532,6 +588,10 @@ const staffAccountService = {
       throw createHttpError("Trạng thái không hợp lệ (chỉ chấp nhận ACTIVE hoặc LOCKED).", 400);
     }
 
+    if (newStatus === "LOCKED") {
+      await assertNoActiveWork(existing, "khóa tài khoản");
+    }
+
     const updated = await staffAccountModel.updateAccountStatus(id, newStatus);
     userModel.invalidateAuthSessionCache(id);
     return {
@@ -543,6 +603,269 @@ const staffAccountService = {
         newStatus === "LOCKED"
           ? `Đã khóa tài khoản ${updated.username} thành công.`
           : `Đã mở khóa tài khoản ${updated.username} thành công.`,
+    };
+  },
+
+  // 6. Kiểm tra điều kiện khóa tài khoản (đơn hàng đang xử lý / vận đơn đang chạy)
+  getAccountLockCheck: async (id) => {
+    const existing = await staffAccountModel.findStaffAccountById(id);
+    if (!existing) {
+      throw createHttpError(
+        "Không tìm thấy tài khoản nhân viên hoặc bạn không có quyền truy cập.",
+        404,
+      );
+    }
+
+    const roleId = Number(existing.role_id);
+    let activeOrders = [];
+    let replacementDispatchers = [];
+    let activeTrips = [];
+    let replacementDrivers = [];
+
+    if (roleId === 3) {
+      [activeOrders, replacementDispatchers] = await Promise.all([
+        staffAccountModel.findActiveOrdersForDispatcher(existing.id),
+        staffAccountModel.findReplacementDispatchers(existing.id),
+      ]);
+    } else if (roleId === 4) {
+      const driverProfileId = existing.driver_profiles?.id || null;
+      [activeTrips, replacementDrivers] = await Promise.all([
+        driverProfileId ? staffAccountModel.findActiveTripsForDriver(driverProfileId) : Promise.resolve([]),
+        staffAccountModel.findReplacementDrivers(driverProfileId),
+      ]);
+    }
+
+    const blockingCount = roleId === 3 ? activeOrders.length : activeTrips.length;
+    const canLock = blockingCount === 0;
+    const blockingType = canLock
+      ? null
+      : roleId === 3
+        ? "DISPATCHER_ACTIVE_ORDERS"
+        : "DRIVER_ACTIVE_TRIPS";
+
+    return {
+      can_lock: canLock,
+      blocking_type: blockingType,
+      blocking_count: blockingCount,
+      account: formatStaffAccount(existing),
+      active_orders: activeOrders,
+      replacement_dispatchers: replacementDispatchers,
+      active_trips: activeTrips,
+      replacement_drivers: replacementDrivers,
+    };
+  },
+
+  // 7. Chuyển giao 1 hoặc nhiều đơn hàng của Điều phối viên trước khi khóa tài khoản
+  reassignDispatcherOrdersBeforeLock: async (accountId, { orderIds, newDispatcherId, reason, managerId } = {}) => {
+    const existing = await staffAccountModel.findStaffAccountById(accountId);
+    if (!existing) {
+      throw createHttpError("Không tìm thấy tài khoản điều phối viên.", 404);
+    }
+    if (Number(existing.role_id) !== 3) {
+      throw createHttpError("Thao tác chuyển giao đơn chỉ áp dụng cho tài khoản Điều phối viên.", 400);
+    }
+
+    const targetDispId = Number(newDispatcherId);
+    if (!Number.isInteger(targetDispId) || targetDispId <= 0) {
+      throw createHttpError("Vui lòng chọn điều phối viên nhận bàn giao hợp lệ.", 400);
+    }
+    if (Number(existing.id) === targetDispId) {
+      throw createHttpError("Không thể chuyển đơn cho chính điều phối viên đang bị khóa.", 400);
+    }
+
+    const cleanReason = String(reason || "Chuyển giao đơn hàng trước khi khóa tài khoản điều phối viên").trim();
+    if (cleanReason.length < HANDOVER_REASON_MIN_LENGTH) {
+      throw createHttpError(
+        `Lý do chuyển giao cần tối thiểu ${HANDOVER_REASON_MIN_LENGTH} ký tự.`,
+        400,
+      );
+    }
+
+    const targetDisp = await staffAccountModel.findStaffAccountById(targetDispId);
+    if (!targetDisp || Number(targetDisp.role_id) !== 3) {
+      throw createHttpError("Không tìm thấy điều phối viên nhận bàn giao.", 404);
+    }
+    if (String(targetDisp.status || "").toUpperCase() !== "ACTIVE") {
+      throw createHttpError("Không thể chuyển đơn cho điều phối viên đang bị khóa.", 400);
+    }
+
+    let targetOrderIds = Array.isArray(orderIds)
+      ? [...new Set(orderIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0))]
+      : [];
+
+    if (targetOrderIds.length === 0) {
+      const currentActive = await staffAccountModel.findActiveOrdersForDispatcher(existing.id);
+      targetOrderIds = currentActive.map((o) => o.id);
+    }
+
+    if (targetOrderIds.length === 0) {
+      throw createHttpError("Điều phối viên này không còn đơn hàng nào đang xử lý.", 400);
+    }
+
+    const reassignedOrders = await staffAccountModel.reassignOrdersTransaction({
+      orderIds: targetOrderIds,
+      oldDispatcherId: existing.id,
+      newDispatcherId: targetDispId,
+      managerId,
+      reason: cleanReason.slice(0, 250),
+    });
+
+    const targetName = targetDisp.full_name || targetDisp.username;
+    const codesPreview = reassignedOrders.map((o) => o.order_code).slice(0, 5).join(", ");
+    const extraCount = reassignedOrders.length > 5 ? ` và ${reassignedOrders.length - 5} đơn khác` : "";
+    const msg =
+      reassignedOrders.length === 1
+        ? `Đơn ${codesPreview} đã được chuyển cho ${targetName} phụ trách.`
+        : `Đã chuyển ${reassignedOrders.length} đơn hàng (${codesPreview}${extraCount}) cho ${targetName} phụ trách.`;
+
+    try {
+      await Promise.all([
+        notificationModel.createSystemNotification({
+          userAccountId: targetDispId,
+          targetType: "ORDER",
+          targetId: reassignedOrders[0]?.id || null,
+          message: `${msg} Lý do: ${cleanReason}`,
+        }),
+        notificationModel.createSystemNotification({
+          userAccountId: Number(existing.id),
+          targetType: "ORDER",
+          targetId: reassignedOrders[0]?.id || null,
+          message: `${msg} Lý do: ${cleanReason}`,
+        }),
+      ]);
+    } catch (notifErr) {
+      console.warn("[staffAccountService] reassignDispatcherOrders notif warning:", notifErr.message);
+    }
+
+    const lockCheck = await staffAccountService.getAccountLockCheck(accountId);
+    return {
+      message: msg,
+      reassigned_count: reassignedOrders.length,
+      reassigned_orders: reassignedOrders,
+      lock_check: lockCheck,
+    };
+  },
+
+  // 8. Đổi tài xế thay thế cho 1 chuyến vận đơn trước khi khóa tài khoản Tài xế
+  reassignTripDriverBeforeLock: async (accountId, { tripId, newDriverId, reason, managerId } = {}) => {
+    const existing = await staffAccountModel.findStaffAccountById(accountId);
+    if (!existing) {
+      throw createHttpError("Không tìm thấy tài khoản tài xế.", 404);
+    }
+    if (Number(existing.role_id) !== 4 || !existing.driver_profiles?.id) {
+      throw createHttpError("Thao tác đổi tài xế chỉ áp dụng cho tài khoản Tài xế có hồ sơ hợp lệ.", 400);
+    }
+
+    const numTripId = Number(tripId);
+    const numNewDriverId = Number(newDriverId);
+    const oldDriverProfileId = Number(existing.driver_profiles.id);
+
+    if (!Number.isInteger(numTripId) || numTripId <= 0) {
+      throw createHttpError("Vui lòng chọn chuyến xe hợp lệ.", 400);
+    }
+    if (!Number.isInteger(numNewDriverId) || numNewDriverId <= 0) {
+      throw createHttpError("Vui lòng chọn tài xế thay thế hợp lệ.", 400);
+    }
+    if (numNewDriverId === oldDriverProfileId) {
+      throw createHttpError("Không thể chọn chính tài xế sắp bị khóa làm tài xế thay thế.", 400);
+    }
+
+    const cleanReason = String(reason || "Đổi tài xế thay thế trước khi khóa tài khoản tài xế").trim();
+    if (cleanReason.length < HANDOVER_REASON_MIN_LENGTH) {
+      throw createHttpError(
+        `Lý do đổi tài xế cần tối thiểu ${HANDOVER_REASON_MIN_LENGTH} ký tự.`,
+        400,
+      );
+    }
+
+    const activeTrips = await staffAccountModel.findActiveTripsForDriver(oldDriverProfileId);
+    const targetTrip = activeTrips.find((t) => Number(t.trip_id) === numTripId);
+    if (!targetTrip) {
+      throw createHttpError("Chuyến vận đơn này không còn ở trạng thái đang thực hiện của tài xế.", 400);
+    }
+
+    const candidates = await staffAccountModel.findReplacementDrivers(oldDriverProfileId);
+    const replacement = candidates.find((d) => Number(d.id) === numNewDriverId);
+    if (!replacement) {
+      throw createHttpError("Không tìm thấy tài xế thay thế hoặc tài khoản tài xế đã bị khóa.", 404);
+    }
+    if (!replacement.is_profile_ready) {
+      throw createHttpError(
+        `Tài xế ${replacement.full_name} hiện không ở trạng thái sẵn sàng (${replacement.status}).`,
+        400,
+      );
+    }
+    if (replacement.is_busy) {
+      throw createHttpError(
+        `Tài xế ${replacement.full_name} đang thực hiện chuyến ${replacement.active_trip_codes.join(", ")}, không thể nhận thêm chuyến.`,
+        400,
+        { code: "MSG26" },
+      );
+    }
+    if (replacement.license_expired) {
+      throw createHttpError(
+        `Giấy phép lái xe của tài xế ${replacement.full_name} đã hết hạn (${replacement.license_expiry}).`,
+        400,
+        { code: "MSG35" },
+      );
+    }
+
+    if (targetTrip.required_license_class) {
+      const reqClass = String(targetTrip.required_license_class).trim().toUpperCase();
+      const drvClass = String(replacement.license_class || "").trim().toUpperCase();
+      const reqRank = LICENSE_RANK[reqClass] || 0;
+      const drvRank = LICENSE_RANK[drvClass] || 0;
+      if (reqRank > 0 && drvRank < reqRank) {
+        throw createHttpError(
+          `Tài xế ${replacement.full_name} có bằng hạng ${drvClass || "N/A"} không đủ điều kiện lái xe ${targetTrip.plate_number} (yêu cầu hạng ${reqClass}).`,
+          400,
+          { code: "MSG35" },
+        );
+      }
+    }
+
+    await staffAccountModel.reassignTripDriverTransaction({
+      tripId: numTripId,
+      oldDriverProfileId,
+      newDriverProfileId: numNewDriverId,
+      newDriverName: replacement.full_name,
+      managerId,
+      reason: cleanReason.slice(0, 250),
+    });
+
+    tripService.invalidateTripsCache();
+    leaveModel.invalidateLeaveReassignmentCache();
+
+    const msg = `Đã chuyển chuyến ${targetTrip.trip_code} (${targetTrip.plate_number}) sang tài xế ${replacement.full_name}.`;
+    try {
+      await Promise.all([
+        replacement.user_account_id
+          ? notificationModel.createSystemNotification({
+              userAccountId: replacement.user_account_id,
+              targetType: "TRIP",
+              targetId: numTripId,
+              message: `Bạn được Quản lý điều chuyển thay thế thực hiện chuyến ${targetTrip.trip_code} (${targetTrip.plate_number}). Lý do: ${cleanReason}`,
+            })
+          : Promise.resolve(),
+        notificationModel.createSystemNotification({
+          userAccountId: Number(existing.id),
+          targetType: "TRIP",
+          targetId: numTripId,
+          message: `Chuyến ${targetTrip.trip_code} đã được bàn giao cho tài xế ${replacement.full_name}. Lý do: ${cleanReason}`,
+        }),
+      ]);
+    } catch (notifErr) {
+      console.warn("[staffAccountService] reassignTripDriver notif warning:", notifErr.message);
+    }
+
+    const lockCheck = await staffAccountService.getAccountLockCheck(accountId);
+    return {
+      message: msg,
+      trip_id: numTripId,
+      trip_code: targetTrip.trip_code,
+      new_driver_id: numNewDriverId,
+      new_driver_name: replacement.full_name,
+      lock_check: lockCheck,
     };
   },
 };

@@ -4,6 +4,7 @@ const oversightService = require('../../services/oversightService');
 const { serializePrisma, toBigInt, toNum } = require('../../utils/prismaHelper');
 const workloadFlags = require('../../services/oversight/orderWorkloadFlags');
 const deliveredOrdersReportService = require('../../services/oversight/deliveredOrdersReportService');
+const accountingService = require('../../services/oversight/accountingConfirmationService');
 
 const CLOSED_ORDERS_LOOKBACK_DAYS = 30;
 
@@ -209,7 +210,7 @@ const getOrderWorkload = async (req, res) => {
     // Đơn đã đóng chỉ lấy 30 ngày gần nhất để danh sách không phình theo thời gian
     const closedSince = new Date(now.getTime() - CLOSED_ORDERS_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
 
-    const [dispatchersRaw, ordersRaw, settingsRaw] = await Promise.all([
+    const [dispatchersRaw, ordersRaw, settingsRaw, accountingOverview] = await Promise.all([
       prisma.users.findMany({
         where: { role_id: 3n },
         select: { id: true, username: true, full_name: true, email: true, phone: true, role_id: true, status: true },
@@ -254,6 +255,11 @@ const getOrderWorkload = async (req, res) => {
       prisma.system_settings.findMany({
         where: { key: { in: ['waiting_too_long_hours', 'document_deadline_hours'] } },
         select: { key: true, value: true }
+      }),
+      // Trạng thái kế toán của đơn đã giao — lỗi phần này không làm hỏng màn Khối lượng đơn
+      accountingService.getAccountingOverview().catch((err) => {
+        console.warn('getOrderWorkload accounting overview warning:', err.message);
+        return null;
       })
     ]);
 
@@ -329,7 +335,8 @@ const getOrderWorkload = async (req, res) => {
         flag_types: flagTypes,
         is_flagged: flagTypes.length > 0,
         flag_reason: reasons.join(' · '),
-        tracking_token: o.tracking_token
+        tracking_token: o.tracking_token,
+        accounting: accountingOverview?.byId.get(String(o.id)) || null
       };
     });
 
@@ -379,7 +386,8 @@ const getOrderWorkload = async (req, res) => {
         dispatcher_inactive_count: processedOrders.filter((o) => o.is_active && o.dispatcher_inactive).length,
         completed_count: processedOrders.filter((o) => o.is_closed).length,
         total_dispatchers: dispatcherWorkload.length,
-        overloaded_dispatchers: dispatcherWorkload.filter((d) => d.workload_level === 'OVERLOADED').length
+        overloaded_dispatchers: dispatcherWorkload.filter((d) => d.workload_level === 'OVERLOADED').length,
+        accounting: accountingOverview?.summary || null
       },
       generated_at: now,
       is_read_only: true
@@ -531,7 +539,9 @@ const getOrderDetailReadOnly = async (req, res) => {
         locations_orders_pickup_location_idTolocations: { select: { id: true, name: true, address: true } },
         locations_orders_delivery_location_idTolocations: { select: { id: true, name: true, address: true } },
         users_orders_responsible_dispatcher_idTousers: { select: { id: true, username: true, full_name: true, phone: true, email: true } },
-        order_notes: { select: { content: true } }
+        order_notes: { select: { id: true, content: true }, orderBy: { id: 'asc' } },
+        extra_fees: { select: { fee_type: true, amount: true, status: true } },
+        order_status_history: { select: { status: true } }
       }
     });
 
@@ -557,6 +567,9 @@ const getOrderDetailReadOnly = async (req, res) => {
     };
 
     const meta = parseOrderMeta(order);
+    const accounting = deliveredOrdersReportService.isSuccessfullyDelivered(orderRaw)
+      ? accountingService.describeAccounting(meta.accounting, deliveredOrdersReportService.orderAmounts(orderRaw).revenue_total)
+      : null;
 
     return res.json({
       order: {
@@ -564,6 +577,7 @@ const getOrderDetailReadOnly = async (req, res) => {
         customer_name: order.customer?.company_name || order.receiver_name || 'Chưa cập nhật',
         pickup_address: meta.pickup_address || order.pickup_location?.address || order.pickup_location?.name || 'Chưa cập nhật',
         delivery_address: meta.delivery_address || order.delivery_location?.address || order.delivery_location?.name || 'Chưa cập nhật',
+        accounting,
         is_read_only: true
       }
     });
@@ -580,7 +594,8 @@ const getDeliveredOrdersReport = async (req, res) => {
     const result = await deliveredOrdersReportService.getDeliveredOrdersReport({
       from: req.query.from,
       to: req.query.to,
-      dispatcherId: Number.isInteger(dispatcherId) && dispatcherId > 0 ? dispatcherId : null
+      dispatcherId: Number.isInteger(dispatcherId) && dispatcherId > 0 ? dispatcherId : null,
+      unpaidOnly: ['1', 'true'].includes(String(req.query.unpaid_only || ''))
     });
     return res.json(serializePrisma(result));
   } catch (error) {

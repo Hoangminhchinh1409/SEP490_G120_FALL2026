@@ -1,3 +1,5 @@
+const { describeAccounting } = require("../../services/oversight/accountingConfirmationService");
+const { orderAmounts } = require("../../services/oversight/deliveredOrdersReportService");
 const prisma = require("../../config/prisma");
 const jwt = require("jsonwebtoken");
 const {
@@ -600,6 +602,10 @@ const getAllOrders = async (req, res) => {
         invoice_number: meta.invoice_number || null,
         invoice_issued_at: meta.invoice_issued_at || null,
         invoice_data: meta.invoice || null,
+        // Kế toán xác nhận qua file Excel (chỉ có khi quản lý đã ghi nhận)
+        accounting: meta.accounting
+          ? describeAccounting(meta.accounting, orderAmounts(order).revenue_total)
+          : null,
         flight_arrival_date: meta.flight_arrival_date || null,
         flight_arrival_time: meta.flight_arrival_time || null,
         flight_datetime: meta.flight_datetime || null,

@@ -22,6 +22,7 @@ let extraPerms = {};
 const stubbedControllers = [
   '../controllers/fleet',
   '../controllers/oversight/oversightController',
+  '../controllers/oversight/accountingConfirmationController',
   '../controllers/incident',
   '../controllers/trip/tripController',
   '../controllers/contract/contractController',
@@ -98,6 +99,8 @@ describe('Manager routes authorization', () => {
       assert.equal(await call('GET', '/accounts', roleId), 200);
       assert.equal(await call('GET', '/orders', roleId), 200);
       assert.equal(await call('GET', '/orders/delivered-report', roleId), 200);
+      assert.equal(await call('POST', '/orders/accounting-file/preview', roleId), 200);
+      assert.equal(await call('POST', '/orders/accounting-file/apply', roleId), 200);
       assert.equal(await call('GET', '/incidents', roleId), 200);
       assert.equal(await call('POST', '/trucks', roleId), 200);
     }

@@ -8,6 +8,8 @@ import ReassignOrderModal from './ordersWorkload/ReassignOrderModal';
 import OrderDetailReadOnlyModal from './ordersWorkload/OrderDetailReadOnlyModal';
 import FlagChips from './ordersWorkload/FlagChips';
 import ExportDeliveredOrdersModal from './ordersWorkload/ExportDeliveredOrdersModal';
+import AccountingUploadModal from './ordersWorkload/AccountingUploadModal';
+import { ACCOUNTING_STATE_META, ACCOUNTING_STATE_ORDER, formatShortVnd, formatVnd } from '../../utils/accountingStatus';
 import { useAuth } from '../../providers/AuthProvider';
 import {
   FLAG_META,
@@ -21,8 +23,40 @@ import {
 const VIEW_TABS = [
   { key: 'FLAGGED', label: 'Bị gắn cờ' },
   { key: 'ACTIVE', label: 'Đang xử lý' },
+  { key: 'DELIVERED', label: 'Đã giao · kế toán' },
   { key: 'ALL', label: 'Tất cả' }
 ];
+
+// Lọc theo kế toán: OUTSTANDING = đã nghiệm thu nhưng chưa thu đủ (chờ thu + thu một phần)
+const OUTSTANDING_STATES = ['AWAITING_PAYMENT', 'PARTIAL'];
+const ACCOUNTING_FILTERS = [
+  { value: 'OUTSTANDING', label: 'Còn phải thu' },
+  ...ACCOUNTING_STATE_ORDER.map((k) => ({ value: k, label: ACCOUNTING_STATE_META[k].short }))
+];
+const matchAccountingFilter = (o, filter) => {
+  if (!filter) return true;
+  const state = o.accounting?.state;
+  return filter === 'OUTSTANDING' ? OUTSTANDING_STATES.includes(state) : state === filter;
+};
+
+function AccountingCell({ accounting }) {
+  if (!accounting) return <span className="text-on-surface-variant">—</span>;
+  const meta = ACCOUNTING_STATE_META[accounting.state] || ACCOUNTING_STATE_META.UNCONFIRMED;
+  return (
+    <div>
+      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${meta.tone}`}>
+        <span className="material-symbols-outlined text-[13px]">{meta.icon}</span>
+        {meta.short}
+      </span>
+      {accounting.outstanding > 0 && (
+        <div className="text-[10px] text-red-700 font-semibold mt-0.5">Còn {formatVnd(accounting.outstanding)}</div>
+      )}
+      {accounting.state === 'PAID' && accounting.paid_amount ? (
+        <div className="text-[10px] text-on-surface-variant mt-0.5">{formatVnd(accounting.paid_amount)}</div>
+      ) : null}
+    </div>
+  );
+}
 
 const formatClock = (date) =>
   date ? new Date(date).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -32,7 +66,8 @@ function KpiCard({ icon, label, value, hint, tone, active, onClick }) {
     primary: 'text-primary bg-primary/10',
     error: 'text-error bg-error/10',
     rose: 'text-rose-700 bg-rose-50',
-    amber: 'text-amber-700 bg-amber-50'
+    amber: 'text-amber-700 bg-amber-50',
+    emerald: 'text-emerald-700 bg-emerald-50'
   };
   const Comp = onClick ? 'button' : 'div';
   return (
@@ -61,6 +96,7 @@ export default function OrdersWorkloadPage() {
   const [workload, setWorkload] = useState({ orders: [], dispatchers: [], settings: {}, summary: {} });
   const [updatedAt, setUpdatedAt] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [accountingOpen, setAccountingOpen] = useState(false);
   const { user } = useAuth();
 
   // Bộ lọc
@@ -68,6 +104,7 @@ export default function OrdersWorkloadPage() {
   const [searchText, setSearchText] = useState('');
   const [flagFilter, setFlagFilter] = useState(null);
   const [dispatcherFilter, setDispatcherFilter] = useState(null);
+  const [accountingFilter, setAccountingFilter] = useState(null);
 
   // Điều chuyển: chỉ một luồng duy nhất — nút "Chuyển" trên dòng → modal
   const [reassignOrder, setReassignOrder] = useState(null);
@@ -127,6 +164,7 @@ export default function OrdersWorkloadPage() {
     return {
       FLAGGED: scoped.filter((o) => o.is_flagged).length,
       ACTIVE: scoped.filter((o) => o.is_active).length,
+      DELIVERED: scoped.filter((o) => o.accounting).length,
       ALL: scoped.length
     };
   }, [orders, dispatcherFilter]);
@@ -137,6 +175,8 @@ export default function OrdersWorkloadPage() {
       .filter((o) => {
         if (viewTab === 'FLAGGED' && !o.is_flagged) return false;
         if (viewTab === 'ACTIVE' && !o.is_active) return false;
+        if (viewTab === 'DELIVERED' && !o.accounting) return false;
+        if (!matchAccountingFilter(o, accountingFilter)) return false;
         if (dispatcherFilter && Number(o.responsible_dispatcher_id) !== Number(dispatcherFilter)) return false;
         if (flagFilter && !(o.flag_types || []).includes(flagFilter)) return false;
         if (!q) return true;
@@ -149,15 +189,26 @@ export default function OrdersWorkloadPage() {
           orderSeverity(b) - orderSeverity(a) ||
           (b.age_hours || 0) - (a.age_hours || 0)
       );
-  }, [orders, viewTab, dispatcherFilter, flagFilter, searchText]);
+  }, [orders, viewTab, dispatcherFilter, flagFilter, accountingFilter, searchText]);
+
+  // Số đơn theo trạng thái kế toán trong danh sách đang xem (tab Đã giao)
+  const accountingCounts = useMemo(() => {
+    const scoped = orders.filter(
+      (o) => o.accounting && (!dispatcherFilter || Number(o.responsible_dispatcher_id) === Number(dispatcherFilter))
+    );
+    const byState = Object.fromEntries(ACCOUNTING_STATE_ORDER.map((k) => [k, 0]));
+    scoped.forEach((o) => { byState[o.accounting.state] = (byState[o.accounting.state] || 0) + 1; });
+    return byState;
+  }, [orders, dispatcherFilter]);
 
   const selectedDispatcher = dispatchers.find((d) => Number(d.id) === Number(dispatcherFilter));
-  const hasFilters = Boolean(searchText.trim() || flagFilter || dispatcherFilter);
+  const hasFilters = Boolean(searchText.trim() || flagFilter || dispatcherFilter || accountingFilter);
 
   const clearFilters = () => {
     setSearchText('');
     setFlagFilter(null);
     setDispatcherFilter(null);
+    setAccountingFilter(null);
   };
 
   // ---- Điều chuyển ----
@@ -233,6 +284,14 @@ export default function OrdersWorkloadPage() {
         text: 'Toàn bộ đơn đang vận hành đúng tiến độ.'
       };
     }
+    if (viewTab === 'DELIVERED') {
+      return {
+        icon: 'receipt_long',
+        tone: 'text-outline',
+        title: 'Chưa có đơn giao thành công',
+        text: 'Đơn giao thành công sẽ hiện ở đây kèm trạng thái kế toán xác nhận.'
+      };
+    }
     return {
       icon: 'inventory_2',
       tone: 'text-outline',
@@ -277,11 +336,20 @@ export default function OrdersWorkloadPage() {
             <span className="material-symbols-outlined text-[16px]">file_download</span>
             <span>Xuất Excel đơn đã giao</span>
           </button>
+          <button
+            onClick={() => setAccountingOpen(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-emerald-700 text-emerald-800 text-xs font-bold hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-60"
+            type="button"
+          >
+            <span className="material-symbols-outlined text-[16px]">upload_file</span>
+            <span>Tải file kế toán gửi lại</span>
+          </button>
         </div>
       </div>
 
       {/* KPI — bấm để lọc nhanh */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <KpiCard
           icon="pending_actions"
           tone="primary"
@@ -321,6 +389,19 @@ export default function OrdersWorkloadPage() {
                 }/${summary.total_dispatchers ?? dispatchers.length}`
           }
           hint={`Từ ${settings.overload_at || 6} đơn đang xử lý trở lên`}
+        />
+        <KpiCard
+          icon="account_balance_wallet"
+          tone="emerald"
+          label="Còn phải thu"
+          value={loading ? '–' : formatShortVnd(summary.accounting?.outstanding_total)}
+          hint={
+            summary.accounting
+              ? `${(summary.accounting.awaiting_count || 0) + (summary.accounting.partial_count || 0)} đơn đã nghiệm thu, chưa thu đủ`
+              : 'Theo kế toán xác nhận'
+          }
+          active={viewTab === 'DELIVERED' && accountingFilter === 'OUTSTANDING'}
+          onClick={() => { clearFilters(); setViewTab('DELIVERED'); setAccountingFilter('OUTSTANDING'); }}
         />
       </div>
 
@@ -368,6 +449,15 @@ export default function OrdersWorkloadPage() {
               className="w-44 text-xs"
               options={Object.entries(FLAG_META).map(([value, meta]) => ({ value, label: meta.label }))}
             />
+            <Select
+              allowClear
+              size="small"
+              placeholder="Kế toán"
+              value={accountingFilter}
+              onChange={(v) => setAccountingFilter(v ?? null)}
+              className="w-40 text-xs"
+              options={ACCOUNTING_FILTERS}
+            />
             <Input.Search
               allowClear
               placeholder="Tìm mã đơn, ĐPV, lý do..."
@@ -379,7 +469,30 @@ export default function OrdersWorkloadPage() {
           </div>
         </div>
 
-        {(dispatcherFilter || flagFilter) && (
+        {viewTab === 'DELIVERED' && !loading && (
+          <div className="flex flex-wrap items-center gap-2">
+            {ACCOUNTING_STATE_ORDER.map((k) => {
+              const meta = ACCOUNTING_STATE_META[k];
+              const active = accountingFilter === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setAccountingFilter(active ? null : k)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${meta.tone} ${
+                    active ? 'ring-2 ring-offset-1 ring-primary/30' : 'opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">{meta.icon}</span>
+                  {meta.short}
+                  <span className="px-1.5 rounded-md bg-white/70">{accountingCounts[k] || 0}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {(dispatcherFilter || flagFilter || accountingFilter) && (
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="text-on-surface-variant">Đang lọc:</span>
             {selectedDispatcher && (
@@ -399,6 +512,16 @@ export default function OrdersWorkloadPage() {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold cursor-pointer"
               >
                 {FLAG_META[flagFilter]?.label}
+                <span className="material-symbols-outlined text-[14px]">close</span>
+              </button>
+            )}
+            {accountingFilter && (
+              <button
+                type="button"
+                onClick={() => setAccountingFilter(null)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold cursor-pointer"
+              >
+                Kế toán: {ACCOUNTING_FILTERS.find((f) => f.value === accountingFilter)?.label}
                 <span className="material-symbols-outlined text-[14px]">close</span>
               </button>
             )}
@@ -424,6 +547,7 @@ export default function OrdersWorkloadPage() {
                   <th className="py-3 px-4">Đơn</th>
                   <th className="py-3 px-4">Điều phối</th>
                   <th className="py-3 px-4">Vấn đề</th>
+                  <th className="py-3 px-4">Kế toán</th>
                   <th className="py-3 px-4">Đã ở trạng thái</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
@@ -450,6 +574,9 @@ export default function OrdersWorkloadPage() {
                     </td>
                     <td className="py-3 px-4 max-w-[280px]">
                       <FlagChips order={o} />
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <AccountingCell accounting={o.accounting} />
                     </td>
                     <td className="py-3 px-4">
                       <Tooltip
@@ -522,6 +649,8 @@ export default function OrdersWorkloadPage() {
         onSubmit={submitReassign}
         onCancel={closeReassign}
       />
+
+      <AccountingUploadModal open={accountingOpen} onClose={() => setAccountingOpen(false)} onApplied={() => refreshWorkload()} />
 
       <ExportDeliveredOrdersModal
         open={exportOpen}

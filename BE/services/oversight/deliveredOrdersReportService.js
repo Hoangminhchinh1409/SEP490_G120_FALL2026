@@ -119,6 +119,19 @@ const parseRange = (from, to) => {
   return { start, endExclusive, from, to };
 };
 
+/**
+ * Số tiền của đơn theo dữ liệu hiện tại: giá thỏa thuận + phụ phí đã xác nhận (tính doanh thu),
+ * thu / chi hộ tách riêng. Dùng chung cho báo cáo và bước ghi nhận file kế toán gửi lại (so số tiền trong file với số hiện tại).
+ */
+const orderAmounts = (o) => {
+  const confirmed = (o.extra_fees || []).filter((f) => CONFIRMED_FEE_STATUSES.includes(upper(f.status || 'Confirmed')));
+  const sumOf = (list) => list.reduce((s, f) => s + (toNum(f.amount) || 0), 0);
+  const agreedPrice = toNum(o.agreed_price) || 0;
+  const surcharge = sumOf(confirmed.filter((f) => !isCollectionOnBehalf(f.fee_type)));
+  const onBehalf = sumOf(confirmed.filter((f) => isCollectionOnBehalf(f.fee_type)));
+  return { agreed_price: agreedPrice, surcharge_total: surcharge, revenue_total: agreedPrice + surcharge, on_behalf_total: onBehalf };
+};
+
 const personName = (u) => (u ? u.full_name || u.username || '' : '');
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 
@@ -173,9 +186,7 @@ const mapOrder = (o, delivered) => {
     .filter((c) => ['APPROVED', 'PAID', 'CLOSED_COMPENSATED'].includes(upper(c.status)))
     .map((c) => ({ status: upper(c.status), amount: toNum(c.approved_amount) || toNum(c.amount) || 0 }));
 
-  const agreedPrice = toNum(o.agreed_price) || 0;
-  const surcharge = fees.filter((f) => !f.is_collection_on_behalf).reduce((s, f) => s + f.amount, 0);
-  const onBehalf = fees.filter((f) => f.is_collection_on_behalf).reduce((s, f) => s + f.amount, 0);
+  const amounts = orderAmounts(o);
 
   return {
     id: toNum(o.id),
@@ -230,12 +241,29 @@ const mapOrder = (o, delivered) => {
       email: dispatcher?.email || ''
     },
     created_by_name: personName(o.users_orders_created_byTousers),
-    agreed_price: agreedPrice,
-    surcharge_total: surcharge,
-    revenue_total: agreedPrice + surcharge,
-    on_behalf_total: onBehalf,
+    agreed_price: amounts.agreed_price,
+    surcharge_total: amounts.surcharge_total,
+    revenue_total: amounts.revenue_total,
+    on_behalf_total: amounts.on_behalf_total,
     fees,
-    approved_compensation: claims.reduce((s, c) => s + c.amount, 0)
+    approved_compensation: claims.reduce((s, c) => s + c.amount, 0),
+    accounting: pickAccounting(meta.accounting)
+  };
+};
+
+/** Kết quả kế toán đã xác nhận qua file Excel (order meta `accounting`, xem accountingConfirmationService). */
+const pickAccounting = (a) => {
+  if (!a || (!a.status && !a.payment_status && !a.review_result)) return null;
+  return {
+    status: a.status || null,
+    review_result: a.review_result || null,
+    payment_status: a.payment_status || null,
+    paid_amount: a.paid_amount ?? null,
+    paid_date: a.paid_date || null,
+    payment_ref: a.payment_ref || null,
+    accountant_note: a.accountant_note || null,
+    accepted_at: a.accepted_at || null,
+    paid_confirmed_at: a.paid_confirmed_at || null
   };
 };
 
@@ -285,15 +313,16 @@ const ORDER_INCLUDE = {
  * @param {string} [params.from] - "YYYY-MM-DD" (ngày VN), cùng `to`; bỏ trống cả hai = toàn bộ
  * @param {string} [params.to]
  * @param {number} [params.dispatcherId] - chỉ đơn của 1 điều phối viên
+ * @param {boolean} [params.unpaidOnly] - bỏ các đơn kế toán đã xác nhận thu đủ tiền
  */
-async function getDeliveredOrdersReport({ from, to, dispatcherId } = {}) {
+async function getDeliveredOrdersReport({ from, to, dispatcherId, unpaidOnly = false } = {}) {
   const range = parseRange(from, to);
   const where = { status: { in: [...SUCCESS_STATUSES, 'Delivered', 'Completed', 'Closed'] } };
   if (dispatcherId) where.responsible_dispatcher_id = BigInt(dispatcherId);
 
   const raw = await prisma.orders.findMany({ where, include: ORDER_INCLUDE, orderBy: { id: 'asc' } });
 
-  const orders = raw
+  const inRange = raw
     .filter(isSuccessfullyDelivered)
     .map((o) => mapOrder(o, resolveDeliveredAt(o)))
     .filter((o) => {
@@ -302,19 +331,25 @@ async function getDeliveredOrdersReport({ from, to, dispatcherId } = {}) {
       return t >= range.start.getTime() && t < range.endExclusive.getTime();
     })
     .sort((a, b) => new Date(a.delivered_at) - new Date(b.delivered_at) || a.id - b.id);
+  const orders = unpaidOnly ? inRange.filter((o) => o.accounting?.status !== 'PAID') : inRange;
 
   return {
     range: range ? { from: range.from, to: range.to } : null,
     generated_at: new Date(),
     orders,
-    summary: {
-      order_count: orders.length,
-      agreed_price_total: orders.reduce((s, o) => s + o.agreed_price, 0),
-      surcharge_total: orders.reduce((s, o) => s + o.surcharge_total, 0),
-      revenue_total: orders.reduce((s, o) => s + o.revenue_total, 0),
-      on_behalf_total: orders.reduce((s, o) => s + o.on_behalf_total, 0),
-      approved_compensation_total: orders.reduce((s, o) => s + o.approved_compensation, 0)
-    }
+    summary: summarizeOrders(orders),
+    paid_excluded_count: inRange.length - orders.length
+  };
+}
+
+function summarizeOrders(orders) {
+  return {
+    order_count: orders.length,
+    agreed_price_total: orders.reduce((s, o) => s + o.agreed_price, 0),
+    surcharge_total: orders.reduce((s, o) => s + o.surcharge_total, 0),
+    revenue_total: orders.reduce((s, o) => s + o.revenue_total, 0),
+    on_behalf_total: orders.reduce((s, o) => s + o.on_behalf_total, 0),
+    approved_compensation_total: orders.reduce((s, o) => s + o.approved_compensation, 0)
   };
 }
 
@@ -324,5 +359,8 @@ module.exports = {
   resolveDeliveredAt,
   isCollectionOnBehalf,
   feeLabel,
-  parseRange
+  parseRange,
+  orderAmounts,
+  summarizeOrders,
+  SUCCESS_STATUSES
 };

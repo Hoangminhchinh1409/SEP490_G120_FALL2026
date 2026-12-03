@@ -33,7 +33,10 @@ const createControllerError = (message, statusCode = 400) => {
 const sendSafeError = (res, error, fallbackMessage, logLabel = 'Fleet Controller Error') => {
   const statusCode = Number(error?.statusCode);
   if (statusCode >= 400 && statusCode < 500) {
-    return res.status(statusCode).json({ message: error.message || fallbackMessage });
+    const body = { message: error.message || fallbackMessage };
+    if (error.code) body.code = error.code;
+    if (error.details) body.details = error.details;
+    return res.status(statusCode).json(body);
   }
   console.error(`${logLabel}:`, error);
   return res.status(500).json({ message: fallbackMessage });

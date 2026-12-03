@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Select, InputNumber, Input, Button, Tag, message, Image } from 'antd';
 import { Plus, CheckCircle, XCircle } from 'lucide-react';
 import { dispatcherApi } from '../../../api/dispatcherApi';
+import AccountingStatusCard from '../../common/accounting/AccountingStatusCard';
 
 const { Option } = Select;
 
@@ -37,8 +38,16 @@ export default function OrderFinancialTab({
     }
   };
 
+  const feesLocked = ['PAID', 'AWAITING_PAYMENT', 'PARTIAL'].includes(order?.accounting?.state);
+
   return (
     <div className="space-y-4">
+      <AccountingStatusCard accounting={order?.accounting} />
+      {feesLocked && !readOnly && (
+        <div className="text-xs rounded-xl bg-blue-50 border border-blue-200 text-blue-800 px-3 py-2">
+          Kế toán đã nghiệm thu đơn này nên không thể thêm hoặc duyệt phụ phí nữa.
+        </div>
+      )}
       {/* Tóm tắt tài chính */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 bg-blue-50/60 rounded-xl border border-blue-200">

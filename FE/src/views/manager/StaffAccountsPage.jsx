@@ -31,6 +31,7 @@ import {
   Calendar
 } from 'lucide-react';
 import { managerApi } from '../../api/managerApi';
+import AccountLockValidationModal from './staff/AccountLockValidationModal';
 
 export default function StaffAccountsPage() {
   const [loading, setLoading] = useState(true);
@@ -45,6 +46,12 @@ export default function StaffAccountsPage() {
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [statusTogglingId, setStatusTogglingId] = useState(null);
+  const [checkingAccountId, setCheckingAccountId] = useState(null);
+
+  // Modal kiểm tra & xử lý đơn/vận đơn trước khi khóa tài khoản
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [lockCheckLoading, setLockCheckLoading] = useState(false);
+  const [lockCheckData, setLockCheckData] = useState(null);
 
   const [form] = Form.useForm();
   const watchedRole = Form.useWatch('role', form);
@@ -172,6 +179,12 @@ export default function StaffAccountsPage() {
       fetchAccounts();
     } catch (error) {
       if (error?.errorFields) return; // Validation error của Antd
+      if (error?.code === 'ACCOUNT_HAS_ACTIVE_WORK' && isEditMode && selectedAccount) {
+        message.warning(error.message || 'Nhân viên đang có đơn/vận đơn hoạt động, cần bàn giao trước.');
+        setIsModalOpen(false);
+        openLockValidationModal(selectedAccount.id);
+        return;
+      }
       console.error('Lỗi khi lưu tài khoản:', error);
       message.error(error.message || 'Thao tác không thành công.');
     } finally {
@@ -179,19 +192,90 @@ export default function StaffAccountsPage() {
     }
   };
 
-  // Khóa hoặc mở khóa tài khoản
-  const handleToggleStatus = async (account) => {
+  // Mở popup kiểm tra & xử lý công việc đang hoạt động trước khi khóa tài khoản
+  const openLockValidationModal = async (accountId) => {
+    setLockModalOpen(true);
+    setLockCheckLoading(true);
+    try {
+      const checkRes = await managerApi.getStaffAccountLockCheck(accountId);
+      setLockCheckData(checkRes);
+    } catch (error) {
+      message.error(error?.message || 'Không thể kiểm tra công việc đang hoạt động của tài khoản.');
+      setLockModalOpen(false);
+    } finally {
+      setLockCheckLoading(false);
+    }
+  };
+
+  // Khóa hoặc mở khóa tài khoản trực tiếp
+  const handleToggleStatus = async (account, explicitTargetStatus = null) => {
     try {
       setStatusTogglingId(account.id);
-      const targetStatus = account.status === 'ACTIVE' ? 'LOCKED': 'ACTIVE';
+      const targetStatus = explicitTargetStatus || (account.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE');
       const res = await managerApi.toggleStaffAccountStatus(account.id, targetStatus);
       message.success(res.message || 'Cập nhật trạng thái thành công.');
       fetchAccounts();
+      return true;
     } catch (error) {
+      if (error?.code === 'ACCOUNT_HAS_ACTIVE_WORK') {
+        message.warning(error.message || 'Nhân viên đang có công việc hoạt động, cần xử lý trước khi khóa.');
+        openLockValidationModal(account.id);
+        return false;
+      }
       console.error('Lỗi khi đổi trạng thái:', error);
       message.error(error.message || 'Không thể đổi trạng thái tài khoản.');
+      return false;
     } finally {
       setStatusTogglingId(null);
+    }
+  };
+
+  // Khi bấm nút Khóa trên tài khoản đang ACTIVE:
+  // - Nếu có đơn (ĐPV) hoặc vận đơn đang chạy (Tài xế) -> mở popup bảng để xử lý
+  // - Nếu không hoạt động gì -> xác nhận và cho khóa ngay
+  const handleRequestLock = async (account) => {
+    try {
+      setCheckingAccountId(account.id);
+      const checkRes = await managerApi.getStaffAccountLockCheck(account.id);
+      if (checkRes.can_lock) {
+        const roleLabel = Number(account.role_id) === 3 || account.role === 'DISPATCHER'
+          ? 'đơn hàng đang xử lý'
+          : 'chuyến vận đơn đang di chuyển';
+        Modal.confirm({
+          title: 'Xác nhận khóa tài khoản?',
+          content: (
+            <div className="space-y-1 text-sm text-slate-600">
+              <p>
+                Tài khoản <strong className="text-slate-900">{account.full_name || account.username}</strong>{' '}
+                (<span className="font-mono">@{account.username}</span>) hiện không có {roleLabel} nào.
+              </p>
+              <p className="text-xs text-slate-500">
+                Sau khi khóa, tài khoản sẽ không thể đăng nhập vào hệ thống cho tới khi được mở khóa lại.
+              </p>
+            </div>
+          ),
+          okText: 'Khóa tài khoản',
+          cancelText: 'Hủy',
+          okButtonProps: { danger: true },
+          onOk: () => handleToggleStatus(account, 'LOCKED')
+        });
+      } else {
+        setLockCheckData(checkRes);
+        setLockModalOpen(true);
+      }
+    } catch (error) {
+      message.error(error?.message || 'Không thể kiểm tra trạng thái hoạt động của tài khoản.');
+    } finally {
+      setCheckingAccountId(null);
+    }
+  };
+
+  // Xác nhận khóa từ bên trong popup sau khi đã xử lý hết đơn/vận đơn
+  const handleConfirmLockFromModal = async (account) => {
+    const ok = await handleToggleStatus(account, 'LOCKED');
+    if (ok) {
+      setLockModalOpen(false);
+      setLockCheckData(null);
     }
   };
 
@@ -316,30 +400,40 @@ export default function StaffAccountsPage() {
             </Button>
           </Tooltip>
 
-          <Popconfirm
-            title={record.status === 'ACTIVE' ? "Xác nhận khóa tài khoản?": "Xác nhận mở khóa tài khoản?"}
-            description={
-              record.status === 'ACTIVE' 
-                ? `Tài khoản ${record.username} sẽ không thể đăng nhập vào hệ thống.` 
-                : `Cho phép tài khoản ${record.username} đăng nhập lại hệ thống.`
-            }
-            onConfirm={() => handleToggleStatus(record)}
-            okText={record.status === 'ACTIVE' ? "Khóa tài khoản": "Mở khóa"}
-            cancelText="Hủy"
-            okButtonProps={{ danger: record.status === 'ACTIVE', loading: statusTogglingId === record.id }}
-          >
-            <Tooltip title={record.status === 'ACTIVE' ? "Khóa tài khoản": "Mở khóa tài khoản"}>
-              <Button 
-                type="text" 
+          {record.status === 'ACTIVE' ? (
+            <Tooltip title="Khóa tài khoản">
+              <Button
+                type="text"
                 size="small"
-                danger={record.status === 'ACTIVE'}
-                className={record.status === 'ACTIVE' ? 'hover:bg-red-50 text-red-500': 'hover:bg-emerald-50 text-emerald-600'}
-                loading={statusTogglingId === record.id}
+                danger
+                className="hover:bg-red-50 text-red-500"
+                loading={checkingAccountId === record.id || statusTogglingId === record.id}
+                onClick={() => handleRequestLock(record)}
               >
-                {record.status === 'ACTIVE' ? <Lock className="w-4 h-4" />: <Unlock className="w-4 h-4" />}
+                <Lock className="w-4 h-4" />
               </Button>
             </Tooltip>
-          </Popconfirm>
+          ) : (
+            <Popconfirm
+              title="Xác nhận mở khóa tài khoản?"
+              description={`Cho phép tài khoản ${record.username} đăng nhập lại hệ thống.`}
+              onConfirm={() => handleToggleStatus(record, 'ACTIVE')}
+              okText="Mở khóa"
+              cancelText="Hủy"
+              okButtonProps={{ loading: statusTogglingId === record.id }}
+            >
+              <Tooltip title="Mở khóa tài khoản">
+                <Button
+                  type="text"
+                  size="small"
+                  className="hover:bg-emerald-50 text-emerald-600"
+                  loading={statusTogglingId === record.id}
+                >
+                  <Unlock className="w-4 h-4" />
+                </Button>
+              </Tooltip>
+            </Popconfirm>
+          )}
         </div>
       )
     }
@@ -709,6 +803,22 @@ export default function StaffAccountsPage() {
           </div>
         </Form>
       </Modal>
+
+      {/* Modal kiểm tra & xử lý đơn hàng / chuyến vận đơn trước khi khóa tài khoản */}
+      <AccountLockValidationModal
+        key={lockCheckData?.account?.id ?? 'lock-modal'}
+        open={lockModalOpen}
+        loading={lockCheckLoading}
+        lockCheckData={lockCheckData}
+        locking={Boolean(lockCheckData?.account && statusTogglingId === lockCheckData.account.id)}
+        onLockCheckUpdate={(nextData) => setLockCheckData(nextData)}
+        onRefreshCheck={(accountId) => openLockValidationModal(accountId)}
+        onConfirmLock={handleConfirmLockFromModal}
+        onClose={() => {
+          setLockModalOpen(false);
+          setLockCheckData(null);
+        }}
+      />
 
     </div>
   );
