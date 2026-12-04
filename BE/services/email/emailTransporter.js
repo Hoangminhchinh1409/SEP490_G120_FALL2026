@@ -8,30 +8,112 @@ const escapeHtml = (str) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-// Cấu hình SMTP transport hoặc test account
+// Danh sách email cá nhân cũ không được phép dùng làm SMTP gửi thư hệ thống
+const BLOCKED_SENDER_EMAILS = new Set(['hchi50258@gmail.com']);
+
+const isTestOrSeedRuntime = () => {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'test') return true;
+  if (String(process.env.EMAIL_DISABLE_REAL_SEND || '').toLowerCase() === 'true') return true;
+  if (Array.isArray(process.execArgv) && process.execArgv.includes('--test')) return true;
+  if (
+    Array.isArray(process.argv) &&
+    process.argv.some((arg) =>
+      /(?:^|[\\/])(tests?|scripts[\\/](seed|audit|verify))/i.test(String(arg || ''))
+    )
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const isMockOrTestEmail = (mailOptions = {}) => {
+  const rawTo = Array.isArray(mailOptions.to)
+    ? mailOptions.to.join(',')
+    : String(mailOptions.to || '');
+  const toAddr = rawTo.trim().toLowerCase();
+  if (!toAddr) return true;
+
+  // Chặn toàn bộ tiền tố & tên miền giả lập / seed / kiểm thử tự động (tránh Gmail bounce retry nhiều ngày)
+  if (
+    /(?:^|[<\s,;])(it-test-|it-more-|it-flow-|unit-test|audit-test|systest|seed-|mock-|fake-)/i.test(
+      toAddr
+    )
+  ) {
+    return true;
+  }
+  if (
+    /@(test\.vn|test\.com|example\.com|example\.vn|example\.org|none\.com|invalid|localhost|minhphat\.vn|hoanglong\.vn|nexlog\.local)(?:$|[>\s,;])/i.test(
+      toAddr
+    )
+  ) {
+    return true;
+  }
+
+  const subject = String(mailOptions.subject || '');
+  const html = String(mailOptions.html || '');
+  if (/\[UNIT_TEST\]|IT-TEST\s/i.test(subject) || /\[UNIT_TEST\]/i.test(html)) {
+    return true;
+  }
+
+  return false;
+};
+
+const createMockTransporter = (reason = 'mock') => ({
+  sendMail: async (mailOptions = {}) => {
+    console.log(
+      `[EmailService] (${reason}) Bỏ qua gửi SMTP thật -> To: ${mailOptions.to || '(none)'} | Subject: ${mailOptions.subject || ''}`
+    );
+    return { messageId: `mock-${reason}-${Date.now()}` };
+  },
+});
+
+// Cấu hình SMTP transport hoặc mock/test account
 let transporter = null;
 
 const getTransporter = async () => {
   if (transporter) return transporter;
 
-  // Sử dụng cấu hình SMTP thật từ .env (Tham khảo chuẩn dự án FITFLOW)
-  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+  const smtpUser = String(process.env.SMTP_USER || '').trim();
+  const smtpPass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '');
+  const smtpUserLower = smtpUser.toLowerCase();
+
+  // Giữ tương thích cho spy test nội bộ (wf4FullSystemTest gán SMTP_USER = 'systest@nexlog.vn')
+  const isInternalSpyTest = smtpUserLower === 'systest@nexlog.vn';
+
+  // 1. Không bao giờ gửi SMTP thật khi chạy unit/integration test hoặc seed script
+  if (!isInternalSpyTest && isTestOrSeedRuntime()) {
+    transporter = createMockTransporter('test-runtime');
+    return transporter;
+  }
+
+  // 2. Chặn cứng nếu .env cũ trên máy thành viên còn lưu Gmail cá nhân
+  if (BLOCKED_SENDER_EMAILS.has(smtpUserLower)) {
+    console.warn(
+      `[EmailService] Từ chối dùng email cá nhân (${smtpUser}) làm SMTP hệ thống. Vui lòng đổi SMTP_USER sang nexlogcustomerservice@gmail.com.`
+    );
+    transporter = createMockTransporter('blocked-personal-sender');
+    return transporter;
+  }
+
+  // 3. Sử dụng cấu hình SMTP thật từ .env
+  if (smtpUser && smtpPass) {
     try {
       const realTransporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST || 'smtp.gmail.com',
         port: Number(process.env.SMTP_PORT || 587),
         secure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
         auth: {
-          user: process.env.SMTP_USER.trim(),
-          pass: process.env.SMTP_PASS.replace(/\s+/g, ''),
+          user: smtpUser,
+          pass: smtpPass,
         },
       });
       await realTransporter.verify();
       const origSendMail = realTransporter.sendMail.bind(realTransporter);
       realTransporter.sendMail = async (mailOptions = {}) => {
-        const toAddr = String(mailOptions.to || '').trim().toLowerCase();
-        if (!toAddr || /@(test\.vn|test\.com|example\.com|none\.com|invalid)$/i.test(toAddr)) {
-          console.log(`[EmailService] Bỏ qua gửi SMTP thật tới địa chỉ test/mẫu: ${toAddr}`);
+        if (!isInternalSpyTest && isMockOrTestEmail(mailOptions)) {
+          console.log(
+            `[EmailService] Bỏ qua gửi SMTP thật tới địa chỉ/nội dung test hoặc seed: ${mailOptions.to}`
+          );
           return { messageId: `skipped-test-${Date.now()}` };
         }
         return origSendMail(mailOptions);
@@ -41,62 +123,52 @@ const getTransporter = async () => {
       return transporter;
     } catch (smtpErr) {
       console.warn(
-        `[EmailService] SMTP verification failed (${smtpErr.code || smtpErr.name}). Falling back to Ethereal test email...`
+        `[EmailService] SMTP verification failed (${smtpErr.code || smtpErr.name}). Falling back to mock preview...`
       );
     }
   }
 
-  // Chế độ Development / Demo: Sử dụng Ethereal hoặc console preview
-  try {
-    const testAccount = await nodemailer.createTestAccount();
-    transporter = nodemailer.createTransport({
-      host: 'smtp.ethereal.email',
-      port: 587,
-      secure: false,
-      auth: {
-        user: testAccount.user,
-        pass: testAccount.pass,
-      },
-    });
-    console.log('[EmailService] Created an Ethereal test email account.');
-    return transporter;
-  } catch (err) {
-    console.warn('[EmailService] Could not create an Ethereal test email account.');
-    transporter = {
-      sendMail: async (mailOptions) => {
-        console.log('--------------------------------------------------');
-        console.log('[EMAIL PREVIEW MOCK SENT]');
-        console.log('Subject:', mailOptions.subject);
-        console.log('--------------------------------------------------');
-        return { messageId: `mock-${Date.now()}` };
-      }
-    };
-    return transporter;
-  }
+  // 4. Fallback an toàn ra console mock (không đẩy ra mạng ngoài)
+  transporter = createMockTransporter('no-smtp');
+  return transporter;
 };
-
-/**
- * Gửi email xác nhận tiếp nhận đơn & gửi link chốt giá cước tới khách hàng
- */
 
 const DEFAULT_SYSTEM_EMAIL = 'nexlogcustomerservice@gmail.com';
 
 const getSystemEmail = () => {
   const rawFrom = String(process.env.SMTP_FROM || '').trim();
   const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(rawFrom);
-  if (angleMatch) return angleMatch[1].trim();
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawFrom)) return rawFrom;
+  const candidate = angleMatch
+    ? angleMatch[1].trim()
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawFrom)
+      ? rawFrom
+      : '';
+
+  if (candidate && !BLOCKED_SENDER_EMAILS.has(candidate.toLowerCase())) {
+    return candidate;
+  }
   return DEFAULT_SYSTEM_EMAIL;
 };
 
-const getFromAddress = (displayName = 'NEXLOG Logistics') =>
-  process.env.SMTP_FROM || `${displayName} <${getSystemEmail()}>`;
+const getFromAddress = (displayName = 'NEXLOG Logistics') => {
+  const rawFrom = String(process.env.SMTP_FROM || '').trim();
+  if (
+    rawFrom &&
+    !Array.from(BLOCKED_SENDER_EMAILS).some((blocked) =>
+      rawFrom.toLowerCase().includes(blocked)
+    )
+  ) {
+    return rawFrom;
+  }
+  return `${displayName} <${DEFAULT_SYSTEM_EMAIL}>`;
+};
 
 module.exports = {
   nodemailer,
   escapeHtml,
   getTransporter,
+  isMockOrTestEmail,
   DEFAULT_SYSTEM_EMAIL,
   getSystemEmail,
-  getFromAddress
+  getFromAddress,
 };
