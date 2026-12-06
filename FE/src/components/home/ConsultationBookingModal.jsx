@@ -14,6 +14,7 @@ import { ConsultationRouteSection, getLocalTodayYmd } from './consultation/Consu
 import {
   ConsultationReceiverSection,
   ConsultationCargoSection,
+  ConsultationVehicleRecommendationCard,
   PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
   MSG52_TEXT
 } from './consultation/ConsultationSections';
@@ -682,6 +683,14 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               handleRemoveCargoItem={handleRemoveCargoItem}
               handleUpdateCargoItem={handleUpdateCargoItem}
               cargoErrors={cargoErrors}
+            />
+
+            {/* Khuyến nghị chọn loại xe đặt ngay dưới phần hàng hóa để khách dễ tương tác */}
+            <ConsultationVehicleRecommendationCard
+              totals={totals}
+              vehicleRecommendation={vehicleRecommendation}
+              watchedValues={watchedValues}
+              form={form}
             />
 
             {/* Ghi chú thêm */}

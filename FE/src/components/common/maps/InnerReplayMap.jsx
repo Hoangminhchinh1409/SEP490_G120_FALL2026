@@ -104,6 +104,43 @@ export default function InnerReplayMap({
       .map((p) => [Number(p.latitude), Number(p.longitude)]);
   }, [gpsTrack, stepIndex]);
 
+  // Phát hiện các đoạn mất tín hiệu GPS (đi qua hầm/vùng lõm sóng: khoảng nhảy > 500m hoặc cách > 3 phút)
+  const signalGapSegments = useMemo(() => {
+    if (!Array.isArray(gpsTrack) || gpsTrack.length < 2) return [];
+    const valid = gpsTrack.filter((p) => p && !isNaN(p.latitude) && !isNaN(p.longitude));
+    const gaps = [];
+    const toRad = (d) => (d * Math.PI) / 180;
+    for (let i = 1; i < valid.length; i++) {
+      const a = valid[i - 1];
+      const b = valid[i];
+      const lat1 = Number(a.latitude);
+      const lng1 = Number(a.longitude);
+      const lat2 = Number(b.latitude);
+      const lng2 = Number(b.longitude);
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      const distM = 2 * 6371000 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+      const t1 = a.recorded_time ? new Date(a.recorded_time).getTime() : 0;
+      const t2 = b.recorded_time ? new Date(b.recorded_time).getTime() : 0;
+      const dtMin = t1 && t2 ? (t2 - t1) / 60000 : 0;
+      if (distM > 500 || dtMin > 3) {
+        gaps.push({
+          key: `gap-${i}`,
+          positions: [
+            [lat1, lng1],
+            [lat2, lng2]
+          ],
+          distKm: (distM / 1000).toFixed(2),
+          dtMin: Math.round(dtMin)
+        });
+      }
+    }
+    return gaps;
+  }, [gpsTrack]);
+
   // Điểm trung tâm mặc định
   const defaultCenter = useMemo(() => {
     if (isIncidentMode && incidentLocation?.lat && incidentLocation?.lng) {
@@ -249,6 +286,26 @@ export default function InnerReplayMap({
             opacity={0.95}
           />
         )}
+
+        {/* 2b. Đoạn gián đoạn tín hiệu GPS (qua hầm / vùng lõm sóng) */}
+        {!isIncidentMode &&
+          signalGapSegments.map((seg) => (
+            <Polyline
+              key={seg.key}
+              positions={seg.positions}
+              color="#f59e0b"
+              weight={5}
+              opacity={0.9}
+              dashArray="8, 8"
+            >
+              <Tooltip sticky>
+                <div className="text-[11px] font-medium text-amber-800">
+                  Đoạn tạm mất sóng GPS (~{seg.distKm} km
+                  {seg.dtMin > 0 ? `, ${seg.dtMin} phút` : ''})
+                </div>
+              </Tooltip>
+            </Polyline>
+          ))}
 
         {/* 3. Các điểm dừng (Stops) */}
         {stops.map((st, idx) => {

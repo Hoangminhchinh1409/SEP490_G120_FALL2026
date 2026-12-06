@@ -3,7 +3,8 @@
 export const CARGO_NAME_MAX_LENGTH = 255;
 export const CARGO_UNIT_MAX_LENGTH = 50;
 export const CARGO_DIMENSION_MAX_CM = 1200;
-export const DECLARED_VALUE_MAX_VND = 1000000000000;
+export const DECLARED_VALUE_MIN_VND = 100000;
+export const DECLARED_VALUE_MAX_VND = 100000000000;
 
 // Form công khai tối đa 30.000 kg (30 tấn, MSG52) nên 1 kiện cũng không thể nặng hơn; số kiện đủ rộng cho hàng nhỏ
 export const CARGO_PACKAGE_COUNT_MAX = 10000;
@@ -89,8 +90,12 @@ export const validateCargoItem = (item = {}) => {
 
   if (isFilled(item.declared_value)) {
     const dv = Number(item.declared_value);
-    if (!Number.isFinite(dv) || dv < 0 || dv > DECLARED_VALUE_MAX_VND) {
-      errors.declared_value = 'Giá trị từ 0 đến 1.000 tỷ VNĐ';
+    if (!Number.isFinite(dv) || !Number.isInteger(dv)) {
+      errors.declared_value = 'Giá trị hàng khai báo phải là số nguyên VNĐ hợp lệ';
+    } else if (dv < DECLARED_VALUE_MIN_VND) {
+      errors.declared_value = `Giá trị khai báo tối thiểu ${DECLARED_VALUE_MIN_VND.toLocaleString('vi-VN')} VNĐ (hoặc để trống)`;
+    } else if (dv > DECLARED_VALUE_MAX_VND) {
+      errors.declared_value = 'Giá trị khai báo tối đa 100 tỷ VNĐ';
     }
   }
 

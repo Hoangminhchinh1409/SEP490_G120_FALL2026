@@ -98,6 +98,22 @@ export default function TripMonitoringTab({
                 <AlertTriangle size={10} /> Trễ hẹn
               </Tag>
             )}
+            {r.gps_signal_lost && r.status !== 'COMPLETED' && r.status !== 'CANCELLED' && (
+              <Tooltip
+                title={`Đang giữ vị trí cuối cùng lúc ${
+                  r.last_gps_at
+                    ? new Date(r.last_gps_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                    : '--:--'
+                } (xe có thể đang đi qua hầm hoặc vùng mất sóng)`}
+              >
+                <Tag color="default" className="text-[10px] m-0 px-1.5 py-0 flex items-center gap-1 border-amber-400 bg-amber-50 text-amber-800 font-semibold">
+                  <Clock size={10} /> Tạm mất sóng GPS
+                  {r.last_gps_at
+                    ? ` (${new Date(r.last_gps_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})`
+                    : ''}
+                </Tag>
+              </Tooltip>
+            )}
             <Tag
               color={
                 r.status === 'COMPLETED'

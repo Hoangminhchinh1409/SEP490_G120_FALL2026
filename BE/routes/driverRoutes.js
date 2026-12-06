@@ -39,8 +39,9 @@ router.patch("/notifications/:id/read", driverController.markNotificationRead);
 // 5. Báo cáo sự cố khẩn cấp
 router.post("/incidents", driverController.reportIncident);
 
-// 5b. Gửi tọa độ GPS thực tế từ thiết bị tài xế (Live Demo Tracking)
+// 5b. Gửi tọa độ GPS thực tế từ thiết bị tài xế (Live Demo Tracking & Offline Batch Sync)
 router.post("/gps", driverController.updateDeviceGps);
+router.post("/gps/batch", driverController.updateDeviceGpsBatch);
 
 // 6. Đồng bộ hành động ngoại tuyến
 router.post("/sync", driverController.syncOffline);

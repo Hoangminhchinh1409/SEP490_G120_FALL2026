@@ -470,6 +470,34 @@ const getOrderByToken = async (req, res) => {
       order.truck_type_requested ||
       customerRequestedVehicle;
 
+    const rawPickupLat = parseFloat(
+      extraMeta.pickup_coords?.lat ?? order.pickup_location?.latitude ?? order.pickup_location?.lat
+    );
+    const rawPickupLng = parseFloat(
+      extraMeta.pickup_coords?.lng ?? order.pickup_location?.longitude ?? order.pickup_location?.lng
+    );
+    const resolvedPickupCoords =
+      Number.isFinite(rawPickupLat) && Number.isFinite(rawPickupLng)
+        ? { lat: rawPickupLat, lng: rawPickupLng }
+        : null;
+
+    const rawDeliveryLat = parseFloat(
+      extraMeta.delivery_coords?.lat ??
+        (!isDuplicateAirportDelivery
+          ? order.delivery_location?.latitude ?? order.delivery_location?.lat
+          : null)
+    );
+    const rawDeliveryLng = parseFloat(
+      extraMeta.delivery_coords?.lng ??
+        (!isDuplicateAirportDelivery
+          ? order.delivery_location?.longitude ?? order.delivery_location?.lng
+          : null)
+    );
+    const resolvedDeliveryCoords =
+      Number.isFinite(rawDeliveryLat) && Number.isFinite(rawDeliveryLng)
+        ? { lat: rawDeliveryLat, lng: rawDeliveryLng }
+        : null;
+
     const publicOrderPayload = {
       id: order.id,
       order_code: order.order_code,
@@ -487,6 +515,8 @@ const getOrderByToken = async (req, res) => {
       chargeable_weight_kg: totalChargeableWeight || 0,
       pickup_address: resolvedPickupAddr,
       delivery_address: resolvedDeliveryAddr,
+      pickup_coords: resolvedPickupCoords,
+      delivery_coords: resolvedDeliveryCoords,
       vehicle_type_required: proposedVehicleType,
       customer_requested_vehicle: customerRequestedVehicle,
       proposed_vehicle_type: proposedVehicleType,
@@ -677,6 +707,12 @@ const publicQuickLookupOrder = async (req, res) => {
         created_at: true,
         vendor_id: true,
         vendor_tracking_code: true,
+        locations_orders_pickup_location_idTolocations: {
+          select: { name: true, address: true, latitude: true, longitude: true },
+        },
+        locations_orders_delivery_location_idTolocations: {
+          select: { name: true, address: true, latitude: true, longitude: true },
+        },
         customers: { select: { phone: true, email: true } },
         vendors: { select: { company_name: true } },
         order_status_history: {
@@ -752,6 +788,17 @@ const publicQuickLookupOrder = async (req, res) => {
         : { available: false, reason: "NO_EMAIL" };
     }
 
+    const pLoc = rawOrder.locations_orders_pickup_location_idTolocations || null;
+    const dLoc = rawOrder.locations_orders_delivery_location_idTolocations || null;
+    const lookupPickupAddress =
+      meta.pickup_address || pLoc?.address || pLoc?.name || "Kho ALS Cảng HKQT Nội Bài";
+    const lookupDeliveryAddress =
+      meta.delivery_address || dLoc?.address || dLoc?.name || "Điểm giao hàng";
+    const pLat = parseFloat(meta.pickup_coords?.lat ?? pLoc?.latitude);
+    const pLng = parseFloat(meta.pickup_coords?.lng ?? pLoc?.longitude);
+    const dLat = parseFloat(meta.delivery_coords?.lat ?? dLoc?.latitude);
+    const dLng = parseFloat(meta.delivery_coords?.lng ?? dLoc?.longitude);
+
     return res.json({
       order: {
         order_code: rawOrder.order_code,
@@ -764,6 +811,12 @@ const publicQuickLookupOrder = async (req, res) => {
         is_vendor: Boolean(rawOrder.vendor_id),
         vendor_name: rawOrder.vendors?.company_name || null,
         vendor_tracking: rawOrder.vendor_tracking_code || null,
+        pickup_address: lookupPickupAddress,
+        delivery_address: lookupDeliveryAddress,
+        pickup_coords:
+          Number.isFinite(pLat) && Number.isFinite(pLng) ? { lat: pLat, lng: pLng } : null,
+        delivery_coords:
+          Number.isFinite(dLat) && Number.isFinite(dLng) ? { lat: dLat, lng: dLng } : null,
         milestones,
         updated_at: rawOrder.updated_at || rawOrder.created_at,
         claim_link: claimLink,

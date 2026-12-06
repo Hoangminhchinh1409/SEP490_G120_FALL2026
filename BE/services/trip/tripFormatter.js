@@ -436,6 +436,12 @@ const formatTrip = (trip) => {
     previous_driver_name: latestReleasedAssign?.driver?.user?.full_name || null,
     leave_reason: latestReleasedAssign?.replacement_reason || null,
     planned_start_iso: trip.planned_start || null,
+    last_gps_at: truckObj.last_located_at || null,
+    gps_signal_lost: Boolean(
+      upperStatus === "IN_PROGRESS" &&
+        truckObj.last_located_at &&
+        Date.now() - new Date(truckObj.last_located_at).getTime() > 2 * 60 * 1000,
+    ),
     orders: orderCodes,
     orders_data: uniqueOrders.map((o) => {
       const hasReturnStop = sortedStops.some(

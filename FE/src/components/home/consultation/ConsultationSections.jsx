@@ -100,43 +100,6 @@ export function ConsultationReceiverSection({
           </Form.Item>
         </div>
 
-        {parseFloat(totals.actualWeight) > 0 && (
-          <div className={`mt-2.5 p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-            vehicleRecommendation.status === 'UNDER_CAPACITY'
-              ? 'bg-amber-50 border-amber-300 text-amber-950 shadow-xs'
-              : 'bg-white border-emerald-200 text-emerald-900'
-          }`}>
-            <div className="flex-1 min-w-[240px]">
-              <div className="flex items-center gap-1.5 font-bold">
-                {vehicleRecommendation.status === 'UNDER_CAPACITY' ? (
-                  <span className="text-amber-700 flex items-center gap-1">⚠️ KHUYẾN NGHỊ CHỌN LOẠI XE:</span>
-                ) : (
-                  <span>💡 Gợi ý xếp xe theo hàng hóa:</span>
-                )}
-                <b className="text-indigo-700">{vehicleRecommendation.recommendedSpec.label}</b>
-              </div>
-              <div className="text-[11px] text-gray-600 mt-0.5">
-                Quy cách thùng: {vehicleRecommendation.recommendedSpec.boxDimText} • Tải tối đa: <b>{vehicleRecommendation.recommendedSpec.maxPayloadKg.toLocaleString('vi-VN')} kg</b>
-              </div>
-              {vehicleRecommendation.status === 'UNDER_CAPACITY' && (
-                <div className="text-[11px] text-amber-900 font-medium mt-1 bg-amber-100/70 p-2 rounded-lg border border-amber-200 leading-relaxed">
-                  ℹ️ {vehicleRecommendation.reason}
-                </div>
-              )}
-            </div>
-            {vehicleRecommendation.recommendedVehicleKey !== (watchedValues?.vehicle_type_required || 'TRUCK_2.5T') && (
-              <Button
-                size="small"
-                type="primary"
-                className="text-xs font-semibold h-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
-                onClick={() => form.setFieldsValue({ vehicle_type_required: vehicleRecommendation.recommendedVehicleKey })}
-              >
-                Chọn {vehicleRecommendation.recommendedSpec.shortLabel}
-              </Button>
-            )}
-          </div>
-        )}
-
         {/* TUỲ CHỌN TÁCH NHIỀU XE (NGÕ NHỎ / CẤM TẢI / HÀNG SIÊU TRỌNG VƯỢT TẢI 1 XE) */}
         <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-indigo-200 space-y-2.5">
           <div className="flex items-center justify-between flex-wrap gap-2">
@@ -468,18 +431,35 @@ export function ConsultationCargoSection({
 
               <div className="mt-2 pt-2 border-t border-gray-100">
                 <span className="text-[10px] text-gray-500 block mb-1">
-                  Giá trị hàng khai báo (VNĐ - tùy chọn, căn cứ bảo hiểm/bồi thường):
+                  Giá trị hàng khai báo (VNĐ - tùy chọn, từ 100.000 đ đến 100 tỷ đ):
                 </span>
-                <NumericInput
-                  max={DECLARED_VALUE_MAX_VND}
-                  thousands
-                  placeholder="VD: 100.000.000"
-                  value={item.declared_value}
-                  status={st('declared_value')}
-                  onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
-                  className="w-full text-xs"
-                />
-                <FieldError message={errs.declared_value} />
+                {(() => {
+                  const hasVal = item.declared_value !== null && item.declared_value !== undefined && String(item.declared_value).trim() !== '';
+                  const numVal = Number(item.declared_value);
+                  const liveDeclaredError =
+                    errs.declared_value ||
+                    (hasVal && (!Number.isFinite(numVal) || !Number.isInteger(numVal))
+                      ? 'Giá trị hàng khai báo phải là số nguyên VNĐ hợp lệ'
+                      : hasVal && numVal < 100000
+                        ? 'Giá trị khai báo tối thiểu 100.000 VNĐ (hoặc để trống)'
+                        : hasVal && numVal > DECLARED_VALUE_MAX_VND
+                          ? 'Giá trị khai báo tối đa 100 tỷ VNĐ'
+                          : '');
+                  return (
+                    <div className="w-full sm:max-w-xs">
+                      <NumericInput
+                        max={DECLARED_VALUE_MAX_VND}
+                        thousands
+                        placeholder="VD: 100.000.000"
+                        value={item.declared_value}
+                        status={liveDeclaredError ? 'error' : undefined}
+                        onChange={(val) => handleUpdateCargoItem(item.id, 'declared_value', val)}
+                        className="w-full text-xs"
+                      />
+                      <FieldError message={liveDeclaredError} />
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           );
@@ -508,6 +488,68 @@ export function ConsultationCargoSection({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+export function ConsultationVehicleRecommendationCard({
+  totals,
+  vehicleRecommendation,
+  watchedValues,
+  form
+}) {
+  if (!(parseFloat(totals?.actualWeight) > 0) || !vehicleRecommendation) return null;
+  const currentSelected = watchedValues?.vehicle_type_required || 'TRUCK_2.5T';
+  const isUnder = vehicleRecommendation.status === 'UNDER_CAPACITY';
+
+  return (
+    <div
+      className={`mb-4 p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2.5 ${
+        isUnder
+          ? 'bg-amber-50 border-amber-300 text-amber-950 shadow-xs'
+          : 'bg-emerald-50/50 border-emerald-200 text-emerald-900'
+      }`}
+    >
+      <div className="flex-1 min-w-[240px]">
+        <div className="flex items-center gap-1.5 font-bold flex-wrap">
+          {isUnder ? (
+            <span className="text-amber-700 flex items-center gap-1">⚠️ KHUYẾN NGHỊ CHỌN LOẠI XE:</span>
+          ) : (
+            <span>💡 Gợi ý xếp xe theo hàng hóa:</span>
+          )}
+          <b className="text-indigo-700">{vehicleRecommendation.recommendedSpec.label}</b>
+        </div>
+        <div className="text-[11px] text-gray-600 mt-0.5">
+          Quy cách thùng: {vehicleRecommendation.recommendedSpec.boxDimText} • Tải tối đa:{' '}
+          <b>{vehicleRecommendation.recommendedSpec.maxPayloadKg.toLocaleString('vi-VN')} kg</b>
+        </div>
+        {vehicleRecommendation.reason && (
+          <div
+            className={`text-[11px] font-medium mt-1.5 p-2 rounded-lg border leading-relaxed ${
+              isUnder
+                ? 'text-amber-900 bg-amber-100/70 border-amber-200'
+                : 'text-emerald-900 bg-white/80 border-emerald-200'
+            }`}
+          >
+            ℹ️ {vehicleRecommendation.reason}
+          </div>
+        )}
+      </div>
+      {!vehicleRecommendation.isMultiTruck &&
+        vehicleRecommendation.recommendedVehicleKey !== currentSelected && (
+          <Button
+            size="small"
+            type="primary"
+            className="text-xs font-semibold h-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shrink-0"
+            onClick={() =>
+              form.setFieldsValue({
+                vehicle_type_required: vehicleRecommendation.recommendedVehicleKey
+              })
+            }
+          >
+            Chọn {vehicleRecommendation.recommendedSpec.shortLabel}
+          </Button>
+        )}
     </div>
   );
 }

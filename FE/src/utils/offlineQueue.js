@@ -3,10 +3,14 @@
 // Tham chiếu: Report 4 (SDS) Mục 6781, BR-27, BR-37, MSG39
 
 const DB_NAME = "nexlog_driver_pwa_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_QUEUE = "driver_offline_queue";
 const STORE_DOCS = "trip_documents_cache";
+const STORE_GPS_BUFFER = "driver_gps_buffer";
 const MAX_QUEUE_LIMIT = 50;
+const MAX_GPS_BUFFER_LIMIT = 200;
+const LAST_KNOWN_GPS_KEY = "nexlog_driver_last_known_gps";
+const GPS_BUFFER_LS_KEY = "nexlog_driver_offline_gps_buffer";
 
 /**
  * Khởi tạo hoặc mở IndexedDB
@@ -26,6 +30,9 @@ function openDatabase() {
       }
       if (!db.objectStoreNames.contains(STORE_DOCS)) {
         db.createObjectStore(STORE_DOCS, { keyPath: "tripId" });
+      }
+      if (!db.objectStoreNames.contains(STORE_GPS_BUFFER)) {
+        db.createObjectStore(STORE_GPS_BUFFER, { keyPath: "id", autoIncrement: true });
       }
     };
 
@@ -248,5 +255,128 @@ export async function removeCachedTripDocuments(tripId) {
     try {
       localStorage.removeItem(`nexlog_docs_${tripId}`);
     } catch (e) {}
+  }
+}
+
+// ============================================================================
+// OFFLINE GPS BUFFER & LAST KNOWN POSITION (Hầm / Vùng lõm sóng)
+// ============================================================================
+
+function gpsDistanceMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function saveLastKnownGps(point) {
+  if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) {
+    return;
+  }
+  try {
+    localStorage.setItem(LAST_KNOWN_GPS_KEY, JSON.stringify(point));
+  } catch {}
+}
+
+export function getLastKnownGps() {
+  try {
+    const raw = localStorage.getItem(LAST_KNOWN_GPS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getOfflineGpsBuffer() {
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_GPS_BUFFER, "readonly");
+      const req = tx.objectStore(STORE_GPS_BUFFER).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    try {
+      const raw = localStorage.getItem(GPS_BUFFER_LS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+export async function clearOfflineGpsBuffer() {
+  try {
+    const db = await openDatabase();
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_GPS_BUFFER, "readwrite");
+      tx.objectStore(STORE_GPS_BUFFER).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+  try {
+    localStorage.removeItem(GPS_BUFFER_LS_KEY);
+  } catch {}
+}
+
+/**
+ * Đẩy 1 tọa độ GPS vào bộ đệm ngoại tuyến (chống trùng lặp: bỏ qua nếu < 20m & < 10s; giới hạn 200 điểm).
+ */
+export async function enqueueOfflineGpsPoint(point) {
+  if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) {
+    return 0;
+  }
+  const existing = await getOfflineGpsBuffer();
+  const last = existing[existing.length - 1];
+  if (last) {
+    const dtMs = new Date(point.timestamp || Date.now()).getTime() - new Date(last.timestamp || 0).getTime();
+    const distM = gpsDistanceMeters(
+      Number(last.latitude),
+      Number(last.longitude),
+      Number(point.latitude),
+      Number(point.longitude),
+    );
+    if (distM < 20 && dtMs < 10000) {
+      return existing.length;
+    }
+  }
+
+  const item = {
+    latitude: Number(point.latitude),
+    longitude: Number(point.longitude),
+    accuracy: point.accuracy ?? null,
+    heading: point.heading ?? null,
+    speed: point.speed ?? null,
+    trip_id: point.trip_id ?? null,
+    timestamp: point.timestamp || new Date().toISOString(),
+  };
+
+  try {
+    const db = await openDatabase();
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_GPS_BUFFER, "readwrite");
+      const store = tx.objectStore(STORE_GPS_BUFFER);
+      if (existing.length >= MAX_GPS_BUFFER_LIMIT && existing[0]?.id !== undefined) {
+        store.delete(existing[0].id);
+      }
+      store.add(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    return Math.min(existing.length + 1, MAX_GPS_BUFFER_LIMIT);
+  } catch {
+    try {
+      const next = [...existing.slice(-(MAX_GPS_BUFFER_LIMIT - 1)), item];
+      localStorage.setItem(GPS_BUFFER_LS_KEY, JSON.stringify(next));
+      return next.length;
+    } catch {
+      return existing.length;
+    }
   }
 }

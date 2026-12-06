@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import RouteMapPicker from "../../../components/common/maps/RouteMapPicker";
 
 // Kết quả tra cứu nhanh trên Trang chủ: trạng thái + mốc hành trình (SRS 5.1) và lối gửi khiếu nại qua email (G39).
 // Không hiện giá, MST, địa chỉ, chứng từ hay link tracking (SRS §3).
@@ -263,6 +264,22 @@ export default function PublicLookupResult({ order, linkSending, linkSentMessage
         <h3 className="mb-3 mt-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">Hành trình đơn hàng</h3>
         <Timeline milestones={order.milestones || []} isCancelled={isCancelled} />
       </section>
+
+      {(order.pickup_address || order.delivery_address || order.pickup_coords || order.delivery_coords) && (
+        <section className="space-y-2">
+          <h3 className="mb-0 mt-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[15px] text-primary">map</span>
+            Bản đồ tuyến đường vận chuyển ({order.order_code})
+          </h3>
+          <RouteMapPicker
+            pickupAddress={order.pickup_address}
+            deliveryAddress={order.delivery_address}
+            pickupCoords={order.pickup_coords}
+            deliveryCoords={order.delivery_coords}
+            height={230}
+          />
+        </section>
+      )}
 
       {order.claim_link && (
         <ClaimLinkCard

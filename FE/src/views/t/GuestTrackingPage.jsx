@@ -46,6 +46,8 @@ function mapApiOrderToViewModel(apiOrder) {
     warehouseName: apiOrder.warehouse_name || null,
     pickup: apiOrder.pickup_address || 'Đang cập nhật điểm lấy hàng',
     dropoff: apiOrder.delivery_address || 'Đang cập nhật điểm giao hàng',
+    pickupCoords: apiOrder.pickup_coords || null,
+    deliveryCoords: apiOrder.delivery_coords || null,
     dispatcher: {
       name: apiOrder.dispatcher_name || 'Điều phối viên NEXLOG',
       phone: apiOrder.dispatcher_phone || '0988 123 456',
