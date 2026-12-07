@@ -1,5 +1,6 @@
 const fleetService = require("../fleetService");
 const liveGpsStore = require("./liveGpsStore");
+const { parseOrderMeta } = require("../orderHelperService");
 
 /**
  * Tính toán trạng thái thực tế của tài xế và % tiến độ chuẩn xác của chuyến xe
@@ -496,6 +497,51 @@ const formatTrip = (trip) => {
           dropoffStop.location?.address ||
           dropoffStop.location?.name ||
           null,
+        documents: (() => {
+          const meta = parseOrderMeta(o);
+          const metaDocs = Array.isArray(meta?.web_workflow?.documents) && meta.web_workflow.documents.length > 0
+            ? meta.web_workflow.documents
+            : Array.isArray(meta?.documents)
+              ? meta.documents
+              : [];
+          if (metaDocs.length > 0) {
+            return metaDocs.map((doc) => {
+              const link = doc.file_url || doc.file_data || doc.file_link || null;
+              const fileName = doc.file || doc.file_name || null;
+              const ext = fileName && String(fileName).includes(".")
+                ? String(fileName).split(".").pop().toLowerCase()
+                : null;
+              return {
+                id: doc.key || doc.id || null,
+                document_type: doc.name || doc.document_type || "",
+                file_name: fileName,
+                is_required: doc.isBasic !== undefined ? Boolean(doc.isBasic) : Boolean(doc.is_required),
+                file_link: link,
+                file_type: doc.file_type || ext,
+                file_size: doc.size || doc.file_size || null,
+                status: doc.status || "Required",
+                uploaded_time: doc.uploadDate || doc.uploaded_at || doc.uploaded_time || null,
+                checked_time: doc.checked_time || null,
+                reject_reason: doc.reject_reason || null,
+              };
+            });
+          }
+          return Array.isArray(o.customer_documents)
+            ? o.customer_documents.map((doc) => ({
+                id: doc.id !== undefined && doc.id !== null ? Number(doc.id) : null,
+                document_type: doc.document_type || "",
+                file_name: null,
+                is_required: Boolean(doc.is_required),
+                file_link: doc.file_link || null,
+                file_type: doc.file_type || null,
+                file_size: doc.file_size !== undefined && doc.file_size !== null ? Number(doc.file_size) : null,
+                status: doc.status || "Required",
+                uploaded_time: doc.uploaded_time || null,
+                checked_time: doc.checked_time || null,
+                reject_reason: doc.reject_reason || null,
+              }))
+            : [];
+        })(),
       };
     }),
     has_refusal_exception: uniqueOrders.some(

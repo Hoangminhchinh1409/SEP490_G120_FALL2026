@@ -21,6 +21,7 @@ import {
   Navigation
 } from 'lucide-react';
 import { fetchWithoutAuth } from '../../api/apiClient';
+import { API_URL } from '../../api/apiConfig';
 import Footer from '@/src/components/common/layout/Footer';
 
 // Dynamic import Route Map để không bị lỗi SSR trên Next.js
@@ -48,6 +49,7 @@ export default function PublicTripDetailPage() {
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
 
   const fetchTripDetails = useCallback(async () => {
     if (!tripCode) return;
@@ -187,6 +189,92 @@ export default function PublicTripDetailPage() {
   };
   const statusBadge = getStatusBadge();
 
+  const ordersList = Array.isArray(trip.orders_data) ? trip.orders_data : [];
+  const totalDocumentsCount = ordersList.reduce(
+    (sum, o) => sum + (Array.isArray(o.documents) ? o.documents.length : 0),
+    0
+  );
+  const uploadedDocumentsCount = ordersList.reduce(
+    (sum, o) =>
+      sum +
+      (Array.isArray(o.documents) ? o.documents.filter((d) => Boolean(d.file_link)).length : 0),
+    0
+  );
+
+  const formatFileSize = (bytes) => {
+    if (bytes === null || bytes === undefined || bytes === '') return null;
+    if (typeof bytes === 'string' && Number.isNaN(Number(bytes))) {
+      return bytes;
+    }
+    const size = Number(bytes);
+    if (Number.isNaN(size)) return null;
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+    return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const formatDateTime = (value) => {
+    if (!value) return null;
+    const str = String(value).trim();
+    if (!str) return null;
+    const d = new Date(str);
+    if (Number.isNaN(d.getTime())) return str;
+    return d.toLocaleString('vi-VN');
+  };
+
+  const formatTimeWithDate = (dateObj) => {
+    if (!dateObj || Number.isNaN(dateObj.getTime())) return null;
+    const timeStr = dateObj.toLocaleTimeString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const dateStr = dateObj.toLocaleDateString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+    return `${timeStr} • ${dateStr}`;
+  };
+
+  const plannedStartObj = trip.planned_start_iso ? new Date(trip.planned_start_iso) : null;
+  const plannedFinishObj =
+    plannedStartObj && !Number.isNaN(plannedStartObj.getTime()) && trip.planned_duration != null
+      ? new Date(plannedStartObj.getTime() + Number(trip.planned_duration) * 60000)
+      : null;
+
+  const plannedStartDisplay =
+    formatTimeWithDate(plannedStartObj) || trip.planned_start || null;
+  const plannedFinishDisplay =
+    formatTimeWithDate(plannedFinishObj) || trip.planned_finish || null;
+
+  const getDocStatusMeta = (doc) => {
+    const raw = String(doc?.status || '').trim().toUpperCase();
+    if (raw === 'APPROVED') {
+      return {
+        label: 'Đã duyệt',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      };
+    }
+    if (raw === 'UPLOADED') {
+      return {
+        label: 'Đã tải lên (chờ duyệt)',
+        badgeClass: 'bg-blue-50 text-blue-700 border-blue-200'
+      };
+    }
+    if (raw === 'REJECTED') {
+      return {
+        label: 'Bị từ chối',
+        badgeClass: 'bg-red-50 text-red-700 border-red-200'
+      };
+    }
+    return {
+      label: doc?.file_link ? 'Đã tải lên' : 'Chưa tải lên',
+      badgeClass: doc?.file_link
+        ? 'bg-blue-50 text-blue-700 border-blue-200'
+        : 'bg-amber-50 text-amber-700 border-amber-200'
+    };
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
       {/* Top Navigation Bar */}
@@ -221,6 +309,45 @@ export default function PublicTripDetailPage() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-4xl w-full mx-auto p-3 sm:p-5 lg:p-6 space-y-4">
+        {/* TAB SWITCHER: Thông tin chuyến | Chứng từ đơn hàng */}
+        <div className="bg-white rounded-2xl p-1.5 border border-slate-200 shadow-xs flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              activeTab === 'overview'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Truck className="w-4 h-4 shrink-0" />
+            <span>Thông tin chuyến</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('documents')}
+            className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
+              activeTab === 'documents'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileText className="w-4 h-4 shrink-0" />
+            <span>Chứng từ đơn hàng</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                activeTab === 'documents'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              {uploadedDocumentsCount}/{totalDocumentsCount}
+            </span>
+          </button>
+        </div>
+
+        {activeTab === 'overview' && (
+          <>
         {/* HERO CARD: Mã chuyến & Lệnh Vận Chuyển Điện Tử */}
         <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-xs relative overflow-hidden">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 relative z-10">
@@ -277,7 +404,7 @@ export default function PublicTripDetailPage() {
                 </span>
               </div>
               <span className="text-xs text-slate-700 font-semibold mt-1.5 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-blue-600" /> Dự kiến đến kho: <strong className="text-slate-900 font-extrabold">{trip.planned_start || 'Chưa cập nhật'}</strong>
+                <Clock className="w-3.5 h-3.5 text-blue-600" /> Dự kiến xuất phát: <strong className="text-slate-900 font-extrabold">{plannedStartDisplay || 'Chưa cập nhật'}</strong>
               </span>
             </div>
           </div>
@@ -402,7 +529,7 @@ export default function PublicTripDetailPage() {
               <div className="bg-slate-50 rounded-xl p-3 flex-1 border border-slate-100">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-blue-700 uppercase">Điểm lấy hàng</span>
-                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_start || 'Chưa cập nhật'}</span>
+                  <span className="text-xs font-medium text-slate-500">Dự kiến: {plannedStartDisplay || 'Chưa cập nhật'}</span>
                 </div>
                 <p className="text-sm font-semibold text-slate-900 mt-1">{pickupAddress}</p>
                 <p className="text-xs text-slate-500 mt-0.5">Thủ tục: Trình lệnh xuất kho điện tử & niêm phong chì seal</p>
@@ -417,7 +544,7 @@ export default function PublicTripDetailPage() {
               <div className="bg-slate-50 rounded-xl p-3 flex-1 border border-slate-100">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-emerald-700 uppercase">Điểm trả hàng</span>
-                  <span className="text-xs font-medium text-slate-500">Dự kiến: {trip.planned_finish || 'Chưa cập nhật'}</span>
+                  <span className="text-xs font-medium text-slate-500">Dự kiến: {plannedFinishDisplay || 'Chưa cập nhật'}</span>
                 </div>
                 <p className="text-sm font-semibold text-slate-900 mt-1">{dropoffAddress}</p>
                 <p className="text-xs text-slate-500 mt-0.5">Thủ tục: Bàn giao hàng hóa & ký biên bản giao nhận</p>
@@ -458,6 +585,152 @@ export default function PublicTripDetailPage() {
             </Link>
           </div>
         </div>
+          </>
+        )}
+
+        {activeTab === 'documents' && (
+          <div className="space-y-4">
+            {/* Header tóm tắt chứng từ */}
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-slate-900 font-extrabold text-base sm:text-lg">
+                  <FileText className="w-5 h-5 text-blue-600 shrink-0" />
+                  <span>Hồ Sơ Chứng Từ Đơn Hàng — {trip.trip_code}</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Hiển thị các chứng từ do khách hàng đã tải lên cho từng đơn hàng thuộc chuyến xe này.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Đã có file: {uploadedDocumentsCount}/{totalDocumentsCount}
+                </span>
+              </div>
+            </div>
+
+            {ordersList.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center text-slate-500 text-sm">
+                Chưa có đơn hàng nào được gắn vào chuyến xe này.
+              </div>
+            ) : (
+              ordersList.map((order, idx) => {
+                const docs = Array.isArray(order.documents) ? order.documents : [];
+                return (
+                  <div
+                    key={order.id || order.order_id || idx}
+                    className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <Package className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-slate-900 truncate">
+                            Đơn hàng: {order.order_id || `#${idx + 1}`}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {order.customer || trip.customer || 'Khách hàng'} • {order.order_type || 'Import'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+                        {docs.length} chứng từ
+                      </span>
+                    </div>
+
+                    {docs.length === 0 ? (
+                      <div className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4 text-center">
+                        Đơn hàng này chưa có danh mục chứng từ nào được tạo hoặc tải lên.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {docs.map((doc, dIdx) => {
+                          const meta = getDocStatusMeta(doc);
+                          const sizeLabel = formatFileSize(doc.file_size);
+                          const uploadedLabel = formatDateTime(doc.uploaded_time);
+                          return (
+                            <div
+                              key={doc.id || dIdx}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold text-slate-900">
+                                    {doc.document_type || 'Chứng từ'}
+                                  </span>
+                                  {doc.is_required && (
+                                    <span className="text-[10px] font-bold uppercase tracking-wide bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded">
+                                      Bắt buộc
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
+                                  >
+                                    {meta.label}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                                  {doc.file_name && (
+                                    <span className="font-semibold text-slate-700 truncate max-w-xs">
+                                      Tệp: {doc.file_name}
+                                    </span>
+                                  )}
+                                  {doc.file_type && (
+                                    <span className="uppercase font-semibold text-slate-600">
+                                      Định dạng: {doc.file_type}
+                                    </span>
+                                  )}
+                                  {sizeLabel && <span>Dung lượng: {sizeLabel}</span>}
+                                  {uploadedLabel && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="w-3 h-3" /> Tải lên: {uploadedLabel}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {doc.reject_reason && (
+                                  <div className="text-xs text-red-600 flex items-center gap-1 pt-0.5">
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Lý do từ chối: {doc.reject_reason}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="shrink-0 flex items-center">
+                                {doc.file_link ? (
+                                  <a
+                                    href={
+                                      doc.id
+                                        ? `${API_URL}/trips/public/${encodeURIComponent(trip.trip_code)}/documents/${encodeURIComponent(doc.id)}?sig=${encodeURIComponent(typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sig') || '' : '')}`
+                                        : doc.file_link
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    <span>Xem / Tải file</span>
+                                  </a>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/70 text-slate-500">
+                                    Chưa có file
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </main>
 
       {/* Footer */}

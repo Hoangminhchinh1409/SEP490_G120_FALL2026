@@ -70,6 +70,27 @@ class CloudinaryService {
   }
 
   /**
+   * Tạo URL tải về có chữ ký từ URL Cloudinary (giải quyết lỗi 401 ACL với tệp PDF/raw)
+   */
+  getSignedDownloadUrlFromAssetUrl(assetUrl) {
+    if (!assetUrl || typeof assetUrl !== 'string' || !isCloudinaryConfigured()) {
+      return assetUrl;
+    }
+    const match = assetUrl.match(
+      /^https?:\/\/res\.cloudinary\.com\/[^/]+\/([^/]+)\/upload\/(?:v\d+\/)?(.+?)(?:\?.*)?$/i
+    );
+    if (!match) {
+      return assetUrl;
+    }
+    const resourceType = match[1] || 'raw';
+    const publicId = decodeURIComponent(match[2]);
+    return cloudinary.utils.private_download_url(publicId, '', {
+      resource_type: resourceType,
+      type: 'upload'
+    });
+  }
+
+  /**
    * Xóa tệp khỏi Cloudinary (API-03)
    */
   async deleteFile(publicId) {

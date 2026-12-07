@@ -5,6 +5,7 @@ const routingController = require('../routing/routingController');
 const gpsSimulatorService = require('../../services/trip/gpsSimulatorService');
 const { serializePrisma } = require('../../utils/prismaHelper');
 const { verifyTripSignature } = require('../../utils/publicTripLink');
+const cloudinaryService = require('../../services/cloudinaryService');
 
 /**
  * Trip Controller — Nhóm chức năng Hoạch định Chuyến đi, Tính Lộ trình & Tua lại Hành trình
@@ -318,6 +319,64 @@ const getPublicTrip = async (req, res) => {
   }
 };
 
+const getPublicTripDocument = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    const docId = String(req.params.docId || '').trim();
+    const notFound = () =>
+      res.status(404).json({ message: 'Không tìm thấy chứng từ hoặc đường link không hợp lệ' });
+
+    if (!code || /^\d+$/.test(code) || !docId || !verifyTripSignature(code, req.query?.sig)) {
+      return notFound();
+    }
+
+    const trip = await tripService.getPublicTripByCode(code);
+    if (!trip) {
+      return notFound();
+    }
+
+    let targetDoc = null;
+    for (const order of trip.orders_data || []) {
+      const found = (order.documents || []).find((d) => String(d.id) === docId && d.file_link);
+      if (found) {
+        targetDoc = found;
+        break;
+      }
+    }
+
+    if (!targetDoc || !targetDoc.file_link) {
+      return notFound();
+    }
+
+    const downloadUrl = cloudinaryService.getSignedDownloadUrlFromAssetUrl(targetDoc.file_link);
+    const upstream = await fetch(downloadUrl);
+    if (!upstream.ok) {
+      return res.status(502).json({ message: 'Không thể tải tệp chứng từ từ máy chủ lưu trữ' });
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    const isPdfMagic = buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
+    const isPdfName = String(targetDoc.file_name || '').toLowerCase().endsWith('.pdf');
+    const isPdfType = String(targetDoc.file_type || '').toLowerCase() === 'pdf';
+    const upstreamCt = upstream.headers.get('content-type') || 'application/octet-stream';
+    const contentType = isPdfMagic || isPdfName || isPdfType ? 'application/pdf' : upstreamCt;
+
+    const rawName = targetDoc.file_name || `${targetDoc.document_type || 'document'}${isPdfMagic ? '.pdf' : ''}`;
+    const safeAsciiName = String(rawName).replace(/["\r\n]/g, '_');
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${safeAsciiName.replace(/[^\x20-\x7E]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(safeAsciiName)}`
+    );
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(buf);
+  } catch (err) {
+    console.error('getPublicTripDocument error:', err);
+    return res.status(500).json({ message: 'Lỗi khi mở tệp chứng từ' });
+  }
+};
+
 // 7. GPS ROUTE SIMULATOR (DEMO): Chạy / Dừng / Xem trạng thái mô phỏng xe di chuyển trên bản đồ
 const startGpsSimulation = async (req, res) => {
   try {
@@ -365,6 +424,7 @@ module.exports = {
   reassignTripDriver,
   optimizeMultiStopRoute,
   getPublicTrip,
+  getPublicTripDocument,
   startGpsSimulation,
   stopGpsSimulation,
   getGpsSimulationStatus
