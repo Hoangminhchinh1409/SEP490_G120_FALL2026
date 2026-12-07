@@ -26,7 +26,35 @@ const tripBelongsToDispatcher = (trip, dispatcherId) => {
 // 1. Lấy danh sách chuyến xe (Dispatcher / Monitoring)
 const getAllTrips = async (req, res) => {
   try {
+    const isTrackingScope = String(req.query?.scope || '').trim().toLowerCase() === 'tracking';
     const formattedTrips = await tripService.getAllTrips();
+
+    if (isTrackingScope) {
+      // Màn hình Bản đồ Theo dõi Trực tuyến: hiển thị toàn bộ các chuyến xe đang hoạt động / đang phát GPS của đội xe
+      // (ưu tiên xe đang phát GPS Live lên đầu), cộng với các chuyến thuộc phụ trách của Điều phối viên
+      const dispatcherId = isDispatcherUser(req.user) ? Number(req.user.id) : null;
+      const trackingTrips = (formattedTrips || [])
+        .filter((t) => {
+          const st = String(t?.status || '').toUpperCase();
+          const isActiveTrip = !['COMPLETED', 'CANCELLED', 'CLOSED'].includes(st);
+          if (isActiveTrip || t?.gps_live) return true;
+          return dispatcherId ? tripBelongsToDispatcher(t, dispatcherId) : true;
+        })
+        .sort((a, b) => {
+          const aActive = !['COMPLETED', 'CANCELLED', 'CLOSED'].includes(String(a?.status || '').toUpperCase()) ? 1 : 0;
+          const bActive = !['COMPLETED', 'CANCELLED', 'CLOSED'].includes(String(b?.status || '').toUpperCase()) ? 1 : 0;
+          if (bActive !== aActive) return bActive - aActive;
+          const aLive = a?.gps_live ? 1 : 0;
+          const bLive = b?.gps_live ? 1 : 0;
+          if (bLive !== aLive) return bLive - aLive;
+          const aGpsMs = a?.last_gps_at ? new Date(a.last_gps_at).getTime() : 0;
+          const bGpsMs = b?.last_gps_at ? new Date(b.last_gps_at).getTime() : 0;
+          if (bGpsMs !== aGpsMs) return bGpsMs - aGpsMs;
+          return Number(b?.raw_id || 0) - Number(a?.raw_id || 0);
+        });
+      return res.json({ trips: trackingTrips });
+    }
+
     if (isDispatcherUser(req.user)) {
       const dispatcherId = Number(req.user.id);
       const scopedTrips = (formattedTrips || []).filter((t) => tripBelongsToDispatcher(t, dispatcherId));

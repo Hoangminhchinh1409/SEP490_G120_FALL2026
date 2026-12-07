@@ -1,4 +1,5 @@
 const fleetService = require("../fleetService");
+const liveGpsStore = require("./liveGpsStore");
 
 /**
  * Tính toán trạng thái thực tế của tài xế và % tiến độ chuẩn xác của chuyến xe
@@ -406,21 +407,43 @@ const formatTrip = (trip) => {
   const dropoffLat = dropoffStop.location?.latitude ?? null;
   const dropoffLng = dropoffStop.location?.longitude ?? null;
   const ratio = Math.min(1, Math.max(0, progress / 100));
+  const isFinishedTrip = upperStatus === "COMPLETED" || upperStatus === "CANCELLED";
+  const liveTelemetry = !isFinishedTrip
+    ? liveGpsStore.getLiveGps({ tripId: trip.id, truckId: truckObj.id })
+    : null;
+
+  const rawLiveLat = liveTelemetry?.lat ?? (!isFinishedTrip ? truckObj.last_lat : null);
+  const rawLiveLng = liveTelemetry?.lng ?? (!isFinishedTrip ? truckObj.last_lng : null);
+  const parsedLiveLat = rawLiveLat !== null && rawLiveLat !== undefined ? Number(rawLiveLat) : null;
+  const parsedLiveLng = rawLiveLng !== null && rawLiveLng !== undefined ? Number(rawLiveLng) : null;
+
   const currentLat =
-    truckObj.last_lat ??
-    (pickupLat !== null && dropoffLat !== null
-      ? Number((pickupLat + (dropoffLat - pickupLat) * ratio).toFixed(6))
-      : null);
+    parsedLiveLat !== null && Number.isFinite(parsedLiveLat)
+      ? parsedLiveLat
+      : isFinishedTrip && dropoffLat !== null
+        ? Number(dropoffLat)
+        : pickupLat !== null && dropoffLat !== null
+          ? Number((Number(pickupLat) + (Number(dropoffLat) - Number(pickupLat)) * ratio).toFixed(6))
+          : null;
   const currentLng =
-    truckObj.last_lng ??
-    (pickupLng !== null && dropoffLng !== null
-      ? Number((pickupLng + (dropoffLng - pickupLng) * ratio).toFixed(6))
-      : null);
+    parsedLiveLng !== null && Number.isFinite(parsedLiveLng)
+      ? parsedLiveLng
+      : isFinishedTrip && dropoffLng !== null
+        ? Number(dropoffLng)
+        : pickupLng !== null && dropoffLng !== null
+          ? Number((Number(pickupLng) + (Number(dropoffLng) - Number(pickupLng)) * ratio).toFixed(6))
+          : null;
+
+  const resolvedLastGpsAt = !isFinishedTrip
+    ? liveTelemetry?.timestamp || truckObj.last_located_at || null
+    : null;
+  const isGpsLive = !isFinishedTrip && liveGpsStore.isGpsTimestampLive(resolvedLastGpsAt);
 
   return {
     id: trip.trip_code,
     raw_id: trip.id,
     trip_code: trip.trip_code,
+    truck_id: truckObj.id ?? null,
     plate: truckObj.plate_number || null,
     truck_model:
       truckObj.model ||
@@ -436,11 +459,14 @@ const formatTrip = (trip) => {
     previous_driver_name: latestReleasedAssign?.driver?.user?.full_name || null,
     leave_reason: latestReleasedAssign?.replacement_reason || null,
     planned_start_iso: trip.planned_start || null,
-    last_gps_at: truckObj.last_located_at || null,
+    last_gps_at: resolvedLastGpsAt,
+    gps_live: isGpsLive,
+    speed_kmh: liveTelemetry?.speed_kmh ?? null,
+    heading: liveTelemetry?.heading ?? null,
     gps_signal_lost: Boolean(
       upperStatus === "IN_PROGRESS" &&
-        truckObj.last_located_at &&
-        Date.now() - new Date(truckObj.last_located_at).getTime() > 2 * 60 * 1000,
+        resolvedLastGpsAt &&
+        Date.now() - new Date(resolvedLastGpsAt).getTime() > 2 * 60 * 1000,
     ),
     orders: orderCodes,
     orders_data: uniqueOrders.map((o) => {
