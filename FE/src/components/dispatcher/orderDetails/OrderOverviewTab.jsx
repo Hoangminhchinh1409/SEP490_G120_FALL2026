@@ -742,7 +742,9 @@ export default function OrderOverviewTab({
           <span className="font-bold text-gray-800 text-sm block">
             {order.length_cm && order.width_cm && order.height_cm
               ? `${order.length_cm}x${order.width_cm}x${order.height_cm} cm`
-              : 'Chưa cung cấp'}
+              : String(order.cargo_type || '').toUpperCase() === 'BULK'
+                ? 'Hàng rời phủ kín thùng'
+                : 'Chưa cung cấp'}
           </span>
         </div>
 
@@ -796,7 +798,16 @@ export default function OrderOverviewTab({
                   </div>
                   <div className="flex items-center gap-3 text-gray-600 font-mono text-[11px]">
                     <span>SL: <b>{count} {unit}</b></span>
-                    <span>Kích thước: <b>{l && w && h ? `${l}x${w}x${h} cm` : 'Chưa cung cấp'}</b></span>
+                    <span>
+                      Kích thước:{' '}
+                      <b>
+                        {l && w && h
+                          ? `${l}x${w}x${h} cm`
+                          : String(item.cargo_type || order.cargo_type || '').toUpperCase() === 'BULK'
+                            ? 'Hàng rời phủ kín thùng'
+                            : 'Chưa cung cấp'}
+                      </b>
+                    </span>
                     <span>
                       Trọng lượng: <b className="text-indigo-600">{totalW.toLocaleString('vi-VN')} kg</b>
                       {count > 1 && <span className="text-gray-400 font-normal"> ({unitW} kg/{unit})</span>}

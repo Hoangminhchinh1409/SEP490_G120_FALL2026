@@ -185,37 +185,48 @@ export default function DriverDeviceGpsCard({ trip, message }) {
     setStatusText("Đang tự động phát GPS liên tục mỗi 4 giây...");
     lastSentAtRef.current = 0;
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      async (position) => {
-        const data = formatPositionPayload(position);
-        setGpsData(data);
-        const now = Date.now();
-        if (now - lastSentAtRef.current >= LIVE_SEND_INTERVAL_MS) {
-          lastSentAtRef.current = now;
-          await pushPositionToServer(data, { silent: true });
-        }
-      },
-      (error) => {
-        if (error?.code === 1) {
-          if (watchIdRef.current !== null) {
-            navigator.geolocation.clearWatch(watchIdRef.current);
-            watchIdRef.current = null;
+    const attachWatch = (highAccuracy) => {
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        async (position) => {
+          const data = formatPositionPayload(position);
+          setGpsData(data);
+          const now = Date.now();
+          if (now - lastSentAtRef.current >= LIVE_SEND_INTERVAL_MS) {
+            lastSentAtRef.current = now;
+            await pushPositionToServer(data, { silent: true });
           }
-          setIsLiveTracking(false);
-          setStatusText("Cần cấp quyền Vị trí 1 lần trên trình duyệt để tự động phát GPS");
-          setErrorText(
-            "Trình duyệt đang chặn Vị trí (chính sách bảo mật iOS/Android yêu cầu bấm Cho phép 1 lần duy nhất cho nexlogvn.tech, các lần sau sẽ tự động cập nhật liên tục).",
-          );
-        } else {
-          setErrorText(`Lỗi GPS: ${error.message}`);
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 3000,
-      },
-    );
+        },
+        (error) => {
+          if (error?.code === 1) {
+            if (watchIdRef.current !== null) {
+              navigator.geolocation.clearWatch(watchIdRef.current);
+              watchIdRef.current = null;
+            }
+            setIsLiveTracking(false);
+            setStatusText("Cần cấp quyền Vị trí 1 lần trên trình duyệt để tự động phát GPS");
+            setErrorText(
+              "Trình duyệt đang chặn Vị trí (chính sách bảo mật iOS/Android yêu cầu bấm Cho phép 1 lần duy nhất cho nexlogvn.tech, các lần sau sẽ tự động cập nhật liên tục).",
+            );
+          } else if (highAccuracy && (error?.code === 2 || error?.code === 3)) {
+            // Fallback sang định vị mạng/Wi-Fi khi thiết bị trong nhà hoặc laptop không bắt được vệ tinh GNSS
+            if (watchIdRef.current !== null) {
+              navigator.geolocation.clearWatch(watchIdRef.current);
+              watchIdRef.current = null;
+            }
+            attachWatch(false);
+          } else {
+            setErrorText(`Lỗi GPS: ${error.message}`);
+          }
+        },
+        {
+          enableHighAccuracy: highAccuracy,
+          timeout: highAccuracy ? 10000 : 20000,
+          maximumAge: highAccuracy ? 3000 : 10000,
+        },
+      );
+    };
+
+    attachWatch(true);
   }, [pushPositionToServer]);
 
   // Tự động kích hoạt phát GPS liên tục ngay khi mở App Tài xế (không ghi đè nếu tài xế đã bấm tạm dừng)
@@ -250,31 +261,39 @@ export default function DriverDeviceGpsCard({ trip, message }) {
     setErrorText("");
     setStatusText("Đang định vị GPS thiết bị...");
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const data = formatPositionPayload(position);
-        setGpsData(data);
-        await pushPositionToServer(data, { silent: false });
-        setFetching(false);
-        if (!isLiveTracking && !userPausedRef.current) {
-          startLiveTracking();
-        }
-      },
-      (error) => {
-        setFetching(false);
-        setErrorText(
-          error?.code === 1
-            ? "Bạn chưa cấp quyền Vị trí cho trình duyệt. Vui lòng bật Cho phép 1 lần trong Cài đặt trang web rồi tải lại."
-            : `Lỗi GPS: ${error.message}`,
-        );
-        setStatusText("Không lấy được tọa độ GPS");
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0,
-      },
-    );
+    const requestOnce = (highAccuracy) => {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const data = formatPositionPayload(position);
+          setGpsData(data);
+          await pushPositionToServer(data, { silent: false });
+          setFetching(false);
+          if (!isLiveTracking && !userPausedRef.current) {
+            startLiveTracking();
+          }
+        },
+        (error) => {
+          if (highAccuracy && (error?.code === 2 || error?.code === 3)) {
+            requestOnce(false);
+            return;
+          }
+          setFetching(false);
+          setErrorText(
+            error?.code === 1
+              ? "Bạn chưa cấp quyền Vị trí cho trình duyệt. Vui lòng bật Cho phép 1 lần trong Cài đặt trang web rồi tải lại."
+              : `Lỗi GPS: ${error.message}`,
+          );
+          setStatusText("Không lấy được tọa độ GPS");
+        },
+        {
+          enableHighAccuracy: highAccuracy,
+          timeout: highAccuracy ? 8000 : 18000,
+          maximumAge: highAccuracy ? 0 : 10000,
+        },
+      );
+    };
+
+    requestOnce(true);
   };
 
   const handleToggleLiveTracking = () => {

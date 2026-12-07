@@ -421,6 +421,7 @@ const getAllOrders = async (req, res) => {
                   c.height_cm !== null && c.height_cm !== undefined
                     ? parseFloat(c.height_cm)
                     : null,
+                stackable: c.stackable !== false,
               }))
             : null;
 

@@ -160,13 +160,15 @@ export function LoadPlanCanvas({
             <text
               x={bx + bw / 2}
               y={by + bh / 2 + 3}
-              fontSize="9"
+              fontSize={b.shapeType === 'BULK_MOUND' ? '11' : '9'}
               fontWeight="bold"
               fill="#0f172a"
               textAnchor="middle"
               style={{ pointerEvents: 'none' }}
             >
-              #{String(b.packageIndex).padStart(2, '0')}
+              {b.shapeType === 'BULK_MOUND'
+                ? 'HÀNG RỜI — PHỦ KÍN LÒNG THÙNG XE'
+                : `#${String(b.packageIndex).padStart(2, '0')}`}
             </text>
           </g>
         );

@@ -280,6 +280,7 @@ const submitLeaveRequest = async (req, res) => {
 };
 
 const prisma = require("../../config/prisma");
+const liveGpsStore = require("../../services/trip/liveGpsStore");
 
 const GPS_MAX_ACCURACY_METERS = 200;
 const GPS_MAX_IMPLIED_SPEED_KMH = 180;
@@ -323,7 +324,7 @@ const resolveDriverActiveTripForGps = async (userId, rawTripId) => {
     });
 
     if (driverRow) {
-      trip = await prisma.trips.findFirst({
+      const candidateTrips = await prisma.trips.findMany({
         where: {
           trip_drivers: {
             some: {
@@ -336,6 +337,17 @@ const resolveDriverActiveTripForGps = async (userId, rawTripId) => {
         orderBy: { updated_at: "desc" },
         include: includeTruck,
       });
+      trip =
+        candidateTrips.find((t) =>
+          ["IN_PROGRESS", "IN_TRANSIT", "LOADING_STARTED", "LOADING_DONE"].includes(
+            String(t.status || "")
+              .trim()
+              .toUpperCase()
+              .replace(/\s+/g, "_"),
+          ),
+        ) ||
+        candidateTrips[0] ||
+        null;
     }
   }
   return trip;
@@ -369,10 +381,14 @@ const updateDeviceGps = async (req, res) => {
       });
     }
 
-    const recordedTime = timestamp ? new Date(timestamp) : new Date();
+    const serverNow = new Date();
+    const recordedTime = timestamp ? new Date(timestamp) : serverNow;
     const validTime = Number.isNaN(recordedTime.getTime())
-      ? new Date()
+      ? serverNow
       : recordedTime;
+    // Dùng thời điểm máy chủ nhận gói live để không bị rớt cập nhật nếu đồng hồ điện thoại/laptop chậm hơn server vài giây
+    const effectiveLocatedAt =
+      validTime.getTime() > serverNow.getTime() + 5000 ? serverNow : serverNow;
 
     const trip = await resolveDriverActiveTripForGps(req.user?.id, trip_id);
     const tripId = trip?.id ? Number(trip.id) : null;
@@ -383,7 +399,18 @@ const updateDeviceGps = async (req, res) => {
       : null;
     const truckPlate = truckObj?.plate_number || null;
 
-    // 2. Lưu điểm GPS thực vào trip_track_points và cập nhật vị trí xe trucks (chống gói cũ ghi đè gói mới)
+    liveGpsStore.recordLiveGps({
+      tripId,
+      truckId,
+      latitude: lat,
+      longitude: lng,
+      speedMs: speed,
+      heading,
+      accuracy,
+      timestamp: effectiveLocatedAt.toISOString(),
+    });
+
+    // 2. Lưu điểm GPS thực vào trip_track_points và cập nhật vị trí xe trucks
     const dbOps = [];
     if (tripId) {
       dbOps.push(
@@ -392,23 +419,20 @@ const updateDeviceGps = async (req, res) => {
             trip_id: BigInt(tripId),
             latitude: lat,
             longitude: lng,
-            recorded_time: validTime,
+            recorded_time: effectiveLocatedAt,
           },
         }),
       );
     }
-    const existingLocatedAt = truckObj?.last_located_at
-      ? new Date(truckObj.last_located_at).getTime()
-      : 0;
-    if (truckId && validTime.getTime() >= existingLocatedAt) {
+    if (truckId) {
       dbOps.push(
         prisma.trucks.update({
           where: { id: BigInt(truckId) },
           data: {
             last_lat: lat,
             last_lng: lng,
-            last_located_at: validTime,
-            updated_at: new Date(),
+            last_located_at: effectiveLocatedAt,
+            updated_at: serverNow,
           },
         }),
       );
@@ -516,6 +540,13 @@ const updateDeviceGpsBatch = async (req, res) => {
     const truckPlate = truckObj?.plate_number || null;
 
     const latestPoint = cleanPoints[cleanPoints.length - 1];
+    liveGpsStore.recordLiveGps({
+      tripId,
+      truckId,
+      latitude: latestPoint.latitude,
+      longitude: latestPoint.longitude,
+      timestamp: latestPoint.recorded_time.toISOString(),
+    });
     const dbOps = [];
     if (tripId) {
       dbOps.push(

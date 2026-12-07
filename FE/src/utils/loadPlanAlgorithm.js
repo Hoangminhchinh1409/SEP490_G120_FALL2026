@@ -12,7 +12,7 @@ export const CARGO_TYPE_COLORS = {
   GENERAL: { color: "#38bdf8", strokeColor: "#0284c7", topColor: "#bae6fd", sideColor: "#7dd3fc", name: "Hàng tiêu dùng / Bách hóa" },
   ELECTRONICS: { color: "#818cf8", strokeColor: "#4f46e5", topColor: "#c7d2fe", sideColor: "#a5b4fc", name: "Linh kiện điện tử / PCBA" },
   CABLE_ROLL: { color: "#f59e0b", strokeColor: "#d97706", topColor: "#fde68a", sideColor: "#fbbf24", name: "Cuộn cáp / Cuộn dây thép" },
-  BULK: { color: "#a8a29e", strokeColor: "#57534e", topColor: "#e7e5e4", sideColor: "#d6d3d1", name: "Hàng rời / Hàng xao" },
+  BULK: { color: "#eab308", strokeColor: "#a16207", topColor: "#fde047", sideColor: "#ca8a04", name: "Hàng rời / Hàng xá nguyên thùng" },
   FRAGILE: { color: "#fb7185", strokeColor: "#e11d48", topColor: "#fecdd3", sideColor: "#fda4af", name: "Hàng dễ vỡ / Kính / Thiết bị đo" },
   PERISHABLE: { color: "#34d399", strokeColor: "#059669", topColor: "#a7f3d0", sideColor: "#6ee7b7", name: "Hàng bảo quản lạnh / Thực phẩm" },
   VALUABLE: { color: "#facc15", strokeColor: "#ca8a04", topColor: "#fef08a", sideColor: "#fde047", name: "Hàng giá trị cao / Hàng nhạy cảm" }
@@ -371,6 +371,9 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
               width_cm: parseFloat(it.width_cm) || parseFloat(ord.width_cm) || 0,
               height_cm: parseFloat(it.height_cm) || parseFloat(ord.height_cm) || 0,
               weight_kg: totalKg > 0 ? totalKg: Number(ord.weight || ord.actual_weight_kg || ord.chargeable || 200),
+              stackable: it.stackable,
+              is_stackable: it.is_stackable,
+              no_stack: it.no_stack,
             };
           })
         : [
@@ -393,10 +396,17 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
       totalRequestedPackages += pkgCount;
 
       const note = (ord.order_notes || ord.user_note || "").toUpperCase();
+      const cargoTypeUpper = String(cargoItem.cargo_type || "").trim().toUpperCase();
+      const detectedMeta = detectCargoShapeAndCategory(
+        cargoItem.cargo_name,
+        cargoItem.package_unit,
+        cargoTypeUpper
+      );
       const isExplicitBulk =
         note.includes("BULK") ||
         note.includes("HÀNG RỜI") ||
-        cargoItem.cargo_type === "BULK";
+        cargoTypeUpper === "BULK" ||
+        detectedMeta.shapeType === "BULK_MOUND";
 
       let inputL = cargoItem.length_cm;
       let inputW = cargoItem.width_cm;
@@ -411,12 +421,70 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
       }
 
       if (isExplicitBulk) {
+        const weightFillRatio =
+          truck.max_payload > 0
+            ? Math.min(0.95, Math.max(0.75, totalItemWeight / truck.max_payload))
+            : 0.9;
+        const bulkL = inputL > 0 ? Math.min(truck.length_cm, inputL) : truck.length_cm;
+        const bulkW = inputW > 0 ? Math.min(truck.width_cm, inputW) : truck.width_cm;
+        const bulkH =
+          inputH > 0
+            ? Math.min(truck.height_cm, inputH)
+            : Math.max(80, Math.round(truck.height_cm * weightFillRatio));
+
         bulkCargos.push({
           id: orderCode,
           customer: customerName,
-          weight: `${totalItemWeight} kg`,
-          spec: `${pkgCount} ${cargoItem.package_unit}`,
+          weight: `${totalItemWeight.toLocaleString("vi-VN")} kg`,
+          spec: `${pkgCount} ${cargoItem.package_unit} · Phủ kín lòng thùng (${bulkL}×${bulkW}×${bulkH} cm)`,
           stopName: stops[0]?.name || "Kho khách hàng",
+        });
+
+        totalCustomerVolumeCm3 += bulkL * bulkW * bulkH;
+        const assignedStop = stops[0];
+        if (assignedStop) {
+          assignedStop.packageCount += pkgCount;
+          assignedStop.weight = Math.round(assignedStop.weight + totalItemWeight);
+        }
+
+        cargoSpecDetails.push({
+          orderCode,
+          cargoName: cargoItem.cargo_name,
+          cargoType: "BULK",
+          packageCount: pkgCount,
+          packageUnit: cargoItem.package_unit || "Chuyến",
+          inputDimensionsCm: "Hàng rời đổ xá nguyên thùng",
+          unitDimensionsCm: `${bulkL} × ${bulkW} × ${bulkH} cm (Phủ kín thùng)`,
+          totalWeightKg: totalItemWeight,
+          unitWeightKg: totalItemWeight,
+          effectiveMode: "BULK_FULL_CONTAINER",
+        });
+
+        dimensionalItems.push({
+          id: `${orderCode}-bulk-${itemIdx + 1}`,
+          orderCode,
+          palletCode: `${orderCode} (Hàng rời nguyên thùng)`,
+          shortLabel: "Hàng rời phủ kín thùng",
+          packageIndex: 1,
+          totalPackagesInLot: pkgCount,
+          packageUnit: cargoItem.package_unit || "Chuyến",
+          stopId: assignedStop?.id || "A",
+          stopIndex: 0,
+          stopName: assignedStop?.name || "Kho khách hàng",
+          customer: customerName,
+          cargoName: cargoItem.cargo_name,
+          cargoType: "BULK",
+          shapeType: "BULK_MOUND",
+          cargoCategory: "BULK",
+          palette: CARGO_TYPE_COLORS.BULK,
+          length_cm: bulkL,
+          width_cm: bulkW,
+          height_cm: bulkH,
+          inputDimensionsCm: "Hàng rời phủ kín lòng thùng",
+          weight_kg: totalItemWeight,
+          stackable: false,
+          isBulkFullBed: true,
+          effectiveMode: "BULK_FULL_CONTAINER",
         });
         return;
       }
@@ -631,7 +699,7 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
       if (bestPlacement) break;
     }
 
-    if (bestPlacement && !exceedsPayload) {
+    if (bestPlacement && (!exceedsPayload || item.isBulkFullBed)) {
       const tierLevel = bestPlacement.z > 0.5 ? Math.floor(bestPlacement.z / Math.max(1, item.height_cm)) + 1: 1;
       const placedRecord = {
         ...item,
@@ -731,7 +799,9 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
       stopsCount: stops.length,
       totalPackagesCount: totalRequestedPackages,
       packedPackagesCount:
-        placedBoxes.length === 1 && placedBoxes[0]?.effectiveMode === "SINGLE_LOT_BLOCK"
+        placedBoxes.length === 1 &&
+        (placedBoxes[0]?.effectiveMode === "SINGLE_LOT_BLOCK" ||
+          placedBoxes[0]?.effectiveMode === "BULK_FULL_CONTAINER")
           ? totalRequestedPackages
           : placedBoxes.length,
       overflowPackagesCount: overflowBlocks.length,

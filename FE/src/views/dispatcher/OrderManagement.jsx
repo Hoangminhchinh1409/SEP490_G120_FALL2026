@@ -912,6 +912,7 @@ const OrderManagement = () => {
       {/* Modal Chi Tiết Hồ Sơ Đơn Hàng & Duyệt Chứng Từ */}
       {Boolean(selectedOrderForDetails) && (
         <OrderDetailsModal
+          key={selectedOrderForDetails.id || selectedOrderForDetails.order_id}
           open={Boolean(selectedOrderForDetails)}
           order={selectedOrderForDetails}
           onCancel={() => setSelectedOrderForDetails(null)}
