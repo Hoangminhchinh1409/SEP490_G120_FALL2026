@@ -69,14 +69,14 @@ export default function ManagerLayout({ children }) {
           <Link href="/manager" className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0">
               <img 
-                src="/logo-icon.png" 
+                src="/logo-icon.webp" 
                 alt="Logo" 
                 className="w-full h-full object-contain drop-shadow-sm" 
               />
             </div>
             <div className="flex flex-col justify-center min-w-0">
               <img 
-                src="/logo-text.png" 
+                src="/logo-text.webp" 
                 alt="NEXLOG" 
                 className="h-6 w-auto object-contain object-left" 
               />

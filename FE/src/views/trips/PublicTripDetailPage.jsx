@@ -193,7 +193,7 @@ export default function PublicTripDetailPage() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40 px-4 py-3 shadow-xs">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
-            <img src="/logo-icon.png" alt="Logo" className="w-8 h-8 object-contain" />
+            <img src="/logo-icon.webp" alt="Logo" className="w-8 h-8 object-contain" />
             <span className="font-extrabold text-blue-900 tracking-tight text-lg">NEXLOG</span>
             <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-semibold hidden sm:inline">
               Smart Logistics OS

@@ -1,7 +1,13 @@
 "use client";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { API_URL } from "@/src/api/apiConfig";
-import ConsultationBookingModal from "@/src/components/home/ConsultationBookingModal";
+import dynamic from "next/dynamic";
+
+// Form tư vấn dùng antd Form/Select/DatePicker (nặng) — chỉ tải khi người dùng mở
+const ConsultationBookingModal = dynamic(
+  () => import("@/src/components/home/ConsultationBookingModal"),
+  { ssr: false },
+);
 import {
   SECTION_IDS,
   easeInOutCubic,
@@ -178,7 +184,7 @@ export default function HomePage() {
         <div className="flex flex-col w-full">
           <HomeHeroSection
             onOpenConsultation={handleOpenConsultation}
-            scrollToSection={scrollToSection}
+            scrollToSection={scrollToSection}
           />
 
           <HomeServicesSection />

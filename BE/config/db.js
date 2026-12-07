@@ -11,6 +11,8 @@ const isLocalhost = cleanConnectionString.includes("localhost") || cleanConnecti
 
 const pool = new Pool({
   connectionString: cleanConnectionString,
+  // Pool chế độ session của Supabase giới hạn số kết nối (dùng chung với Prisma), nên giữ nhỏ
+  max: 4,
   connectionTimeoutMillis: 15000,
   idleTimeoutMillis: 30000,
   ssl: cleanConnectionString && !isLocalhost

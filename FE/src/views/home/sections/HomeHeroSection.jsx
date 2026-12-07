@@ -12,7 +12,8 @@ export default function HomeHeroSection({ onOpenConsultation, scrollToSection })
         <img
           alt="Hệ thống điều phối vận tải thông minh NEXLOG"
           className="w-full h-full object-cover object-center opacity-35 scale-105"
-          src="/nexlog-banner.png"
+          src="/nexlog-banner.webp"
+          fetchPriority="high"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-primary/95 via-primary-container/85 to-primary" />
         <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-secondary-container/20 blur-3xl pointer-events-none" />
