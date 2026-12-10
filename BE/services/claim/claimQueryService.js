@@ -13,6 +13,8 @@ const {
   normalizeClaimType,
   parseJsonStringArray,
   getClaimWindowDays,
+  parseRequestedAmount,
+  assertGuestEvidencePhotos,
   uploadEvidencePhotos,
   notifyManagers,
   notifyDispatchers,
@@ -63,12 +65,7 @@ const createDispatcherClaim = async (payload = {}, userId = 1) => {
     throw createHttpError('Vui lòng nhập lý do / mô tả thiệt hại để tạo yêu cầu bồi thường.', 400);
   }
 
-  const amountNum = payload.amount !== undefined && payload.amount !== null && payload.amount !== ''
-    ? Number(payload.amount)
-    : 0;
-  if (!Number.isFinite(amountNum) || amountNum < 0) {
-    throw createHttpError('Số tiền yêu cầu bồi thường không hợp lệ (>= 0).', 400);
-  }
+  const amountNum = parseRequestedAmount(payload.amount);
 
   const claimType = normalizeClaimType(payload.claim_type);
 
@@ -407,12 +404,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
     throw createHttpError('Vui lòng nhập số điện thoại liên hệ hợp lệ (10 chữ số, bắt đầu bằng 0).', 400);
   }
 
-  const amountNum = payload.amount !== undefined && payload.amount !== null && payload.amount !== ''
-    ? Number(payload.amount)
-    : 0;
-  if (!Number.isFinite(amountNum) || amountNum < 0) {
-    throw createHttpError('Số tiền yêu cầu bồi thường không hợp lệ (>= 0).', 400);
-  }
+  const amountNum = parseRequestedAmount(payload.amount);
 
   const claimType = normalizeClaimType(payload.claim_type);
   const rawPhotos = payload.evidence_photos || payload.photos;
@@ -421,6 +413,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
   if (claimType === 'Damage' && photoCount === 0) {
     throw createHttpError('Khiếu nại hàng hư hỏng cần ít nhất 1 ảnh minh chứng.', 400);
   }
+  assertGuestEvidencePhotos(rawPhotos);
   const uploadedUrls = await uploadEvidencePhotos(rawPhotos);
   const submittedByName = payload.submitted_by_name
     ? String(payload.submitted_by_name).trim().slice(0, 150)
@@ -562,7 +555,10 @@ const supplementGuestClaimByToken = async (token, claimIdParam, payload = {}) =>
   if (rawPhotos.length > GUEST_CLAIM_RULES.maxPhotosPerSubmit) {
     throw createHttpError(`Mỗi lần bổ sung tối đa ${GUEST_CLAIM_RULES.maxPhotosPerSubmit} ảnh.`, 400);
   }
-  const existingPhotos = parseEvidencePhotos(claim);
+  assertGuestEvidencePhotos(rawPhotos);
+  // Đếm theo số ảnh đã lưu thật, không gộp ảnh trùng (gộp trước khi đếm sẽ lách được giới hạn)
+  const storedPhotos = parseJsonStringArray(claim.evidence_photos);
+  const existingPhotos = storedPhotos.length > 0 ? storedPhotos : parseEvidencePhotos(claim);
   if (existingPhotos.length + rawPhotos.length > GUEST_CLAIM_RULES.maxPhotosTotal) {
     throw createHttpError(
       `Hồ sơ đã có ${existingPhotos.length} ảnh; tổng số ảnh tối đa ${GUEST_CLAIM_RULES.maxPhotosTotal}.`,

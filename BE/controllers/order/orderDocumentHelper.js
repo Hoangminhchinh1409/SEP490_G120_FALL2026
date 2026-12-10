@@ -69,7 +69,8 @@ const normalizeOrderDocAttachments = async (docs, folder) => {
   );
 };
 
-// Helper tìm đơn hàng theo id hoặc order_code hoặc tracking_token
+// Helper tìm đơn hàng theo id hoặc order_code hoặc tracking_token.
+// CHỈ dùng cho route nội bộ đã đăng nhập; route công khai của khách dùng findOrderByTrackingToken.
 const findOrderByIdentifier = async (identifier, includeRelations = false) => {
   const cleanId = (identifier || '').toString().trim();
   if (!cleanId) return null;
@@ -86,6 +87,16 @@ const findOrderByIdentifier = async (identifier, includeRelations = false) => {
     };
   }
 
+  return findOrderRow(whereFilter, includeRelations);
+};
+
+// Route công khai của khách: chỉ nhận tracking_token bí mật, không nhận id / mã đơn (đoán được) - BR-24
+const findOrderByTrackingToken = async (token) => {
+  const cleanToken = String(token || '').trim();
+  return cleanToken ? findOrderRow({ tracking_token: cleanToken }) : null;
+};
+
+const findOrderRow = async (whereFilter, includeRelations = false) => {
   const includeClause = includeRelations
     ? {
         customers: { select: { company_name: true, email: true, tax_code: true } },
@@ -122,5 +133,6 @@ module.exports = {
   resolveFrontendBaseUrl,
   serializeOrderWithAliases,
   normalizeOrderDocAttachments,
-  findOrderByIdentifier
+  findOrderByIdentifier,
+  findOrderByTrackingToken
 };

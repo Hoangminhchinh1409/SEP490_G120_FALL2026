@@ -20,7 +20,7 @@ import { formatDate, formatDateTime, formatVnd, daysLeft } from './trackingForma
 const CLAIM_STATUS = {
   PENDING: { label: 'Chờ thẩm định', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
   NEED_INFO: { label: 'Cần bổ sung hồ sơ', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
-  APPROVED: { label: 'Đã duyệt · chờ xác nhận nhận tiền', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
+  APPROVED: { label: 'Đã duyệt · chờ chuyển khoản', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
   REJECTED: { label: 'Từ chối bồi thường', cls: 'bg-red-50 text-red-700 ring-red-200' },
   PAID: { label: 'Đã chuyển tiền · chờ xác nhận', cls: 'bg-cyan-50 text-cyan-700 ring-cyan-200' },
   CLOSED_COMPENSATED: { label: 'Đã bồi thường', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
@@ -148,13 +148,13 @@ function ClaimCard({ claim, token, confirming, onConfirmMoneyReceived, onOpenSup
                   <span>Tự đóng hồ sơ nếu không phản hồi: <b>{formatDate(claim.auto_close_deadline)}</b></span>
                 )}
                 {stKey === 'APPROVED' && !claim.payment_date && (
-                  <span>Sau khi nhận được tiền bồi thường, Quý khách vui lòng bấm xác nhận bên dưới để hoàn tất hồ sơ.</span>
+                  <span>Điều phối viên sẽ gọi Quý khách để thống nhất thông tin nhận tiền trước khi chuyển khoản.</span>
                 )}
               </div>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {token && (
+            {stKey === 'PAID' && token && (
               <button
                 type="button"
                 disabled={confirming}
@@ -271,7 +271,7 @@ export default function TrackingClaimsSection({
         </button>
       );
     }
-    if (state === 'APPROVED' || state === 'PAID') {
+    if (state === 'PAID') {
       return (
         <button
           type="button"
@@ -331,8 +331,8 @@ export default function TrackingClaimsSection({
       case 'APPROVED':
         return (
           <Banner tone="green" Icon={BadgeCheck}>
-            Hồ sơ <b>{code}</b> đã được duyệt bồi thường <b>{formatVnd(active?.approved_amount)}</b>. Sau khi nhận được tiền bồi
-            thường, Quý khách vui lòng bấm <b>Xác nhận đã nhận tiền</b> để kết thúc hồ sơ.
+            Hồ sơ <b>{code}</b> đã được duyệt bồi thường <b>{formatVnd(active?.approved_amount)}</b> và đang chờ chuyển
+            khoản. Điều phối viên sẽ gọi Quý khách để thống nhất thông tin nhận tiền.
           </Banner>
         );
       case 'PAID':

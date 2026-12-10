@@ -8,7 +8,8 @@ const {
   resolveFrontendBaseUrl,
   serializeOrderWithAliases,
   normalizeOrderDocAttachments,
-  findOrderByIdentifier
+  findOrderByIdentifier,
+  findOrderByTrackingToken
 } = require('./orderDocumentHelper');
 const {
   uploadContractFile,
@@ -242,7 +243,7 @@ const updateAgreedPrice = async (req, res) => {
 const customerAgreeOrderPrice = async (req, res) => {
   try {
     const { token } = req.params;
-    const order = await findOrderByIdentifier(token, false);
+    const order = await findOrderByTrackingToken(token);
 
     if (!order) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
@@ -305,7 +306,7 @@ const customerUploadDocuments = async (req, res) => {
     const { token } = req.params;
     const { documents } = req.body;
 
-    const order = await findOrderByIdentifier(token, false);
+    const order = await findOrderByTrackingToken(token);
     if (!order) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }

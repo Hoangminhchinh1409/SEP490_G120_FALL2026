@@ -25,6 +25,7 @@ const {
   normalizeClaimType,
   parseJsonStringArray,
   getClaimWindowDays,
+  assertClaimAmountWithinMax,
   uploadEvidencePhotos,
   notifyManagers,
   notifyDispatchers,
@@ -114,6 +115,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     if (!hasApprovedInput || !Number.isFinite(approvedAmount) || approvedAmount <= 0) {
       throw createHttpError('Số tiền phê duyệt bồi thường phải lớn hơn 0 VNĐ.', 400);
     }
+    assertClaimAmountWithinMax(approvedAmount);
 
     const surveyValidation = validateSurveyReportForApproval(
       { ...payload, survey_report_file_url: resolvedSurveyFileUrl },
@@ -328,7 +330,7 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
     message: isNeedInfo
       ? `[${detailedAfter.claim_code}] Quản lý yêu cầu BỔ SUNG THÔNG TIN/CHỨNG TỪ cho đơn ${detailedAfter.order_code}: ${updateData.review_comment}`
       : isApprove
-      ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Đang chờ khách hàng xác nhận đã nhận tiền.`
+      ? `[${detailedAfter.claim_code}] Quản lý đã PHÊ DUYỆT bồi thường ${detailedAfter.approved_amount.toLocaleString('vi-VN')} đ cho đơn ${detailedAfter.order_code}. Vui lòng gọi điện thông báo khách hàng để Quản lý chuyển khoản.`
       : `[${detailedAfter.claim_code}] Quản lý đã TỪ CHỐI bồi thường và đóng hồ sơ cho đơn ${detailedAfter.order_code}.`
   });
 
@@ -662,8 +664,8 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
   if (statusUpper === 'CLOSED_COMPENSATED') {
     throw createHttpError('Yêu cầu bồi thường này đã được xác nhận nhận tiền và đóng hồ sơ trước đó.', 400);
   }
-  if (!['APPROVED', 'PAID'].includes(statusUpper)) {
-    throw createHttpError('Chỉ có thể xác nhận đã nhận tiền khi hồ sơ bồi thường đã được Quản lý phê duyệt.', 400);
+  if (statusUpper !== 'PAID' || !claim.paid_at) {
+    throw createHttpError('NEXLOG chưa ghi nhận chuyển khoản cho hồ sơ này. Quý khách chỉ xác nhận sau khi hồ sơ ở trạng thái đã chi trả.', 400);
   }
 
   const now = new Date();
@@ -671,7 +673,6 @@ const confirmCustomerMoneyReceived = async (token, payload = {}) => {
     where: { id: claim.id },
     data: {
       status: 'CLOSED_COMPENSATED',
-      paid_at: claim.paid_at || now,
       customer_confirmed_at: now,
       closed_at: now,
       close_method: 'CUSTOMER_CONFIRMED',

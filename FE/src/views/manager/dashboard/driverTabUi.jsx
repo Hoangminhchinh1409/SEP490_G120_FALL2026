@@ -32,7 +32,9 @@ export function StatCard({ icon, label, value, hint, tone = 'primary', highlight
     <div className="p-4 bg-surface-container-lowest rounded-2xl shadow-sm border border-outline-variant/30 flex flex-col gap-3 min-w-0 hover:border-primary/40 transition-colors">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[11px] font-bold uppercase tracking-wide text-on-surface-variant leading-tight">{label}</span>
-        <span className={`material-symbols-outlined text-[18px] w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${t.icon}`}>{icon}</span>
+        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${t.icon}`}>
+          <span className="material-symbols-outlined text-[18px] leading-none">{icon}</span>
+        </div>
       </div>
       <div className="min-w-0">
         <div className={`text-2xl font-black tracking-tight tabular-nums truncate ${t.value}`}>{value}</div>

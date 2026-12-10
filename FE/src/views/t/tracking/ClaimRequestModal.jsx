@@ -12,6 +12,7 @@ export const CLAIM_RULES = {
   reasonMax: 1000,
   maxPhotos: 5,
   maxPhotoMb: 10,
+  maxAmount: 100000000000, // 100 tỷ đồng
   phoneRegex: /^0\d{9}$/,
 };
 
@@ -271,6 +272,7 @@ export default function ClaimRequestModal({ open, onClose, order, token, onSubmi
               <InputNumber
                 style={{ width: '100%' }}
                 min={0}
+                max={CLAIM_RULES.maxAmount}
                 step={100000}
                 value={amount}
                 onChange={setAmount}
