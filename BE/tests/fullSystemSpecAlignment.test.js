@@ -133,29 +133,29 @@ describe('Full System Spec Alignment Verification (Waves 1-4)', () => {
     }));
 
     // API không trả mã captcha dạng văn bản; test lấy mã + token trực tiếp từ hàm tạo challenge
-    const challenge = orderPublicCaptchaController.createCaptchaChallenge();
-    const captcha = {
-      captcha_code: challenge.code,
-      captcha_token: challenge.token,
+    // Mỗi captcha chỉ dùng được một lần nên mỗi lượt tra cứu lấy captcha mới
+    const newCaptcha = () => {
+      const challenge = orderPublicCaptchaController.createCaptchaChallenge();
+      return { captcha_code: challenge.code, captcha_token: challenge.token };
     };
 
     const noCaptchaRes = makeRes();
     await orderCustomerViewController.publicQuickLookupOrder(
-      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', captcha_code: 'XXXXXX', captcha_token: captcha.captcha_token } },
+      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', captcha_code: 'XXXXXX', captcha_token: newCaptcha().captcha_token } },
       noCaptchaRes
     );
     assert.equal(noCaptchaRes.statusCode, 400);
 
     const badRes = makeRes();
     await orderCustomerViewController.publicQuickLookupOrder(
-      { body: { order_code: 'NEX-9999', contact: '0900000000', ...captcha } },
+      { body: { order_code: 'NEX-9999', contact: '0900000000', ...newCaptcha() } },
       badRes
     );
     assert.equal(badRes.statusCode, 404);
 
     const goodRes = makeRes();
     await orderCustomerViewController.publicQuickLookupOrder(
-      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', ...captcha } },
+      { body: { order_code: 'NEX-9999', contact: 'abc@test.vn', ...newCaptcha() } },
       goodRes
     );
     assert.equal(goodRes.statusCode, 200);

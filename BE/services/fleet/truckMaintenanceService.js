@@ -14,9 +14,16 @@ const createError = (message, status = 400) => {
 
 const toInt = (v) => (v === null || v === undefined ? null : Math.round(Number(v)));
 
-const todayGmt7 = () => {
-  const now = new Date(Date.now() + 7 * 3600 * 1000);
-  return now.toISOString().slice(0, 10);
+// Ngày theo giờ Việt Nam (YYYY-MM-DD) của một thời điểm
+const toGmt7DateStr = (instant) => new Date(new Date(instant).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+
+const todayGmt7 = () => toGmt7DateStr(Date.now());
+
+// Ngày có thật trên lịch: JS tự đổi 31/11 thành 01/12 nên phải so ngược lại với chuỗi gốc
+const isRealDate = (dateStr) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const parsed = new Date(`${dateStr}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === dateStr;
 };
 
 const toDateStr = (d) => {
@@ -131,6 +138,13 @@ const updateOdometer = async (truckId, body = {}) => {
         `Số km (${odometerKm.toLocaleString('vi-VN')}) không được nhỏ hơn số km lúc bảo dưỡng gần nhất (${lastKm.toLocaleString('vi-VN')} km).`
       );
     }
+    // So với số đã nhập, không so với số ước tính (đã cộng quãng đường chuyến) vì ước tính có thể cao hơn đồng hồ thật
+    const readingKm = toInt(snap?.odometer_km);
+    if (readingKm !== null && odometerKm < readingKm) {
+      throw createError(
+        `Số km (${odometerKm.toLocaleString('vi-VN')}) không được nhỏ hơn số km đã nhập gần nhất (${readingKm.toLocaleString('vi-VN')} km).`
+      );
+    }
   }
 
   await truckMaintenanceModel.updateOdometerSettings(truckId, { odometerKm, intervalKm });
@@ -144,7 +158,7 @@ const recordMaintenance = async (truckId, body = {}) => {
   if (odometerKm === null) throw createError('Vui lòng nhập số km trên đồng hồ lúc bảo dưỡng.');
 
   const performedAt = typeof body.performed_at === 'string' ? body.performed_at.slice(0, 10) : '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(performedAt) || Number.isNaN(new Date(performedAt).getTime())) {
+  if (!isRealDate(performedAt)) {
     throw createError('Ngày bảo dưỡng không hợp lệ.');
   }
   if (performedAt > todayGmt7()) throw createError('Ngày bảo dưỡng không được ở tương lai.');
@@ -162,6 +176,23 @@ const recordMaintenance = async (truckId, body = {}) => {
     );
   }
 
+  // Nhập bù lần bảo dưỡng diễn ra trước ngày nhập số km gần nhất: chỉ lưu lần bảo dưỡng, giữ số đồng hồ hiện tại
+  const readingKm = toInt(snap?.odometer_km);
+  const isBackdated =
+    readingKm !== null &&
+    Boolean(snap.odometer_recorded_at) &&
+    performedAt < toGmt7DateStr(snap.odometer_recorded_at);
+  if (readingKm !== null && !isBackdated && odometerKm < readingKm) {
+    throw createError(
+      `Số km lúc bảo dưỡng không được nhỏ hơn số km đã nhập gần nhất (${readingKm.toLocaleString('vi-VN')} km).`
+    );
+  }
+  if (isBackdated && odometerKm > readingKm) {
+    throw createError(
+      `Số km lúc bảo dưỡng không được lớn hơn số km đã nhập sau đó (${readingKm.toLocaleString('vi-VN')} km).`
+    );
+  }
+
   const returnToService = Boolean(body.return_to_service);
   const inShop = String(truck.status || '').toUpperCase() === 'MAINTENANCE';
   if (returnToService && inShop) {
@@ -173,7 +204,12 @@ const recordMaintenance = async (truckId, body = {}) => {
     }
   }
 
-  const updated = await truckMaintenanceModel.recordMaintenance(truckId, { odometerKm, performedAt, returnToService });
+  const updated = await truckMaintenanceModel.recordMaintenance(truckId, {
+    odometerKm,
+    performedAt,
+    returnToService,
+    keepOdometer: isBackdated
+  });
   const backToService = returnToService && inShop && String(updated?.status || '').toUpperCase() === 'AVAILABLE';
   return {
     message: backToService

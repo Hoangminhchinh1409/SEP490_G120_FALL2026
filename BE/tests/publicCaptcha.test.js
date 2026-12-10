@@ -43,11 +43,18 @@ describe('Public lookup captcha', () => {
 
   it('verifies the typed code (case-insensitive) and rejects wrong or forged input', () => {
     const { code, token } = createCaptchaChallenge();
-    assert.equal(verifyPublicCaptcha(code, token), true);
-    assert.equal(verifyPublicCaptcha(` ${code.toLowerCase()} `, token), true);
     assert.equal(verifyPublicCaptcha('AAAAAA' === code ? 'BBBBBB' : 'AAAAAA', token), false);
     assert.equal(verifyPublicCaptcha(code, `${token}x`), false);
     assert.equal(verifyPublicCaptcha(code, ''), false);
+    assert.equal(verifyPublicCaptcha(` ${code.toLowerCase()} `, token), true);
+  });
+
+  it('accepts a solved captcha only once', () => {
+    const first = createCaptchaChallenge();
+    const second = createCaptchaChallenge();
+    assert.equal(verifyPublicCaptcha(first.code, first.token), true);
+    assert.equal(verifyPublicCaptcha(first.code, first.token), false);
+    assert.equal(verifyPublicCaptcha(second.code, second.token), true);
   });
 
   it('each glyph of the alphabet renders to an image', async () => {

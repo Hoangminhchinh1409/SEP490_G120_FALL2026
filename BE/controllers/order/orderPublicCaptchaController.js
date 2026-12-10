@@ -70,7 +70,21 @@ const createCaptchaChallenge = () => {
   return { code, token };
 };
 
-// Kiểm tra mã captcha người dùng nhập với token đã cấp
+// Captcha đã giải đúng (nonce → hạn token): mỗi captcha chỉ dùng được một lần.
+// Lưu trong bộ nhớ tiến trình: nếu chạy nhiều tiến trình BE thì phải chuyển sang kho dùng chung.
+const usedCaptchaNonces = new Map();
+
+const consumeCaptchaNonce = (nonce, exp) => {
+  const now = Date.now();
+  for (const [usedNonce, usedExp] of usedCaptchaNonces) {
+    if (usedExp < now) usedCaptchaNonces.delete(usedNonce);
+  }
+  if (usedCaptchaNonces.has(nonce)) return false;
+  usedCaptchaNonces.set(nonce, Number(exp));
+  return true;
+};
+
+// Kiểm tra mã captcha người dùng nhập với token đã cấp; nhập đúng thì captcha đó hết hiệu lực
 const verifyPublicCaptcha = (captchaCode, captchaToken) => {
   const verified = verifyToken(captchaToken, CAPTCHA_PURPOSE);
   if (!verified || typeof verified.n !== "string" || typeof verified.h !== "string") {
@@ -79,7 +93,8 @@ const verifyPublicCaptcha = (captchaCode, captchaToken) => {
   const typed = String(captchaCode || "").trim().toUpperCase();
   const expected = Buffer.from(verified.h, "utf8");
   const actual = Buffer.from(hashCaptchaCode(verified.n, typed), "utf8");
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) return false;
+  return consumeCaptchaNonce(verified.n, verified.exp);
 };
 
 // GET /orders/public-captcha — cấp captcha 6 ký tự dạng ảnh SVG (public).
