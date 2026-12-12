@@ -221,10 +221,21 @@ const submitSuddenLeaveRequest = async (
     throw err;
   }
 
+  const isValidCalendarDate = (dateStr) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return (
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === m - 1 &&
+      dt.getUTCDate() === d
+    );
+  };
+
   const todayStr = leaveModel.getTodayGMT7Str();
   for (const dStr of cleanDates) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
-      const err = new Error(`Định dạng ngày không hợp lệ (${dStr}).`);
+    if (!isValidCalendarDate(dStr)) {
+      const err = new Error(`Ngày không hợp lệ hoặc không tồn tại (${dStr}).`);
       err.statusCode = 400;
       throw err;
     }
@@ -238,7 +249,17 @@ const submitSuddenLeaveRequest = async (
   }
 
   // BR-33 / MSG66: Nghỉ phép theo kế hoạch (PLANNED) phải đăng ký trước tối thiểu 24 giờ
+  if (leave_type !== undefined && leave_type !== null && typeof leave_type !== "string") {
+    const err = new Error("Loại nghỉ phép không hợp lệ.");
+    err.statusCode = 400;
+    throw err;
+  }
   const normalizedLeaveType = String(leave_type || "SUDDEN").trim().toUpperCase();
+  if (!["SUDDEN", "PLANNED"].includes(normalizedLeaveType)) {
+    const err = new Error("Loại nghỉ phép không hợp lệ (chỉ chấp nhận SUDDEN hoặc PLANNED).");
+    err.statusCode = 400;
+    throw err;
+  }
   if (normalizedLeaveType === "PLANNED") {
     const earliestDateStart = new Date(`${cleanDates[0]}T00:00:00+07:00`).getTime();
     const hoursNotice = (earliestDateStart - Date.now()) / (1000 * 60 * 60);
@@ -255,28 +276,61 @@ const submitSuddenLeaveRequest = async (
   // Nếu trong danh sách ngày có hôm nay (Same-day Leave)
   if (cleanDates.includes(todayStr)) {
     // Kiểm tra tài xế có đang trong chuyến xe dở dang chở hàng trên đường không
-    try {
-      const activeTripRes = await getActiveTrip(userId);
-      const ongoingTrip = activeTripRes?.trip;
-      if (
-        ongoingTrip &&
-        (ongoingTrip.status === "In Progress" ||
-          ongoingTrip.status === "In Transit")
-      ) {
-        const err = new Error(
-          `Bạn đang có chuyến xe đang vận chuyển hàng trên đường (${ongoingTrip.trip_code || ongoingTrip.id}). Vui lòng hoàn thành chuyến hoặc vào mục 'Báo sự cố' để điều xe/tài thay thế khẩn cấp tại hiện trường.`,
-        );
-        err.statusCode = 400;
-        throw err;
+    let ongoingTrip = null;
+    if (prisma.trips?.findFirst) {
+      ongoingTrip = await prisma.trips.findFirst({
+        where: {
+          status: {
+            in: ["In Progress", "In Transit", "IN_PROGRESS", "IN_TRANSIT", "Picked Up", "PICKED_UP"],
+          },
+          trip_drivers: {
+            some: {
+              driver_id: BigInt(profile.id),
+              released_time: null,
+            },
+          },
+        },
+        select: { id: true, trip_code: true, status: true },
+      });
+    } else {
+      try {
+        const activeTripRes = await getActiveTrip(userId);
+        const t = activeTripRes?.trip;
+        if (
+          t &&
+          ["IN PROGRESS", "IN TRANSIT", "IN_PROGRESS", "IN_TRANSIT", "PICKED UP", "PICKED_UP"].includes(
+            String(t.status || "").trim().toUpperCase(),
+          )
+        ) {
+          ongoingTrip = t;
+        }
+      } catch (checkErr) {
+        if (checkErr.statusCode === 400) throw checkErr;
       }
-    } catch (checkErr) {
-      if (checkErr.statusCode === 400) throw checkErr;
+    }
+
+    if (ongoingTrip) {
+      const err = new Error(
+        `Bạn đang có chuyến xe đang vận chuyển hàng trên đường (${ongoingTrip.trip_code || ongoingTrip.id}). Vui lòng hoàn thành chuyến hoặc vào mục 'Báo sự cố' để điều xe/tài thay thế khẩn cấp tại hiện trường.`,
+      );
+      err.statusCode = 400;
+      throw err;
     }
   }
 
-  const cleanReason = String(reason || "").trim();
+  if (typeof reason !== "string") {
+    const err = new Error("Lý do xin nghỉ phải là chuỗi văn bản hợp lệ.");
+    err.statusCode = 400;
+    throw err;
+  }
+  const cleanReason = reason.trim();
   if (!cleanReason) {
     const err = new Error("Vui lòng nhập lý do xin nghỉ đột xuất.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (cleanReason.length > 500) {
+    const err = new Error("Lý do xin nghỉ không được vượt quá 500 ký tự.");
     err.statusCode = 400;
     throw err;
   }

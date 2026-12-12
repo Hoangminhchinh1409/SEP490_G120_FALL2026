@@ -53,12 +53,29 @@ const splitOrder = async (req, res) => {
         "IN_TRANSIT",
         "PICKED_UP",
         "ACCEPTED",
+        "ASSIGNED",
+        "CUSTOMS_HOLD",
         "HANDED_OVER_VENDOR",
         "HANDED_OVER_TO_VENDOR",
       ].includes(String(parentOrder.status || "").toUpperCase())
     ) {
       return res.status(400).json({
-        message: `Không thể tách đơn hàng đang ở trạng thái "${parentOrder.status}". Chỉ được tách khi đơn chưa lăn bánh!`,
+        message: `Không thể tách đơn hàng đang ở trạng thái "${parentOrder.status}". Chỉ được tách khi đơn chưa lăn bánh hoặc chưa gán chuyến!`,
+      });
+    }
+
+    const activeTripStop = await prisma.trip_stops.findFirst({
+      where: {
+        order_id: parentRow.id,
+        trips: {
+          status: { notIn: ["Cancelled", "CANCELLED"] },
+        },
+      },
+      select: { id: true, trips: { select: { trip_code: true } } },
+    });
+    if (activeTripStop) {
+      return res.status(400).json({
+        message: `Không thể tách đơn hàng đang nằm trong chuyến xe (${activeTripStop.trips?.trip_code || "đã điều xe"}). Chỉ được tách khi đơn chưa gán chuyến!`,
       });
     }
 
@@ -99,36 +116,199 @@ const splitOrder = async (req, res) => {
       : parentMeta.web_workflow?.stage ||
         (isParentReady ? "CONTRACT_SIGNED" : "CUSTOMER_CONFIRMED");
 
+    const ALLOWED_SPLIT_VEHICLES = new Set([
+      "TRUCK_1.25T",
+      "TRUCK_1.5T",
+      "TRUCK_2.5T",
+      "TRUCK_3.5T",
+      "TRUCK_5T",
+      "TRUCK_8T",
+      "CONT_20",
+      "CONT_40",
+      "CONTAINER_20",
+      "CONTAINER_40",
+      "VAN",
+    ]);
+    const MAX_ORDER_WEIGHT_KG = 4000;
+
+    const parseStrictPositiveNumber = (val, fieldLabel) => {
+      if (typeof val === "boolean" || (typeof val === "object" && val !== null)) {
+        return { error: `${fieldLabel} không hợp lệ` };
+      }
+      const str = String(val).trim();
+      if (!/^\d+(\.\d+)?$/.test(str)) {
+        return { error: `${fieldLabel} phải là số dương hợp lệ` };
+      }
+      const num = Number(str);
+      if (!Number.isFinite(num) || num <= 0) {
+        return { error: `${fieldLabel} phải lớn hơn 0` };
+      }
+      return { value: num };
+    };
+
+    const parseStrictNonNegativeInt = (val, fieldLabel) => {
+      if (typeof val === "boolean" || (typeof val === "object" && val !== null)) {
+        return { error: `${fieldLabel} không hợp lệ` };
+      }
+      const str = String(val).trim();
+      if (!/^\d+$/.test(str)) {
+        return { error: `${fieldLabel} phải là số nguyên không âm hợp lệ` };
+      }
+      const num = Number(str);
+      if (!Number.isSafeInteger(num) || num < 0) {
+        return { error: `${fieldLabel} không hợp lệ` };
+      }
+      return { value: num };
+    };
+
+    const parentWeight = Number(
+      baseCargo.actual_weight_kg || parentOrder.weight || 0,
+    );
+    const parentPrice = Number(parentRow.agreed_price || parentOrder.agreed_price || 0);
+    const parentPackages = Number(
+      baseCargo.quantity || parentOrder.package_count || 1,
+    );
+
+    const validatedSlices = [];
+    let hasExplicitWeight = false;
+    let hasExplicitPrice = false;
+    let totalSplitWeight = 0;
+    let totalSplitPrice = 0;
+
+    for (let index = 0; index < splits.length; index++) {
+      const slice = splits[index];
+      if (!slice || typeof slice !== "object" || Array.isArray(slice)) {
+        return res.status(400).json({
+          message: `Thông tin phân bổ xe thứ ${index + 1} không hợp lệ.`,
+        });
+      }
+
+      let childWeight;
+      if (slice.weight_kg !== undefined && slice.weight_kg !== null && String(slice.weight_kg).trim() !== "") {
+        hasExplicitWeight = true;
+        const parsedW = parseStrictPositiveNumber(slice.weight_kg, `Khối lượng đơn con #${index + 1}`);
+        if (parsedW.error) {
+          return res.status(400).json({ message: parsedW.error });
+        }
+        childWeight = parsedW.value;
+      } else {
+        const fallbackBase = parentWeight > 0 ? parentWeight : 2500;
+        childWeight =
+          index === splits.length - 1
+            ? Math.round((fallbackBase - totalSplitWeight) * 100) / 100
+            : Math.round((fallbackBase / splits.length) * 100) / 100;
+      }
+
+      if (childWeight > MAX_ORDER_WEIGHT_KG) {
+        return res.status(400).json({
+          message: `Khối lượng đơn con #${index + 1} (${childWeight} kg) vượt quá giới hạn tối đa ${MAX_ORDER_WEIGHT_KG.toLocaleString("vi-VN")} kg/đơn.`,
+        });
+      }
+      totalSplitWeight += childWeight;
+
+      let childChargeable = childWeight;
+      if (
+        slice.chargeable_weight_kg !== undefined &&
+        slice.chargeable_weight_kg !== null &&
+        String(slice.chargeable_weight_kg).trim() !== ""
+      ) {
+        const parsedCw = parseStrictPositiveNumber(
+          slice.chargeable_weight_kg,
+          `Trọng lượng tính cước đơn con #${index + 1}`,
+        );
+        if (parsedCw.error) {
+          return res.status(400).json({ message: parsedCw.error });
+        }
+        childChargeable = parsedCw.value;
+      }
+
+      let childPackages;
+      if (
+        slice.package_count !== undefined &&
+        slice.package_count !== null &&
+        String(slice.package_count).trim() !== ""
+      ) {
+        const parsedPkg = parseStrictNonNegativeInt(
+          slice.package_count,
+          `Số kiện đơn con #${index + 1}`,
+        );
+        if (parsedPkg.error || parsedPkg.value <= 0) {
+          return res.status(400).json({
+            message: parsedPkg.error || `Số kiện đơn con #${index + 1} phải lớn hơn 0`,
+          });
+        }
+        childPackages = parsedPkg.value;
+      } else {
+        childPackages = Math.max(1, Math.round(parentPackages / splits.length));
+      }
+
+      const rawVehicle = slice.vehicle_type !== undefined && slice.vehicle_type !== null && String(slice.vehicle_type).trim() !== ""
+        ? String(slice.vehicle_type).trim().toUpperCase()
+        : "TRUCK_2.5T";
+      if (!ALLOWED_SPLIT_VEHICLES.has(rawVehicle)) {
+        return res.status(400).json({
+          message: `Loại xe "${slice.vehicle_type}" ở đơn con #${index + 1} không tồn tại trong hệ thống.`,
+        });
+      }
+
+      let childPrice;
+      if (
+        slice.agreed_price !== undefined &&
+        slice.agreed_price !== null &&
+        String(slice.agreed_price).trim() !== ""
+      ) {
+        hasExplicitPrice = true;
+        const parsedP = parseStrictNonNegativeInt(
+          slice.agreed_price,
+          `Giá cước đơn con #${index + 1}`,
+        );
+        if (parsedP.error) {
+          return res.status(400).json({ message: parsedP.error });
+        }
+        childPrice = parsedP.value;
+      } else {
+        childPrice =
+          index === splits.length - 1
+            ? Math.max(0, Math.round(parentPrice - totalSplitPrice))
+            : Math.round(parentPrice / splits.length);
+      }
+      totalSplitPrice += childPrice;
+
+      validatedSlices.push({
+        childWeight,
+        childChargeable,
+        childPackages,
+        childVehicle: rawVehicle,
+        childPrice,
+      });
+    }
+
+    if (parentWeight > 0 && hasExplicitWeight && Math.abs(totalSplitWeight - parentWeight) > 0.01) {
+      return res.status(400).json({
+        message: `Tổng khối lượng các đơn con (${totalSplitWeight} kg) phải bằng khối lượng đơn gốc (${parentWeight} kg).`,
+      });
+    }
+
+    if (parentPrice > 0 && hasExplicitPrice && Math.abs(totalSplitPrice - parentPrice) > 1) {
+      return res.status(400).json({
+        message: `Tổng giá cước các đơn con (${totalSplitPrice.toLocaleString("vi-VN")} đ) phải bằng giá cước đã chốt của đơn gốc (${parentPrice.toLocaleString("vi-VN")} đ).`,
+      });
+    }
+
     const createdChildOrders = [];
 
     // 2. Tạo từng đơn con tương ứng với mỗi xe nhỏ
-    for (let index = 0; index < splits.length; index++) {
-      const slice = splits[index];
+    for (let index = 0; index < validatedSlices.length; index++) {
+      const {
+        childWeight,
+        childChargeable,
+        childPackages,
+        childVehicle,
+        childPrice,
+      } = validatedSlices[index];
       const childSuffix = index + 1;
       const childOrderCode = `${parentOrder.order_code}-${childSuffix}`;
       const childTrackingToken = generateTrackingToken();
-
-      const childWeight =
-        parseFloat(slice.weight_kg) ||
-        Math.round(
-          (baseCargo.actual_weight_kg || parentOrder.weight || 2500) /
-            splits.length,
-        );
-      const childChargeable =
-        parseFloat(slice.chargeable_weight_kg) || childWeight;
-      const childPackages =
-        parseInt(slice.package_count, 10) ||
-        Math.max(
-          1,
-          Math.round(
-            (baseCargo.quantity || parentOrder.package_count || 1) /
-              splits.length,
-          ),
-        );
-      const childVehicle = slice.vehicle_type || "TRUCK_2.5T";
-      const childPrice =
-        parseInt(slice.agreed_price, 10) ||
-        Math.round((parentOrder.agreed_price || 0) / splits.length);
 
       // Meta con kế thừa từ đơn cha
       const childMeta = {
