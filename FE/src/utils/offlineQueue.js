@@ -273,8 +273,38 @@ function gpsDistanceMeters(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function isValidGpsPoint(point) {
+  if (
+    !point ||
+    point.latitude === null ||
+    point.latitude === undefined ||
+    point.longitude === null ||
+    point.longitude === undefined
+  ) {
+    return false;
+  }
+  if (typeof point.latitude === "boolean" || typeof point.longitude === "boolean") {
+    return false;
+  }
+  if (String(point.latitude).trim() === "" || String(point.longitude).trim() === "") {
+    return false;
+  }
+  const lat = Number(point.latitude);
+  const lng = Number(point.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return false;
+  }
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return false;
+  }
+  if (lat === 0 && lng === 0) {
+    return false;
+  }
+  return true;
+}
+
 export function saveLastKnownGps(point) {
-  if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) {
+  if (!isValidGpsPoint(point)) {
     return;
   }
   try {
@@ -329,7 +359,7 @@ export async function clearOfflineGpsBuffer() {
  * Đẩy 1 tọa độ GPS vào bộ đệm ngoại tuyến (chống trùng lặp: bỏ qua nếu < 20m & < 10s; giới hạn 200 điểm).
  */
 export async function enqueueOfflineGpsPoint(point) {
-  if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) {
+  if (!isValidGpsPoint(point)) {
     return 0;
   }
   const existing = await getOfflineGpsBuffer();

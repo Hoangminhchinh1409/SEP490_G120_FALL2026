@@ -270,37 +270,49 @@ const parseStrictDateStr = (dateStr) => {
 
 const parseShiftDateTimeRange = (dateStr, startStr, endStr) => {
   const cleanDate = parseStrictDateStr(dateStr);
-  const rawStart = String(startStr || '').trim();
-  const rawEnd = String(endStr || '').trim();
+  const rawStart = startStr instanceof Date ? startStr.toISOString() : String(startStr || '').trim();
+  const rawEnd = endStr instanceof Date ? endStr.toISOString() : String(endStr || '').trim();
 
-  let isoStart;
-  let isoEnd;
+  const resolveEndpoint = (raw) => {
+    const m = STRICT_HHMM_REGEX.exec(raw);
+    if (m) {
+      return {
+        isTimeOnly: true,
+        mins: Number(m[1]) * 60 + Number(m[2]),
+        iso: `${cleanDate}T${raw}:00+07:00`,
+        hhmm: raw
+      };
+    }
+    const ms = Date.parse(raw);
+    if (!Number.isNaN(ms)) {
+      return {
+        isTimeOnly: false,
+        ms,
+        iso: new Date(ms).toISOString()
+      };
+    }
+    return null;
+  };
 
-  if (!rawStart.includes('T') && !rawEnd.includes('T')) {
-    const mStart = STRICT_HHMM_REGEX.exec(rawStart);
-    const mEnd = STRICT_HHMM_REGEX.exec(rawEnd);
-    if (!mStart || !mEnd) {
-      throw createServiceError('Giờ bắt đầu và giờ kết thúc phải đúng định dạng HH:mm (00:00 - 23:59).', 400);
-    }
-    const startMins = Number(mStart[1]) * 60 + Number(mStart[2]);
-    const endMins = Number(mEnd[1]) * 60 + Number(mEnd[2]);
-    if (startMins === endMins) {
-      throw createServiceError('Giờ kết thúc phải khác giờ bắt đầu.', 400);
-    }
-    isoStart = `${cleanDate}T${rawStart}:00+07:00`;
-    const endDate = endMins < startMins ? addDaysStrGMT7(cleanDate, 1) : cleanDate;
-    isoEnd = `${endDate}T${rawEnd}:00+07:00`;
-  } else {
-    const startMs = Date.parse(rawStart);
-    const endMs = Date.parse(rawEnd);
-    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
-      throw createServiceError('Thời gian bắt đầu hoặc kết thúc ca làm việc không hợp lệ.', 400);
-    }
-    if (endMs <= startMs) {
-      throw createServiceError('Giờ kết thúc phải sau giờ bắt đầu.', 400);
-    }
-    isoStart = new Date(startMs).toISOString();
-    isoEnd = new Date(endMs).toISOString();
+  const parsedStart = resolveEndpoint(rawStart);
+  const parsedEnd = resolveEndpoint(rawEnd);
+  if (!parsedStart || !parsedEnd) {
+    throw createServiceError('Thời gian bắt đầu hoặc kết thúc ca làm việc không hợp lệ.', 400);
+  }
+
+  let isoStart = parsedStart.iso;
+  let isoEnd = parsedEnd.iso;
+  const startMs = Date.parse(isoStart);
+  let endMs = Date.parse(isoEnd);
+
+  if (parsedEnd.isTimeOnly && endMs < startMs) {
+    const nextDate = addDaysStrGMT7(cleanDate, 1);
+    isoEnd = `${nextDate}T${parsedEnd.hhmm}:00+07:00`;
+    endMs = Date.parse(isoEnd);
+  }
+
+  if (endMs <= startMs) {
+    throw createServiceError('Giờ kết thúc phải sau giờ bắt đầu.', 400);
   }
 
   const durationHours = (new Date(isoEnd).getTime() - new Date(isoStart).getTime()) / (1000 * 60 * 60);
@@ -342,6 +354,25 @@ const buildBr34Warnings = async (driverId, dateStr, shiftDurationHours) => {
 const createShift = async ({ driver_id, date, start_time, end_time, note, creatorId }) => {
   if (!driver_id || !date || !start_time || !end_time) {
     throw createServiceError('Tài xế, ngày và khoảng thời gian bắt đầu - kết thúc là bắt buộc', 400);
+  }
+
+  if (prisma.driver_profiles?.findUnique) {
+    const driverRow = await prisma.driver_profiles.findUnique({
+      where: { id: BigInt(Number(driver_id)) },
+      select: {
+        id: true,
+        status: true,
+        users: { select: { status: true } }
+      }
+    });
+    if (!driverRow) {
+      throw createServiceError('Không tìm thấy hồ sơ tài xế.', 404);
+    }
+    const driverStatus = String(driverRow.status || '').trim().toUpperCase();
+    const userStatus = String(driverRow.users?.status || '').trim().toUpperCase();
+    if (driverStatus === 'INACTIVE' || userStatus === 'INACTIVE') {
+      throw createServiceError('Không thể xếp ca cho tài xế đã ngừng hoạt động.', 400);
+    }
   }
 
   const { cleanDate, isoStart, isoEnd, durationHours } = parseShiftDateTimeRange(date, start_time, end_time);
@@ -472,7 +503,10 @@ const rejectShift = async (id, reason, reviewerId) => {
     throw createServiceError('Không thể từ chối ca làm việc đang được gắn cho chuyến xe.', 409);
   }
 
-  const rejectionReason = reason || 'Quản lý không phê duyệt ca này';
+  const rejectionReason = String(reason || '').trim();
+  if (!rejectionReason) {
+    throw createServiceError('Vui lòng nhập lý do từ chối ca làm việc.', 400);
+  }
   const updated = await driverModel.updateDriverShift(id, {
     status: 'Rejected',
     rejection_reason: rejectionReason,
