@@ -23,6 +23,20 @@ const parseExtraFeeAmount = (value) => {
   return amount;
 };
 
+/**
+ * Phí không bắt buộc (phí chờ, lưu kho, giao lại...): trống hoặc 0 = không thu (trả 0).
+ * Âm, có chữ, có phần lẻ hoặc vượt trần → lỗi 400 ghi rõ tên khoản phí.
+ */
+const parseOptionalFeeAmount = (value, label) => {
+  if (value === undefined || value === null || value === 0 || value === '0') return 0;
+  if (typeof value === 'string' && value.trim() === '') return 0;
+  try {
+    return parseExtraFeeAmount(value);
+  } catch (err) {
+    throw badRequest(`${label}: ${err.message.charAt(0).toLowerCase()}${err.message.slice(1)}`);
+  }
+};
+
 /** Ảnh chứng từ: ảnh JPG/PNG/WEBP dạng base64 hoặc ảnh đã tải lên kho ảnh của hệ thống. */
 const isAllowedFeePhoto = (value) => {
   if (typeof value !== 'string') return false;
@@ -42,4 +56,4 @@ const assertFeePhoto = (value) => {
   }
 };
 
-module.exports = { MAX_EXTRA_FEE_AMOUNT, parseExtraFeeAmount, isAllowedFeePhoto, assertFeePhoto };
+module.exports = { MAX_EXTRA_FEE_AMOUNT, parseExtraFeeAmount, parseOptionalFeeAmount, isAllowedFeePhoto, assertFeePhoto };

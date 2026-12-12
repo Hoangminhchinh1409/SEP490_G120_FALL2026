@@ -3,7 +3,10 @@ const driverModel = require("../../models/driverModel");
 const prisma = require("../../config/prisma");
 const { serializePrisma } = require("../../utils/prismaHelper");
 const cloudinaryService = require("../cloudinaryService");
-const { getMyProfile } = require("./driverHelper");
+const { getMyProfile, isPickupStop } = require("./driverHelper");
+
+// Đơn đã giao / đóng / huỷ thì tài xế không báo chưa thông quan được nữa
+const CUSTOMS_REPORT_BLOCKED_STATUSES = ["DELIVERED", "DELIVERED_EXCEPTION", "COMPLETED", "CLOSED", "CANCELLED"];
 const { parseExtraFeeAmount, assertFeePhoto } = require("../../utils/extraFeeRules");
 
 // ==========================================
@@ -511,6 +514,25 @@ const reportCustomsHold = async (userId, tripId, stopId, holdData = {}) => {
     throw error;
   }
 
+  // Chưa thông quan chỉ xảy ra tại điểm lấy hàng (kho / cảng chưa cho xuất bãi)
+  if (!isPickupStop(stop)) {
+    const error = new Error("Chỉ báo hàng chưa thông quan tại điểm lấy hàng.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const bigOrderId = BigInt(stop.order_id);
+  const orderBefore = await prisma.orders.findUnique({
+    where: { id: bigOrderId },
+    select: { status: true, is_closed: true },
+  });
+  const orderStatusKey = String(orderBefore?.status || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  if (!orderBefore || orderBefore.is_closed || CUSTOMS_REPORT_BLOCKED_STATUSES.includes(orderStatusKey)) {
+    const error = new Error("Đơn hàng đã giao, đã đóng hoặc đã huỷ nên không thể báo chưa thông quan.");
+    error.statusCode = 400;
+    throw error;
+  }
+
   let resolvedPhoto = null;
   if (photo_url && String(photo_url).trim()) {
     resolvedPhoto = await cloudinaryService.uploadDataUriIfNeeded(
@@ -520,13 +542,21 @@ const reportCustomsHold = async (userId, tripId, stopId, holdData = {}) => {
   }
 
   const now = new Date();
-  const bigOrderId = BigInt(stop.order_id);
-  const orderRow = await prisma.orders.update({
-    where: { id: bigOrderId },
+  // Chỉ ghi khi trạng thái chưa đổi sang đã giao / đóng trong lúc xử lý
+  const moved = await prisma.orders.updateMany({
+    where: { id: bigOrderId, status: orderBefore.status, is_closed: false },
     data: {
       status: "CUSTOMS_HOLD",
       updated_at: now,
     },
+  });
+  if (moved.count === 0) {
+    const error = new Error("Trạng thái đơn vừa thay đổi, vui lòng tải lại chuyến.");
+    error.statusCode = 409;
+    throw error;
+  }
+  const orderRow = await prisma.orders.findUnique({
+    where: { id: bigOrderId },
     select: {
       id: true,
       order_code: true,
