@@ -53,12 +53,28 @@ const splitOrder = async (req, res) => {
         "IN_TRANSIT",
         "PICKED_UP",
         "ACCEPTED",
+        "ASSIGNED",
         "HANDED_OVER_VENDOR",
         "HANDED_OVER_TO_VENDOR",
       ].includes(String(parentOrder.status || "").toUpperCase())
     ) {
       return res.status(400).json({
-        message: `Không thể tách đơn hàng đang ở trạng thái "${parentOrder.status}". Chỉ được tách khi đơn chưa lăn bánh!`,
+        message: `Không thể tách đơn hàng đang ở trạng thái "${parentOrder.status}". Chỉ được tách khi đơn chưa lăn bánh hoặc chưa gán chuyến!`,
+      });
+    }
+
+    const activeTripStop = await prisma.trip_stops.findFirst({
+      where: {
+        order_id: parentRow.id,
+        trips: {
+          status: { notIn: ["Cancelled", "CANCELLED"] },
+        },
+      },
+      select: { id: true, trips: { select: { trip_code: true } } },
+    });
+    if (activeTripStop) {
+      return res.status(400).json({
+        message: `Không thể tách đơn hàng đang nằm trong chuyến xe (${activeTripStop.trips?.trip_code || "đã điều xe"}). Chỉ được tách khi đơn chưa gán chuyến!`,
       });
     }
 
