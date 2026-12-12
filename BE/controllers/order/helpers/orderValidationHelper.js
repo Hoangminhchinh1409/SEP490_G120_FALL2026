@@ -4,6 +4,8 @@ const {
 } = require("../../../utils/addressValidator");
 const { calculateHaversineKm } = require("../../../utils/drivingMetricsHelper");
 const { VEHICLE_MAX_PAYLOAD } = require("./orderLocationHelper");
+const { isDangerousCargoText } = require("../../../utils/dangerousCargo");
+const { parseVndAmount } = require("../../../utils/moneyParser");
 
 const normalizeCargoType = (rawType) => {
   const raw = String(rawType || "").trim();
@@ -40,6 +42,10 @@ const parseStrictDimension = (val, label, maxCm = 1200) => {
     return { error: `${label} không hợp lệ (phải từ 1 đến ${maxCm.toLocaleString("vi-VN")} cm)` };
   }
   if (num === 0) return { value: null };
+  // 0 = bỏ trống; số lớn hơn 0 nhưng dưới 1 cm (VD 0,01) là nhập sai
+  if (num < 1) {
+    return { error: `${label} không hợp lệ (phải từ 1 đến ${maxCm.toLocaleString("vi-VN")} cm)` };
+  }
   return { value: Number(num.toFixed(1)) };
 };
 
@@ -96,8 +102,7 @@ const parseFlightDatetime = (val) => {
   return Number.isNaN(dt.getTime()) ? null : dt;
 };
 
-const DANGEROUS_CARGO_REGEX =
-  /(?:chất\s*nổ|vật\s*liệu\s*nổ|phóng\s*xạ|hóa\s*chất\s*độc\s*hại|chất\s*độc|dễ\s*cháy\s*nổ|thuốc\s*nổ|pháo\s*nổ|axit\s*đặc|explosive|radioactive|hazmat|dangerous\s*goods)/i;
+// Hàng nguy hiểm: so khớp không dấu theo cụm từ (utils/dangerousCargo.js), "thuoc no" = "thuốc nổ"
 
 const containsDangerousCargo = (body = {}) => {
   if (body.is_dangerous_cargo === true || body.is_dangerous_cargo === "true") {
@@ -108,7 +113,7 @@ const containsDangerousCargo = (body = {}) => {
     return true;
   }
   const topTexts = [body.cargo_name, body.cargo_description, body.notes, body.order_notes];
-  if (topTexts.some((t) => t && DANGEROUS_CARGO_REGEX.test(String(t)))) {
+  if (topTexts.some((t) => t && isDangerousCargoText(t))) {
     return true;
   }
   if (Array.isArray(body.items)) {
@@ -119,8 +124,8 @@ const containsDangerousCargo = (body = {}) => {
         return true;
       }
       if (
-        DANGEROUS_CARGO_REGEX.test(String(it.cargo_name || it.name || "")) ||
-        DANGEROUS_CARGO_REGEX.test(String(it.note || ""))
+        isDangerousCargoText(it.cargo_name || it.name || "") ||
+        isDangerousCargoText(it.note || "")
       ) {
         return true;
       }
@@ -134,7 +139,9 @@ const CONSULTATION_NOTES_MAX_LENGTH = 1000;
 const SPLIT_REASON_MAX_LENGTH = 255;
 const SPLIT_TRUCK_MIN = 2;
 const SPLIT_TRUCK_MAX = 10;
-const DECLARED_VALUE_MAX_VND = 1000000000000; // 1.000 tỷ VNĐ
+// Giá trị khai báo: số nguyên VNĐ, khớp FE cargoValidation (DECLARED_VALUE_MIN_VND / MAX)
+const DECLARED_VALUE_MIN_VND = 100000;
+const DECLARED_VALUE_MAX_VND = 100000000000; // 100 tỷ VNĐ
 // Phí dịch vụ hải quan cố định của form công khai; không nhận số tiền do client gửi lên
 const CONSULTATION_CUSTOMS_FEE_VND = 500000;
 const CONSULTATION_VEHICLE_KEYS = Object.keys(VEHICLE_MAX_PAYLOAD);
@@ -155,13 +162,13 @@ const isBlankInput = (val) =>
 
 const parseDeclaredValueVnd = (val, label) => {
   if (isBlankInput(val)) return { value: null };
-  const num = Number(String(val).replace(/,/g, "").trim());
-  if (!Number.isFinite(num) || num < 0 || num > DECLARED_VALUE_MAX_VND) {
+  const num = parseVndAmount(typeof val === "number" ? val : String(val));
+  if (!Number.isInteger(num) || num < DECLARED_VALUE_MIN_VND || num > DECLARED_VALUE_MAX_VND) {
     return {
-      error: `Giá trị khai báo ${label} không hợp lệ (từ 0 đến 1.000.000.000.000 VNĐ)`,
+      error: `Giá trị khai báo ${label} không hợp lệ (số nguyên từ 100.000 đến 100.000.000.000 VNĐ, hoặc để trống)`,
     };
   }
-  return { value: Math.round(num) };
+  return { value: num };
 };
 
 const normalizeConsultationVehicleKey = (val) => {
@@ -294,6 +301,9 @@ const validateConsultationOrderInput = (body = {}) => {
   if (cleanCustomerName.length > 255) {
     return { error: "Tên khách hàng quá dài (tối đa 255 ký tự)" };
   }
+  if (!isMeaningfulText(cleanCustomerName, 2)) {
+    return { error: "Tên khách hàng / công ty cần có ít nhất 2 chữ cái" };
+  }
 
   const phoneRegex = /^(0[35789])[0-9]{8}$/;
   const cleanCustomerPhone = String(customer_phone || "")
@@ -407,6 +417,9 @@ const validateConsultationOrderInput = (body = {}) => {
   if (cleanReceiverName.length > 100) {
     return { error: "Tên người nhận quá dài (tối đa 100 ký tự)" };
   }
+  if (!isMeaningfulText(cleanReceiverName, 2)) {
+    return { error: "Tên người nhận cần có ít nhất 2 chữ cái" };
+  }
 
   const cleanReceiverPhone = String(receiver_phone || "")
     .trim()
@@ -471,6 +484,9 @@ const validateConsultationOrderInput = (body = {}) => {
   if (required_pickup_date !== undefined && required_pickup_date !== null && String(required_pickup_date).trim()) {
     if (!isValidCalendarDateYmd(required_pickup_date)) {
       return { error: "Ngày lấy hàng yêu cầu không hợp lệ" };
+    }
+    if (String(required_pickup_date).trim() < getTodayYmdGMT7()) {
+      return { error: "Ngày lấy hàng yêu cầu không được ở quá khứ" };
     }
   }
 
@@ -894,7 +910,6 @@ module.exports = {
   parseStrictPackageCount,
   isValidCalendarDateYmd,
   parseFlightDatetime,
-  DANGEROUS_CARGO_REGEX,
   containsDangerousCargo,
   validateConsultationOrderInput,
   CONSULTATION_CUSTOMS_FEE_VND,

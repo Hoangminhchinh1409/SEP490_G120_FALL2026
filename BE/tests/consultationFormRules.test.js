@@ -2,7 +2,7 @@ const { describe, it, before } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { validateConsultationOrderInput, validateDirectOrderInput } = require('../controllers/order/orderCreationHelper');
+const { validateConsultationOrderInput, containsDangerousCargo } = require('../controllers/order/orderCreationHelper');
 
 const base = {
   customer_name: 'Cong ty A', customer_phone: '0987654321', customer_email: 'a@example.com',
@@ -52,9 +52,9 @@ describe('Hàng nguy hiểm bị chặn kể cả khi gõ không dấu', () => {
       assert.equal(runItem({ cargo_name: name }).error, undefined);
     });
   }
-  it('đơn điều phối viên tạo cũng chặn bản không dấu', () => {
-    const res = validateDirectOrderInput({ customer_name: 'Cong ty A', cargo_name: 'xang dau', items: [{ cargo_name: 'xang dau' }] });
-    assert.match(res.error || '', /hàng nguy hiểm/);
+  it('dùng chung cho đơn điều phối viên tạo (cùng hàm kiểm tra)', () => {
+    assert.equal(containsDangerousCargo({ items: [{ cargo_name: 'xang dau' }] }), true);
+    assert.equal(containsDangerousCargo({ cargo_name: 'Đậu đỏ' }), false);
   });
 });
 

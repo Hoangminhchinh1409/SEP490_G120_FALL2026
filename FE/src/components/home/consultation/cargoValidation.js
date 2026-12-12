@@ -3,6 +3,8 @@
 export const CARGO_NAME_MAX_LENGTH = 255;
 export const CARGO_UNIT_MAX_LENGTH = 50;
 export const CARGO_DIMENSION_MAX_CM = 1200;
+// Giới hạn từng chiều theo lòng thùng xe / container (khớp BE MAX_DIM_BY_AXIS_CM)
+export const CARGO_DIMENSION_LIMITS_CM = { length_cm: 1200, width_cm: 245, height_cm: 260 };
 export const DECLARED_VALUE_MIN_VND = 100000;
 export const DECLARED_VALUE_MAX_VND = 100000000000;
 
@@ -13,6 +15,32 @@ export const CARGO_UNIT_WEIGHT_MAX_KG = 30000;
 export const CARGO_UNIT_OPTIONS = ['Kiện', 'Thùng', 'Hộp', 'Pallet', 'Bao', 'Cuộn', 'Chiếc', 'Bộ', 'Chuyến'];
 
 export const CARGO_DIMENSION_FIELDS = ['length_cm', 'width_cm', 'height_cm'];
+
+// Tên phải có chữ: "@@@ 123 !!!" không phải tên người / công ty / hàng hóa
+export const hasMeaningfulLetters = (value, minLetters = 2) =>
+  (String(value || '').match(/[a-zA-ZÀ-ỹ]/g) || []).length >= minLetters;
+
+// Hàng nguy hiểm: so khớp chữ đã bỏ dấu theo cả cụm từ (khớp BE utils/dangerousCargo.js).
+// Không dùng "dau do" (đậu đỏ), "gas" đứng riêng (nước có gas), "acid" (folic acid) để tránh chặn nhầm.
+export const DANGEROUS_CARGO_KEYWORDS = [
+  'chat no', 'vat lieu no', 'thuoc no', 'kip no', 'ngoi no', 'phao no', 'phao hoa', 'chay no',
+  'phong xa', 'chat doc', 'hoa chat doc', 'axit',
+  'de chay', 'xang', 'dau diesel', 'dau hoa', 'dau thai', 'nhien lieu', 'khi gas', 'binh gas', 'gas lpg', 'lpg', 'khi hoa long',
+  'explosive', 'explosives', 'fireworks', 'radioactive', 'hazmat', 'dangerous goods', 'flammable', 'gasoline', 'petrol', 'diesel'
+];
+
+export const isDangerousCargoText = (value) => {
+  const folded = String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!folded) return false;
+  const padded = ` ${folded} `;
+  return DANGEROUS_CARGO_KEYWORDS.some((keyword) => padded.includes(` ${keyword} `));
+};
 
 const isFilled = (v) => v !== null && v !== undefined && String(v).trim() !== '';
 
@@ -55,6 +83,9 @@ export const validateCargoItem = (item = {}) => {
   if (!name) errors.cargo_name = 'Vui lòng nhập tên hàng hóa';
   else if (lettersCount < 2) errors.cargo_name = 'Tên hàng hóa cần tối thiểu 2 chữ cái có nghĩa';
   else if (name.length > CARGO_NAME_MAX_LENGTH) errors.cargo_name = `Tối đa ${CARGO_NAME_MAX_LENGTH} ký tự`;
+  else if (isDangerousCargoText(name)) {
+    errors.cargo_name = 'NEXLOG không nhận vận chuyển hàng nguy hiểm (chất nổ, xăng dầu, khí gas, hóa chất độc...)';
+  }
 
   if (!item.cargo_type) errors.cargo_type = 'Vui lòng chọn loại hàng';
 
@@ -83,8 +114,11 @@ export const validateCargoItem = (item = {}) => {
     const filled = CARGO_DIMENSION_FIELDS.map((f) => item[f]).filter(isFilled);
     if (filled.length > 0 && filled.length < 3) {
       errors.dimensions = 'Nhập đủ Dài, Rộng, Cao (hoặc để trống cả ba)';
-    } else if (filled.some((d) => !(Number(d) >= 1 && Number(d) <= CARGO_DIMENSION_MAX_CM))) {
-      errors.dimensions = `Mỗi chiều từ 1 đến ${CARGO_DIMENSION_MAX_CM.toLocaleString('vi-VN')} cm`;
+    } else if (
+      CARGO_DIMENSION_FIELDS.some((f) => isFilled(item[f]) && !(Number(item[f]) >= 1 && Number(item[f]) <= CARGO_DIMENSION_LIMITS_CM[f]))
+    ) {
+      const { length_cm: l, width_cm: w, height_cm: h } = CARGO_DIMENSION_LIMITS_CM;
+      errors.dimensions = `Dài 1–${l.toLocaleString('vi-VN')} cm, Rộng 1–${w} cm, Cao 1–${h} cm`;
     }
   }
 

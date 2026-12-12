@@ -3,7 +3,7 @@ import { Input, Select, Button, Tooltip } from 'antd';
 import { Package, Plus, Trash2 } from 'lucide-react';
 import {
   CARGO_NAME_MAX_LENGTH,
-  CARGO_DIMENSION_MAX_CM,
+  CARGO_DIMENSION_LIMITS_CM,
   DECLARED_VALUE_MAX_VND,
   CARGO_PACKAGE_COUNT_MAX,
   CARGO_UNIT_WEIGHT_MAX_KG,
@@ -187,7 +187,7 @@ export default function OrderFormCargoSection({
                     <div>
                       <span className="text-[10px] text-gray-500">Dài (cm):</span>
                       <NumericInput
-                        max={CARGO_DIMENSION_MAX_CM}
+                        max={CARGO_DIMENSION_LIMITS_CM.length_cm}
                         decimals={1}
                         placeholder="Dài..."
                         value={item.length_cm}
@@ -199,7 +199,7 @@ export default function OrderFormCargoSection({
                     <div>
                       <span className="text-[10px] text-gray-500">Rộng (cm):</span>
                       <NumericInput
-                        max={CARGO_DIMENSION_MAX_CM}
+                        max={CARGO_DIMENSION_LIMITS_CM.width_cm}
                         decimals={1}
                         placeholder="Rộng..."
                         value={item.width_cm}
@@ -211,7 +211,7 @@ export default function OrderFormCargoSection({
                     <div>
                       <span className="text-[10px] text-gray-500">Cao (cm):</span>
                       <NumericInput
-                        max={CARGO_DIMENSION_MAX_CM}
+                        max={CARGO_DIMENSION_LIMITS_CM.height_cm}
                         decimals={1}
                         placeholder="Cao..."
                         value={item.height_cm}

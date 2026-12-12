@@ -3,14 +3,15 @@ import { Form, Input, Select, Button, Tooltip, Checkbox } from 'antd';
 import { Package, Plus, Trash2, Split, Info } from 'lucide-react';
 import {
   CARGO_NAME_MAX_LENGTH,
-  CARGO_DIMENSION_MAX_CM,
+  CARGO_DIMENSION_LIMITS_CM,
   DECLARED_VALUE_MAX_VND,
   CARGO_PACKAGE_COUNT_MAX,
   CARGO_UNIT_WEIGHT_MAX_KG,
   CARGO_UNIT_OPTIONS,
   clampPackageCount,
   getItemUnitLabel,
-  summarizeQuantitiesByUnit
+  summarizeQuantitiesByUnit,
+  hasMeaningfulLetters,
 } from './cargoValidation';
 import { normalizePhoneInput } from './inputNormalizers';
 import NumericInput from './NumericInput';
@@ -56,7 +57,13 @@ export function ConsultationReceiverSection({
             name="receiver_name"
             rules={[
               { required: true, whitespace: true, message: 'Nhập tên người nhận' },
-              { max: 100, message: 'Tên người nhận tối đa 100 ký tự' }
+              { max: 100, message: 'Tên người nhận tối đa 100 ký tự' },
+              {
+                validator: (_, val) =>
+                  !val || hasMeaningfulLetters(val)
+                ? Promise.resolve()
+                : Promise.reject(new Error('Tên người nhận cần có ít nhất 2 chữ cái'))
+              }
             ]}
             className="mb-0"
           >
@@ -384,7 +391,7 @@ export function ConsultationCargoSection({
                   <div>
                     <span className="text-[10px] text-gray-500">Dài (cm):</span>
                     <NumericInput
-                      max={CARGO_DIMENSION_MAX_CM}
+                      max={CARGO_DIMENSION_LIMITS_CM.length_cm}
                       decimals={1}
                       placeholder="Dài..."
                       value={item.length_cm}
@@ -396,7 +403,7 @@ export function ConsultationCargoSection({
                   <div>
                     <span className="text-[10px] text-gray-500">Rộng (cm):</span>
                     <NumericInput
-                      max={CARGO_DIMENSION_MAX_CM}
+                      max={CARGO_DIMENSION_LIMITS_CM.width_cm}
                       decimals={1}
                       placeholder="Rộng..."
                       value={item.width_cm}
@@ -408,7 +415,7 @@ export function ConsultationCargoSection({
                   <div>
                     <span className="text-[10px] text-gray-500">Cao (cm):</span>
                     <NumericInput
-                      max={CARGO_DIMENSION_MAX_CM}
+                      max={CARGO_DIMENSION_LIMITS_CM.height_cm}
                       decimals={1}
                       placeholder="Cao..."
                       value={item.height_cm}
