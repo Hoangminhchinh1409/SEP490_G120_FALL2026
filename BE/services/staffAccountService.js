@@ -673,7 +673,11 @@ const staffAccountService = {
       throw createHttpError("Không thể chuyển đơn cho chính điều phối viên đang bị khóa.", 400);
     }
 
-    const cleanReason = String(reason || "Chuyển giao đơn hàng trước khi khóa tài khoản điều phối viên").trim();
+    // Lý do bắt buộc: không tự điền lý do mặc định
+    const cleanReason = typeof reason === "string" ? reason.trim() : "";
+    if (!cleanReason) {
+      throw createHttpError("Vui lòng nhập lý do chuyển giao đơn hàng.", 400);
+    }
     if (cleanReason.length < HANDOVER_REASON_MIN_LENGTH) {
       throw createHttpError(
         `Lý do chuyển giao cần tối thiểu ${HANDOVER_REASON_MIN_LENGTH} ký tự.`,
@@ -689,13 +693,18 @@ const staffAccountService = {
       throw createHttpError("Không thể chuyển đơn cho điều phối viên đang bị khóa.", 400);
     }
 
-    let targetOrderIds = Array.isArray(orderIds)
-      ? [...new Set(orderIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0))]
-      : [];
-
-    if (targetOrderIds.length === 0) {
+    // Không gửi danh sách = chuyển toàn bộ đơn đang xử lý. Đã gửi thì phải là danh sách mã đơn hợp lệ,
+    // mã rác không được lọc bỏ rồi rơi vào "chuyển tất cả".
+    let targetOrderIds;
+    if (orderIds === undefined || orderIds === null) {
       const currentActive = await staffAccountModel.findActiveOrdersForDispatcher(existing.id);
       targetOrderIds = currentActive.map((o) => o.id);
+    } else {
+      const parsedIds = Array.isArray(orderIds) ? orderIds.map((x) => Number(x)) : [];
+      if (parsedIds.length === 0 || parsedIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+        throw createHttpError("Danh sách đơn hàng cần chuyển giao không hợp lệ.", 400);
+      }
+      targetOrderIds = [...new Set(parsedIds)];
     }
 
     if (targetOrderIds.length === 0) {

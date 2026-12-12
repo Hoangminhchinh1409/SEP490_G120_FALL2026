@@ -1,4 +1,5 @@
 const cloudinaryService = require('../../services/cloudinaryService');
+const { contentMatchesMime } = require('../../utils/fileSignature');
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB (BR-35, MSG07)
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
@@ -41,6 +42,14 @@ const validateDirectUploadPayload = (fileInput) => {
       return {
         valid: false,
         message: 'Chỉ nhận tệp PDF, JPG, PNG, Excel hoặc Word, tối đa 10 MB.',
+        code: 'MSG07'
+      };
+    }
+    // Nội dung phải đúng loại đã khai (VD tệp EXE đổi đuôi thành PDF bị chặn)
+    if (!contentMatchesMime(mime, match[2])) {
+      return {
+        valid: false,
+        message: 'Nội dung tệp không đúng định dạng đã chọn. Chỉ nhận tệp PDF, JPG, PNG, Excel hoặc Word thật.',
         code: 'MSG07'
       };
     }

@@ -226,7 +226,7 @@ describe('Critical Bug Fixes Verification (CRIT-01..CRIT-07)', () => {
 
     const res = makeRes();
     await orderContractInvoiceController.uploadContractFile(
-      { params: { id: '77' }, body: { file_name: 'hop-dong-ky.pdf', file_size: '0.5 MB' } },
+      { params: { id: '77' }, body: { file_name: 'hop-dong-ky.pdf', file_size: '0.5 MB', file_url: 'https://res.cloudinary.com/demo/raw/upload/hop-dong-ky.pdf' } },
       res
     );
 

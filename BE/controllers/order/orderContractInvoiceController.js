@@ -3,6 +3,32 @@ const { sendContractToCustomerEmail } = require('../../services/emailService');
 const { parseOrderMeta, saveOrderMeta, recordOrderStatusHistory } = require('../../services/orderHelperService');
 const { generateContractPdfBuffer } = require('../../services/pdfService');
 const cloudinaryService = require('../../services/cloudinaryService');
+const { contentMatchesMime, parseBase64DataUri } = require('../../utils/fileSignature');
+
+const CONTRACT_MAX_BYTES = 10 * 1024 * 1024;
+
+// Bản scan hợp đồng: PDF base64 thật (đọc nội dung) hoặc link tệp đã tải lên kho tệp của hệ thống
+const checkContractFileSource = (raw) => {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return 'Vui lòng đính kèm bản scan hợp đồng PDF đã ký.';
+  if (value.startsWith('data:')) {
+    const parsed = parseBase64DataUri(value);
+    if (!parsed || parsed.mime !== 'application/pdf' || !contentMatchesMime('application/pdf', parsed.base64)) {
+      return 'Tệp hợp đồng phải là tệp PDF thật.';
+    }
+    if (Buffer.byteLength(parsed.base64, 'base64') > CONTRACT_MAX_BYTES) {
+      return 'Tệp hợp đồng tối đa 10 MB.';
+    }
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && url.hostname === 'res.cloudinary.com') return null;
+  } catch {
+    // không phải đường dẫn
+  }
+  return 'Link tệp hợp đồng không hợp lệ. Vui lòng tải tệp lên lại.';
+};
 const {
   resolveFrontendBaseUrl,
   serializeOrderWithAliases,
@@ -21,6 +47,15 @@ const uploadContractFile = async (req, res) => {
 
     if (!/\.pdf$/i.test(String(file_name).trim())) {
       return res.status(400).json({ message: 'Tệp hợp đồng tải lên bắt buộc phải là định dạng PDF (.pdf)!' });
+    }
+
+    const contractSource = req.body?.file_data || req.body?.file_url || null;
+    const contractSourceError = checkContractFileSource(contractSource);
+    if (contractSourceError) {
+      return res.status(400).json({ message: contractSourceError });
+    }
+    if (req.body?.file_url && req.body.file_url !== contractSource && checkContractFileSource(req.body.file_url)) {
+      return res.status(400).json({ message: checkContractFileSource(req.body.file_url) });
     }
 
     const currentOrder = await findOrderByIdentifier(id, false);
