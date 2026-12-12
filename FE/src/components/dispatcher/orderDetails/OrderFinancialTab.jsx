@@ -3,6 +3,7 @@ import { Select, InputNumber, Input, Button, Tag, message, Image } from 'antd';
 import { Plus, CheckCircle, XCircle } from 'lucide-react';
 import { dispatcherApi } from '../../../api/dispatcherApi';
 import AccountingStatusCard from '../../common/accounting/AccountingStatusCard';
+import promptFeeRejectReason from './promptFeeRejectReason';
 
 const { Option } = Select;
 
@@ -25,9 +26,14 @@ export default function OrderFinancialTab({
   const [reviewingId, setReviewingId] = useState(null);
 
   const handleReviewFee = async (feeId, action) => {
+    let note = '';
+    if (action === 'REJECT') {
+      note = await promptFeeRejectReason();
+      if (!note) return;
+    }
     try {
       setReviewingId(feeId);
-      const res = await dispatcherApi.reviewExtraFee(feeId, action);
+      const res = await dispatcherApi.reviewExtraFee(feeId, action, note);
       message.success(res?.message || (action === 'CONFIRM' ? 'Đã xác nhận phụ phí' : 'Đã từ chối phụ phí'));
       const newStatus = action === 'CONFIRM' ? 'CONFIRMED' : 'REJECTED';
       setExtraFees(extraFees.map(f => (Number(f.id) === Number(feeId) ? { ...f, status: newStatus } : f)));

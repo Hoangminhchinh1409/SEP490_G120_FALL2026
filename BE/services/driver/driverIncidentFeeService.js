@@ -4,7 +4,7 @@ const prisma = require("../../config/prisma");
 const { serializePrisma } = require("../../utils/prismaHelper");
 const cloudinaryService = require("../cloudinaryService");
 const { getMyProfile } = require("./driverHelper");
-const { parseVndAmount } = require("../../utils/moneyParser");
+const { parseExtraFeeAmount, assertFeePhoto } = require("../../utils/extraFeeRules");
 
 // ==========================================
 // 6. REPORT INCIDENT
@@ -393,25 +393,21 @@ const proposeExtraFee = async (userId, tripId, feeData) => {
     throw error;
   }
 
-  // parseInt("12abc") = 12 và parseInt("1.500.000") = 1 → phải đọc nguyên chuỗi
-  const parsedAmount = parseVndAmount(amount);
-  if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
-    const error = new Error("Số tiền phụ phí không hợp lệ: nhập số nguyên lớn hơn 0 (VD 1500000 hoặc 1.500.000).");
-    error.statusCode = 400;
-    throw error;
-  }
+  // parseInt("12abc") = 12 và parseInt("1.500.000") = 1 → đọc nguyên chuỗi, có trần mỗi khoản
+  const parsedAmount = parseExtraFeeAmount(amount);
 
-  if (!reason || !reason.trim()) {
+  if (typeof reason !== "string" || !reason.trim()) {
     const error = new Error("Vui lòng nhập lý do phát sinh phụ phí");
     error.statusCode = 400;
     throw error;
   }
 
-  if (!photo_url || !photo_url.trim()) {
+  if (typeof photo_url === "string" && !photo_url.trim()) {
     const error = new Error("Vui lòng chụp/tải ảnh chứng từ phụ phí");
     error.statusCode = 400;
     throw error;
   }
+  assertFeePhoto(photo_url);
 
   const profile = await getMyProfile(userId);
   const trip = await driverModel.getTripDetail(tripId, profile.id, { requireActive: true });
@@ -428,10 +424,18 @@ const proposeExtraFee = async (userId, tripId, feeData) => {
     `nexlog/trips/${tripId}/extra-fees`,
   );
 
-  const resolvedOrderId =
-    order_id
-      ? parseInt(order_id, 10)
-      : (trip.stops || []).find((s) => s.order_id)?.order_id || null;
+  // Chỉ gắn phụ phí vào đơn thuộc chính chuyến này
+  const tripOrderIds = [...new Set((trip.stops || []).map((s) => s.order_id).filter(Boolean).map(String))];
+  let resolvedOrderId = tripOrderIds.length > 0 ? Number(tripOrderIds[0]) : null;
+  if (order_id !== null && order_id !== undefined && order_id !== "") {
+    const requested = String(order_id).trim();
+    if (!/^\d+$/.test(requested) || !tripOrderIds.includes(String(Number(requested)))) {
+      const error = new Error("Đơn hàng được chọn không thuộc chuyến xe này.");
+      error.statusCode = 400;
+      throw error;
+    }
+    resolvedOrderId = Number(requested);
+  }
 
   const newFee = await driverModel.createProposedExtraFee({
     tripId,

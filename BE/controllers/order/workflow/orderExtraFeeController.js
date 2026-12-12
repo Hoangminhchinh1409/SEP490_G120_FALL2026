@@ -1,6 +1,6 @@
 const prisma = require("../../../config/prisma");
 const { serializePrisma } = require("../../../utils/prismaHelper");
-const { parseVndAmount } = require("../../../utils/moneyParser");
+const { parseExtraFeeAmount, assertFeePhoto } = require("../../../utils/extraFeeRules");
 const { saveOrderMeta } = require("../../../services/orderHelperService");
 const { assertOrderFeesEditable } = require("../../../services/oversight/accountingConfirmationService");
 const {
@@ -417,6 +417,7 @@ const reviewExtraFee = async (req, res) => {
     const feeId = BigInt(feeIdStr);
 
     const { action, status: requestedStatus, note } = req.body || {};
+    const noteText = typeof note === "string" ? note.trim() : "";
     const decisionRaw = String(action || requestedStatus || "")
       .trim()
       .toUpperCase();
@@ -431,6 +432,10 @@ const reviewExtraFee = async (req, res) => {
       });
     }
 
+    if (targetStatus === "REJECTED" && !noteText) {
+      return res.status(400).json({ message: "Vui lòng nhập lý do từ chối phụ phí." });
+    }
+
     const existing = await prisma.extra_fees.findUnique({
       where: { id: feeId },
     });
@@ -438,6 +443,15 @@ const reviewExtraFee = async (req, res) => {
       return res
         .status(404)
         .json({ message: "Không tìm thấy khoản phụ phí cần duyệt" });
+    }
+    // Chỉ duyệt khoản đang chờ; đã xác nhận (đã báo khách) hoặc đã từ chối thì không đổi quyết định
+    const currentStatus = String(existing.status || "").trim().toUpperCase();
+    if (currentStatus !== "PROPOSED") {
+      return res.status(409).json({
+        message: currentStatus === "CONFIRMED"
+          ? "Khoản phụ phí đã được xác nhận trước đó, không thể đổi quyết định."
+          : "Khoản phụ phí đã bị từ chối trước đó, không thể đổi quyết định.",
+      });
     }
     // Đơn kế toán đã nghiệm thu: số tiền đã chốt, không duyệt thêm phụ phí
     try {
@@ -454,23 +468,83 @@ const reviewExtraFee = async (req, res) => {
         status: targetStatus,
         confirmed_by: actorId,
         confirmed_time: new Date(),
-        ...(targetStatus === "REJECTED" && note && String(note).trim()
-          ? { reject_reason: String(note).trim() }
-          : {}),
-        ...(note && String(note).trim()
+        ...(targetStatus === "REJECTED" ? { reject_reason: noteText.slice(0, 255) } : {}),
+        ...(noteText
           ? {
-              reason:
-                `${existing.reason || ""} [Điều phối ghi chú: ${String(note).trim()}]`.trim(),
+              reason: `${existing.reason || ""} [Điều phối ghi chú: ${noteText}]`.trim().slice(0, 255),
             }
           : {}),
       },
     });
 
+    // Xác nhận → gửi email báo khách (lỗi gửi email không chặn việc duyệt)
+    let emailSent = false;
+    if (targetStatus === "CONFIRMED" && updated.order_id) {
+      try {
+        const emailService = require("../../../services/emailService");
+        const { parseOrderMeta } = require("../../../services/orderHelperService");
+        const orderRow = await prisma.orders.findUnique({
+          where: { id: updated.order_id },
+          include: { customers: true, order_notes: true, extra_fees: true },
+        });
+        if (orderRow) {
+          const meta = parseOrderMeta(orderRow);
+          const customerEmail = meta.customer_email || orderRow.customers?.email || meta.accounting_email || null;
+          const totalConfirmedExtras = (orderRow.extra_fees || [])
+            .filter((f) => String(f.status || "").toUpperCase() === "CONFIRMED")
+            .reduce((s, f) => s + Number(f.amount || 0), 0);
+          if (customerEmail) {
+            const mailRes = await emailService.sendExtraFeeNotificationEmail({
+              customerEmail,
+              customerName: orderRow.customers?.company_name || orderRow.receiver_name || "Quý khách",
+              orderCode: orderRow.order_code,
+              fees: [{
+                fee_type: updated.fee_type,
+                label: updated.fee_type,
+                amount: Number(updated.amount || 0),
+                reason: updated.reason || "Phụ phí phát sinh thực tế",
+              }],
+              baseAgreedPrice: Number(orderRow.agreed_price || 0),
+              totalExtraFees: totalConfirmedExtras,
+              note: noteText,
+            });
+            emailSent = Boolean(mailRes?.success);
+          }
+        }
+      } catch (mailErr) {
+        console.warn("reviewExtraFee email warning:", mailErr.message);
+      }
+    }
+
+    // Báo cho tài xế đã đề xuất biết kết quả (kèm lý do khi từ chối)
+    if (existing.recorded_by && existing.recorded_by !== actorId) {
+      try {
+        const amountText = Number(updated.amount || 0).toLocaleString("vi-VN");
+        await prisma.notifications.create({
+          data: {
+            user_account_id: existing.recorded_by,
+            target_type: "EXTRA_FEE",
+            target_id: updated.trip_id || updated.id,
+            message:
+              targetStatus === "CONFIRMED"
+                ? `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã được Điều phối viên duyệt.`
+                : `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã bị từ chối. Lý do: ${noteText}`,
+            created_time: new Date(),
+          },
+        });
+      } catch (notifyErr) {
+        console.warn("reviewExtraFee driver notification warning:", notifyErr.message);
+      }
+    }
+
     return res.json({
       message:
         targetStatus === "CONFIRMED"
-          ? "Đã xác nhận khoản phụ phí và cộng vào tổng phụ phí đơn hàng!"
+          ? (emailSent
+              ? "Đã xác nhận khoản phụ phí, cộng vào đơn hàng và gửi email thông báo tới khách hàng!"
+              : "Đã xác nhận khoản phụ phí và cộng vào tổng phụ phí đơn hàng!")
           : "Đã từ chối khoản phụ phí đề xuất.",
+      email_sent: emailSent,
       extra_fee: {
         id: Number(updated.id),
         order_id: updated.order_id ? Number(updated.order_id) : null,
@@ -496,9 +570,12 @@ const recordDispatcherExtraFee = async (req, res) => {
     const { id } = req.params;
     const { fee_type, amount, reason, photo_url } = req.body || {};
 
-    const parsedAmount = parseVndAmount(amount);
-    if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
-      return res.status(400).json({ message: "Số tiền phụ phí không hợp lệ: nhập số nguyên lớn hơn 0 (VD 1500000 hoặc 1.500.000)." });
+    let parsedAmount;
+    try {
+      parsedAmount = parseExtraFeeAmount(amount);
+      if (photo_url !== undefined && photo_url !== null && photo_url !== "") assertFeePhoto(photo_url);
+    } catch (validationErr) {
+      return res.status(400).json({ message: validationErr.message });
     }
 
     const rawType = String(fee_type || "").trim();

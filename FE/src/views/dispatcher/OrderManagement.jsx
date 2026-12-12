@@ -5,6 +5,7 @@ import { Search, Plus, Download, Eye, PhoneCall, Globe, RefreshCw, ArrowUpRight,
 import { useRouter } from 'next/navigation';
 import { orderApi } from '../../api/orderApi';
 import { dispatcherApi } from '../../api/dispatcherApi';
+import promptFeeRejectReason from '../../components/dispatcher/orderDetails/promptFeeRejectReason';
 import { useAuth } from '../../providers/AuthProvider';
 import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
 import AccessDenied from '../../components/common/feedback/AccessDenied';
@@ -95,9 +96,14 @@ const OrderManagement = () => {
   }, [allowed]);
 
   const handleReviewProposedFee = async (feeId, action) => {
+    let note = '';
+    if (action === 'REJECT') {
+      note = await promptFeeRejectReason();
+      if (!note) return;
+    }
     try {
       setReviewingFeeId(feeId);
-      const res = await dispatcherApi.reviewExtraFee(feeId, action);
+      const res = await dispatcherApi.reviewExtraFee(feeId, action, note);
       message.success(res?.message || (action === 'CONFIRM' ? 'Đã xác nhận phụ phí!' : 'Đã từ chối phụ phí!'));
       await fetchOrders(true, true);
     } catch (err) {
