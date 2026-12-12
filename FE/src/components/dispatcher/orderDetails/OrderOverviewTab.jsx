@@ -15,8 +15,18 @@ import {
   Ban
 } from 'lucide-react';
 import RouteMapPicker from '../../common/maps/RouteMapPicker';
+
+// Các bước của đơn giao nhà xe (khớp BE: chỉ đi tới, đã giao / không nhận là kết thúc)
+const VENDOR_STATUS_RANK = { HANDED_OVER_VENDOR: 0, PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, DELIVERED_EXCEPTION: 3 };
+const VENDOR_STEPS = [
+  { value: 'PICKED_UP', label: 'Đã lấy hàng' },
+  { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },
+  { value: 'DELIVERED', label: 'Đã giao thành công' },
+  { value: 'DELIVERED_EXCEPTION', label: 'Giao hàng ngoại lệ / Từ chối' }
+];
 import { getVehicleSpecByKey, VEHICLE_SPECS } from '../../../data/dispatcherPresets';
 import { orderApi } from '../../../api/orderApi';
+import { uploadApi } from '../../../api/uploadApi';
 import { OrderVehicleRecommendationBox, OrderOverviewPreDocsBox } from './OrderOverviewSubSections';
 
 const DEFAULT_ALS_WAREHOUSES = [
@@ -81,16 +91,37 @@ export default function OrderOverviewTab({
     (order.status === 'HANDED_OVER_VENDOR' ||
       Boolean(order.vendor_id) ||
       Boolean(order.vendor_name));
-  const [vendorTargetStatus, setVendorTargetStatus] = useState('IN_TRANSIT');
+  const vendorStatusKey = String(order.raw_status || order.status || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const vendorRank = VENDOR_STATUS_RANK[vendorStatusKey];
+  const vendorFinished = vendorRank === 3;
+  // Chỉ cho chọn bước tiếp theo, không lùi trạng thái
+  const vendorOptions = VENDOR_STEPS.filter((step) => vendorRank === undefined || VENDOR_STATUS_RANK[step.value] > vendorRank);
+  const [vendorTargetStatus, setVendorTargetStatus] = useState(() => vendorOptions[0]?.value || 'PICKED_UP');
   const [vendorNote, setVendorNote] = useState('');
+  const [vendorPodFile, setVendorPodFile] = useState(null);
   const [vendorUpdating, setVendorUpdating] = useState(false);
 
   const handleManualVendorStatusUpdate = async () => {
+    if (vendorTargetStatus === 'DELIVERED' && !vendorPodFile) {
+      message.warning('Vui lòng chọn file POD (biên bản giao hàng có chữ ký) trước khi xác nhận đã giao.');
+      return;
+    }
+    if (vendorTargetStatus === 'DELIVERED_EXCEPTION' && !vendorNote.trim()) {
+      message.warning('Vui lòng nhập lý do khách không nhận hàng.');
+      return;
+    }
     try {
       setVendorUpdating(true);
+      let podUrl = null;
+      if (vendorTargetStatus === 'DELIVERED') {
+        const uploaded = await uploadApi.uploadFileDirect(vendorPodFile, `nexlog/orders/${order.raw_id || order.id}/vendor-pod`);
+        podUrl = uploaded?.url || null;
+        if (!podUrl) throw new Error('Không tải được file POD lên. Vui lòng thử lại.');
+      }
       const res = await orderApi.updateVendorOrderStatus(order.id || order.order_id, {
         status: vendorTargetStatus,
-        note: vendorNote
+        note: vendorNote.trim(),
+        ...(podUrl ? { pod_file: podUrl } : {})
       });
       message.success(res?.message || 'Đã cập nhật trạng thái đơn nhà xe đối tác');
       onUpdateOrder?.({
@@ -98,6 +129,7 @@ export default function OrderOverviewTab({
         status: vendorTargetStatus
       });
       setVendorNote('');
+      setVendorPodFile(null);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
       }
@@ -216,25 +248,43 @@ export default function OrderOverviewTab({
             </div>
             <Tag color="purple" className="font-bold text-xs m-0">{order.status}</Tag>
           </div>
-          {!readOnly && (
-            <div className="flex flex-col sm:flex-row gap-2">
+          {!readOnly && vendorFinished && (
+            <p className="text-xs text-indigo-700 m-0">Đơn nhà xe đã kết thúc ở trạng thái này, không cập nhật lại được.</p>
+          )}
+          {!readOnly && !vendorFinished && vendorOptions.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
               <Select
                 value={vendorTargetStatus}
-                onChange={setVendorTargetStatus}
+                onChange={(val) => {
+                  setVendorTargetStatus(val);
+                  if (val !== 'DELIVERED') setVendorPodFile(null);
+                }}
                 className="sm:w-56"
-                options={[
-                  { value: 'PICKED_UP', label: 'Đã lấy hàng' },
-                  { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },
-                  { value: 'DELIVERED', label: 'Đã giao thành công' },
-                  { value: 'DELIVERED_EXCEPTION', label: 'Giao hàng ngoại lệ / Từ chối' }
-                ]}
+                options={vendorOptions}
               />
               <Input
                 value={vendorNote}
                 onChange={(e) => setVendorNote(e.target.value)}
-                placeholder="Ghi chú từ nhà xe đối tác / Đường dẫn biên bản giao hàng..."
+                maxLength={500}
+                placeholder={
+                  vendorTargetStatus === 'DELIVERED_EXCEPTION'
+                    ? 'Lý do khách không nhận hàng (bắt buộc)...'
+                    : 'Ghi chú từ nhà xe đối tác...'
+                }
                 className="flex-1 text-xs"
               />
+              {vendorTargetStatus === 'DELIVERED' && (
+                <label className="flex items-center gap-2 text-xs text-indigo-900 bg-white border border-indigo-200 rounded-md px-2 py-1 cursor-pointer">
+                  <span className="font-semibold whitespace-nowrap">POD (bắt buộc):</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    aria-label="Chọn file POD"
+                    onChange={(e) => setVendorPodFile(e.target.files?.[0] || null)}
+                    className="text-xs max-w-[180px]"
+                  />
+                </label>
+              )}
               <Button
                 type="primary"
                 loading={vendorUpdating}

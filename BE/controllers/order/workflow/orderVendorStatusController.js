@@ -21,6 +21,74 @@ const normalizeVendorTargetStatus = (rawStatus) => {
   return aliases[s] || null;
 };
 
+// Thứ tự trạng thái đơn giao nhà xe: chỉ đi tới, không lùi. Đã giao / không nhận là kết thúc.
+const VENDOR_FLOW_RANK = {
+  HANDED_OVER_VENDOR: 0,
+  PICKED_UP: 1,
+  IN_TRANSIT: 2,
+  DELIVERED: 3,
+  DELIVERED_EXCEPTION: 3,
+};
+const VENDOR_FINAL_RANK = 3;
+const VENDOR_STATUS_LABELS = {
+  HANDED_OVER_VENDOR: "Đã bàn giao nhà xe",
+  PICKED_UP: "Đã lấy hàng",
+  IN_TRANSIT: "Đang vận chuyển",
+  DELIVERED: "Đã giao",
+  DELIVERED_EXCEPTION: "Không nhận hàng",
+};
+const statusKey = (status) => String(status || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+
+// POD / biên bản của nhà xe: link https (có thể nằm ở kho tệp của nhà xe)
+const isHttpsFileUrl = (value) => {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    return new URL(value.trim()).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const vendorError = (statusCode, message) => ({ statusCode, message });
+
+/**
+ * Kiểm tra chuyển trạng thái đơn nhà xe (dùng chung cho cập nhật tay và webhook).
+ * @returns {{ statusCode, message }|null} lỗi, hoặc null nếu hợp lệ
+ */
+const checkVendorTransition = (order, targetStatus, { podFile, refusalFile, refusalReason }) => {
+  const current = statusKey(order.status);
+  if (order.is_closed || current === "CANCELLED" || current === "CLOSED") {
+    return vendorError(409, "Đơn hàng đã đóng hoặc đã huỷ, không thể cập nhật trạng thái nhà xe.");
+  }
+  const currentRank = VENDOR_FLOW_RANK[current];
+  if (currentRank === undefined) {
+    return vendorError(409, `Đơn hàng đang ở trạng thái ${order.status}, không phải đơn đang do nhà xe vận chuyển.`);
+  }
+  if (currentRank === VENDOR_FINAL_RANK) {
+    return vendorError(409, `Đơn hàng đã ở trạng thái "${VENDOR_STATUS_LABELS[current]}", không cập nhật lại được.`);
+  }
+  if (VENDOR_FLOW_RANK[targetStatus] < currentRank) {
+    return vendorError(409, `Không thể lùi trạng thái từ "${VENDOR_STATUS_LABELS[current]}" về "${VENDOR_STATUS_LABELS[targetStatus]}".`);
+  }
+  if (podFile !== undefined && podFile !== null && podFile !== "" && !isHttpsFileUrl(podFile)) {
+    return vendorError(400, "Link POD không hợp lệ (phải là đường dẫn https).");
+  }
+  if (refusalFile !== undefined && refusalFile !== null && refusalFile !== "" && !isHttpsFileUrl(refusalFile)) {
+    return vendorError(400, "Link biên bản không nhận hàng không hợp lệ (phải là đường dẫn https).");
+  }
+  if (targetStatus === "DELIVERED" && !isHttpsFileUrl(podFile) && !isHttpsFileUrl(order.vendor_pod_file)) {
+    return vendorError(400, "Cần có POD (biên bản giao hàng có chữ ký) khi chuyển đơn sang Đã giao.");
+  }
+  if (targetStatus === "DELIVERED_EXCEPTION" && !refusalReason) {
+    return vendorError(400, "Vui lòng nhập lý do khách không nhận hàng.");
+  }
+  return null;
+};
+
+// Lỗi khi trạng thái đơn đổi giữa lúc đọc và lúc ghi
+const isStaleWrite = (err) => err?.code === "P2025";
+const STALE_MESSAGE = "Trạng thái đơn vừa thay đổi, vui lòng tải lại đơn hàng.";
+
 // 11. CẬP NHẬT TRẠNG THÁI ĐƠN THUÊ NGOÀI VENDOR THỦ CÔNG (Điều phối viên - BF-02/BF-03)
 const updateVendorOrderStatus = async (req, res) => {
   try {
@@ -40,21 +108,27 @@ const updateVendorOrderStatus = async (req, res) => {
     if (!currentOrder) {
       return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
     }
-    if (currentOrder.is_closed || currentOrder.status === "CANCELLED") {
-      return res.status(400).json({ message: "Đơn hàng đã đóng hoặc đã hủy, không thể cập nhật." });
-    }
-    const upperCur = String(currentOrder.status || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    const upperCur = statusKey(currentOrder.status);
     if (!currentOrder.vendor_id && upperCur !== "HANDED_OVER_VENDOR") {
       return res.status(400).json({ message: "Đơn hàng chưa được bàn giao cho Vendor vận chuyển." });
     }
 
     const actorId = Number(req.user?.id || 1);
     const nowDate = new Date();
-    const cleanNote = String(note || "").trim();
-    const cleanRefusalReason = String(refusal_reason || cleanNote || "").trim();
+    const cleanNote = typeof note === "string" ? note.trim() : "";
+    const cleanRefusalReason = (typeof refusal_reason === "string" ? refusal_reason.trim() : "") || cleanNote;
+    const transitionError = checkVendorTransition(currentOrder, targetStatus, {
+      podFile: pod_file,
+      refusalFile: refusal_file,
+      refusalReason: cleanRefusalReason,
+    });
+    if (transitionError) {
+      return res.status(transitionError.statusCode).json({ message: transitionError.message });
+    }
 
+    // Chỉ ghi khi trạng thái vẫn như lúc đọc (webhook và Điều phối không ghi đè nhau)
     const updated = await prisma.orders.update({
-      where: { id: currentOrder.id },
+      where: { id: currentOrder.id, status: currentOrder.status },
       data: {
         status: targetStatus,
         ...(pod_file ? { vendor_pod_file: String(pod_file).trim() } : {}),
@@ -98,6 +172,7 @@ const updateVendorOrderStatus = async (req, res) => {
       order: serializeOrderRow(updated),
     });
   } catch (err) {
+    if (isStaleWrite(err)) return res.status(409).json({ message: STALE_MESSAGE });
     console.error("updateVendorOrderStatus Exception:", err);
     return res.status(500).json({ message: "Lỗi khi cập nhật trạng thái đơn Vendor", error: err.message });
   }
@@ -145,16 +220,24 @@ const handleVendorStatusWebhook = async (req, res) => {
     }
 
     const nowDate = new Date();
-    const cleanNote = String(note || "").trim();
+    const cleanNote = typeof note === "string" ? note.trim() : "";
+    const cleanRefusalReason = (typeof refusal_reason === "string" ? refusal_reason.trim() : "") || cleanNote;
+    const transitionError = checkVendorTransition(targetOrder, targetStatus, {
+      podFile: pod_file,
+      refusalFile: refusal_file,
+      refusalReason: cleanRefusalReason,
+    });
+    if (transitionError) {
+      return res.status(transitionError.statusCode).json({ message: transitionError.message });
+    }
+
     const updated = await prisma.orders.update({
-      where: { id: targetOrder.id },
+      where: { id: targetOrder.id, status: targetOrder.status },
       data: {
         status: targetStatus,
         ...(pod_file ? { vendor_pod_file: String(pod_file).trim() } : {}),
         ...(refusal_file ? { vendor_refusal_file: String(refusal_file).trim() } : {}),
-        ...(targetStatus === "DELIVERED_EXCEPTION" && (refusal_reason || cleanNote)
-          ? { refusal_reason: String(refusal_reason || cleanNote).trim() }
-          : {}),
+        ...(targetStatus === "DELIVERED_EXCEPTION" ? { refusal_reason: cleanRefusalReason } : {}),
         updated_at: nowDate,
       },
     });
@@ -184,6 +267,7 @@ const handleVendorStatusWebhook = async (req, res) => {
       order: serializeOrderRow(updated),
     });
   } catch (err) {
+    if (isStaleWrite(err)) return res.status(409).json({ message: STALE_MESSAGE });
     console.error("handleVendorStatusWebhook Exception:", err);
     return res.status(500).json({ message: "Lỗi xử lý Webhook Vendor" });
   }
@@ -191,6 +275,7 @@ const handleVendorStatusWebhook = async (req, res) => {
 
 module.exports = {
   normalizeVendorTargetStatus,
+  checkVendorTransition,
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
 };

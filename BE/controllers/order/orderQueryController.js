@@ -65,6 +65,7 @@ const getAllOrders = async (req, res) => {
       const baseSelect = `
         SELECT
           o.*,
+          (SELECT v.company_name FROM vendors v WHERE v.id = o.vendor_id) AS vendor_company_name,
           CASE WHEN c.id IS NOT NULL THEN json_build_object(
             'id', c.id,
             'company_name', c.company_name,
@@ -575,6 +576,10 @@ const getAllOrders = async (req, res) => {
             meta.web_workflow?.documents;
           return Array.isArray(docs) && docs.length > 0 ? docs : null;
         })(),
+        // Nhà xe ngoài: màn Điều phối dựa vào đây để giữ khung cập nhật trạng thái sau bước đầu tiên
+        vendor_id: order.vendor_id ? Number(order.vendor_id) : null,
+        vendor_name: order.vendor_company_name || order.vendors?.company_name || null,
+        vendor_tracking_code: order.vendor_tracking_code || null,
         responsible_dispatcher_id: order.responsible_dispatcher_id
           ? Number(order.responsible_dispatcher_id)
           : order.responsible_dispatcher?.id
