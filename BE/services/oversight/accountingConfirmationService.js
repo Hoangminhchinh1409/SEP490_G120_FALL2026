@@ -2,6 +2,7 @@ const prisma = require('../../config/prisma');
 const { toNum, formatDateOnly } = require('../../utils/prismaHelper');
 const { parseOrderMeta, saveOrderMeta } = require('../orderHelperService');
 const reportService = require('./deliveredOrdersReportService');
+const { parseVndAmount } = require('../../utils/moneyParser');
 
 /**
  * Xác nhận của kế toán qua file Excel (không có bảng / kỳ riêng).
@@ -68,12 +69,19 @@ const normalizePaymentStatus = (value) => {
   return PAYMENT_ALIASES[foldText(value)];
 };
 
-/** Số tiền: số hoặc chuỗi "1.500.000 đ". null nếu trống, NaN nếu sai. */
-const parseMoney = (value) => {
-  if (value === null || value === undefined || String(value).trim() === '') return null;
-  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? Math.round(value) : NaN;
-  const digits = String(value).replace(/\s|\.|,|đ|vnd|vnđ/gi, '');
-  return /^\d{1,15}$/.test(digits) ? Number(digits) : NaN;
+/** Số tiền: số nguyên hoặc chuỗi "1.500.000 đ". null nếu trống, NaN nếu sai (kể cả có phần lẻ). */
+const parseMoney = parseVndAmount;
+
+const todayGmt7 = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+
+// Bản gốc file kế toán phải là file đã tải lên kho tệp của hệ thống
+const isStoredFileUrl = (value) => {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+  } catch {
+    return false;
+  }
 };
 
 /** "YYYY-MM-DD" hợp lệ → chính chuỗi đó; null nếu trống; false nếu sai. */
@@ -89,6 +97,10 @@ const parseDay = (value) => {
 /** Chuẩn hoá 1 dòng file. @returns {{ row, errors: string[] }} */
 const validateImportRow = (raw = {}) => {
   const errors = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push('Dòng dữ liệu không hợp lệ');
+    raw = {};
+  }
   const orderCode = String(raw.order_code ?? '').trim();
   if (!orderCode) errors.push('Thiếu mã đơn');
 
@@ -100,7 +112,9 @@ const validateImportRow = (raw = {}) => {
   if (Number.isNaN(paidAmount)) errors.push('Số tiền đã thu không hợp lệ');
   const paidDate = parseDay(raw.paid_date);
   if (paidDate === false) errors.push('Ngày thu không hợp lệ');
+  else if (paidDate && paidDate > todayGmt7()) errors.push('Ngày thu không được ở tương lai');
   const fileRevenue = parseMoney(raw.file_revenue);
+  if (Number.isNaN(fileRevenue)) errors.push('Tổng doanh thu trong file không hợp lệ');
 
   if (payment === 'PARTIAL' && !(paidAmount > 0)) errors.push('Thu một phần cần ghi số tiền đã thu');
   if (payment === null && paidAmount > 0) errors.push('Có số tiền đã thu nhưng chưa chọn tình trạng thu tiền');
@@ -239,7 +253,7 @@ async function evaluateFile(rawRows) {
 
   const seen = new Set();
   const lines = validated.map(({ raw, row, errors }) => {
-    const base = { row_number: raw.row_number ?? null, order_code: row.order_code, ...row };
+    const base = { row_number: raw?.row_number ?? null, order_code: row.order_code, ...row };
     const code = upper(row.order_code);
     if (errors.length) return { ...base, applicable: false, issues: errors, warnings: [], changes: [] };
     if (seen.has(code)) return { ...base, applicable: false, issues: ['Mã đơn lặp lại trong file'], warnings: [], changes: [] };
@@ -298,6 +312,7 @@ async function previewFile({ rows } = {}) {
 async function applyFile({ rows, order_codes: orderCodes, file_name: fileName, file_url: fileUrl } = {}, actor = {}) {
   const actorId = Number(actor.id);
   if (!Number.isInteger(actorId) || actorId <= 0) throw makeError('Không xác định được người thao tác.', 401);
+  if (fileUrl && !isStoredFileUrl(fileUrl)) throw makeError('Link file kế toán không hợp lệ. Vui lòng tải lại file lên hệ thống.');
   const { lines } = await evaluateFile(rows);
   const chosen = Array.isArray(orderCodes) ? new Set(orderCodes.map(upper)) : null;
   const targets = lines.filter((l) => l.applicable && (!chosen || chosen.has(upper(l.order_code))));

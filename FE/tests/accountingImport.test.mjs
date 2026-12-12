@@ -119,6 +119,8 @@ describe('File kế toán — xuất, điền, đọc lại', () => {
     assert.equal(toYmd('05/12/2026'), '2026-12-05');
     assert.equal(toYmd(46000), '2025-12-09');
     assert.equal(toMoney('1.200.000 đ'), 1200000);
-    assert.ok(Number.isNaN(toMoney('abc')));
+    assert.equal(toMoney('abc'), 'abc'); // giữ chữ để máy chủ báo lỗi dòng
+    assert.equal(toMoney('1000000.50'), '1000000.50');
+    assert.equal(toMoney('1,500,000'), 1500000);
   });
 });

@@ -1,5 +1,6 @@
 const prisma = require("../../../config/prisma");
 const { serializePrisma } = require("../../../utils/prismaHelper");
+const { parseVndAmount } = require("../../../utils/moneyParser");
 const { saveOrderMeta } = require("../../../services/orderHelperService");
 const { assertOrderFeesEditable } = require("../../../services/oversight/accountingConfirmationService");
 const {
@@ -495,9 +496,9 @@ const recordDispatcherExtraFee = async (req, res) => {
     const { id } = req.params;
     const { fee_type, amount, reason, photo_url } = req.body || {};
 
-    const parsedAmount = Math.round(Number(amount));
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      return res.status(400).json({ message: "Số tiền phụ phí phải lớn hơn 0" });
+    const parsedAmount = parseVndAmount(amount);
+    if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ message: "Số tiền phụ phí không hợp lệ: nhập số nguyên lớn hơn 0 (VD 1500000 hoặc 1.500.000)." });
     }
 
     const rawType = String(fee_type || "").trim();

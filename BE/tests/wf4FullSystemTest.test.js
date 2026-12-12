@@ -664,7 +664,8 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
       `/api/driver/trips/${s1.ctx.trip.id}/stops/${s1.ctx.dropoffStop.id}/delivery`,
       {
         cookie: cookies.driver2,
-        body: { pod_photo_url: TEST_POD_URL, receiver_name: 'Nguoi Nhan S1' }
+        // Hàng nhập: bắt buộc ảnh niêm chì tại điểm giao, ảnh hàng đã dỡ và POD có chữ ký
+        body: { pod_photo_url: TEST_POD_URL, cut_seal_photo_url: TEST_PHOTO_URL, unloaded_cargo_photo_url: TEST_PHOTO_URL, receiver_name: 'Nguoi Nhan S1' }
       }
     );
     assert.equal(deliverRes.status, 200, `Delivery failed: ${JSON.stringify(deliverRes.body)}`);
@@ -778,7 +779,7 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
 
     const deliv = await httpReq('POST', `/api/driver/trips/${s2.ctx.trip.id}/stops/${s2.ctx.dropoffStop.id}/delivery`, {
       cookie: cookies.driver1,
-      body: { pod_photo_url: TEST_POD_URL, receiver_name: 'Nguoi Nhan S2' }
+      body: { pod_photo_url: TEST_POD_URL, cut_seal_photo_url: TEST_PHOTO_URL, unloaded_cargo_photo_url: TEST_PHOTO_URL, receiver_name: 'Nguoi Nhan S2' }
     });
     assert.equal(deliv.status, 200);
 
@@ -1101,7 +1102,8 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     assert.equal(resBare.status, 200);
     assert.equal(resBare.body.incident.contract, null);
     assert.equal(resBare.body.incident.claim_code, null);
-    assert.equal(resBare.body.incident.order.declared_value, undefined);
+    // Không bịa giá trị khai báo: không có hàng thì để trống (null)
+    assert.equal(resBare.body.incident.order.declared_value ?? null, null);
   });
 
   it('TC_IC_06-02: Rejecting without a reason is blocked', async () => {
@@ -1127,10 +1129,12 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
       }
     });
     assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
-    assert.equal(res.body.claim.status, 'REJECTED');
+    // Từ 02/12: từ chối là đóng hồ sơ luôn
+    assert.equal(res.body.claim.status, 'CLOSED_REJECTED');
 
     const claimRow = await prisma.compensation_claims.findUnique({ where: { id: BigInt(s5.guestClaimId) } });
-    assert.equal(claimRow.status, 'REJECTED');
+    assert.equal(claimRow.status, 'CLOSED_REJECTED');
+    assert.equal(claimRow.close_method, 'MANAGER_REJECTED');
     assert.equal(claimRow.rejection_reason, '[TC_IC_06-03] Hang bi hu hong do dong goi sai quy cach');
     assert.equal(claimRow.reviewed_by, managerUser.id);
   });
@@ -1195,8 +1199,8 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
       prisma.incidents.findUnique({ where: { id: inc.id } }),
       prisma.compensation_claims.findUnique({ where: { id: claim.id } })
     ]);
-    assert.equal(claimAfter.status, 'REJECTED');
-    assert.equal(incAfter.status, 'REJECTED');
+    assert.equal(claimAfter.status, 'CLOSED_REJECTED');
+    assert.equal(incAfter.status, 'CLOSED_REJECTED');
     assert.ok(sentEmails.slice(mailBefore).some((m) => m.to === customerWithCap100M.email));
   });
 
@@ -1208,7 +1212,8 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
     assert.equal(res.body.order.incident.clause_ref, 'Dieu 4.2 - Hop dong');
   });
 
-  it('TC_IC_06-08: Dispatcher logs the phone call to the customer (closes REJECTED -> CLOSED_REJECTED)', async () => {
+  // Từ 02/12 hồ sơ bị từ chối đã đóng ngay khi Quản lý quyết định → không ghi nhận cuộc gọi đóng hồ sơ nữa
+  it('TC_IC_06-08: Rejected claims are already closed, so no closing phone call is recorded', async () => {
     const [call1, call2] = await Promise.all([
       httpReq('POST', `/api/dispatcher/claims/${s5.guestClaimId}/record-call`, {
         cookie: cookies.dispatcher,
@@ -1219,16 +1224,19 @@ describe('Workflow 4 Complete 51-Case System Test Suite (TC_IC_01 .. TC_IC_08)',
         body: { call_contact_phone: '0912345678', call_note: '[TC_IC_06-08] Da goi thong bao tu choi Incident Claim' }
       })
     ]);
-    assert.equal(call1.status, 200);
-    assert.equal(call2.status, 200);
+    assert.equal(call1.status, 400);
+    assert.equal(call2.status, 400);
 
-    assert.equal(call1.body.claim.status, 'CLOSED_REJECTED');
-    assert.ok(call1.body.claim.called_at);
-    assert.equal(call1.body.claim.called_by, Number(dispatcherUser.id));
-
-    assert.equal(call2.body.claim.status, 'CLOSED_REJECTED');
-    const incAfter = await prisma.incidents.findUnique({ where: { id: BigInt(s6.incidentId) } });
-    assert.equal(incAfter.status, 'CLOSED');
+    const [guestClaim, incClaim] = await Promise.all([
+      prisma.compensation_claims.findUnique({ where: { id: BigInt(s5.guestClaimId) } }),
+      prisma.compensation_claims.findUnique({ where: { id: BigInt(s6.incClaimId) } })
+    ]);
+    for (const c of [guestClaim, incClaim]) {
+      assert.equal(c.status, 'CLOSED_REJECTED');
+      assert.equal(c.close_method, 'MANAGER_REJECTED');
+      assert.ok(c.closed_at);
+      assert.equal(c.called_at, null);
+    }
 
     // Re-verify Fix 1.1: CLOSED_REJECTED Guest Claim stays REJECTED on public tracking page!
     const trackAfterClose = await httpReq('GET', `/api/orders/customer-view/${s5.deliveredCtx.order.tracking_token}`);

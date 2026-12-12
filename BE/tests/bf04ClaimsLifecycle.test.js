@@ -86,7 +86,8 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
     }
   });
 
-  it('1. Reject path: PENDING -> REJECTED -> Dispatcher call -> CLOSED_REJECTED', async () => {
+  // Từ 02/12: Quản lý từ chối là đóng hồ sơ luôn (CLOSED_REJECTED, MANAGER_REJECTED), không chờ ĐPV gọi
+  it('1. Reject path: PENDING -> CLOSED_REJECTED ngay khi Quản lý từ chối', async () => {
     const created = await claimService.createDispatcherClaim({
       order_id: Number(sampleOrder.id),
       claim_type: 'Damage',
@@ -102,17 +103,18 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
       contract_clause_ref: 'Điều 4.2',
       assessment_result: 'Lỗi đóng gói'
     }, managerId);
-    assert.equal(decided.claim.status, 'REJECTED');
-    assert.equal(decided.claim.closed_at, null);
+    assert.equal(decided.claim.status, 'CLOSED_REJECTED');
+    assert.equal(decided.claim.close_method, 'MANAGER_REJECTED');
+    assert.ok(decided.claim.closed_at);
 
-    const afterCall = await claimService.recordDispatcherCall(created.id, {
-      call_contact_phone: '0901112222',
-      call_note: 'Đã gọi giải thích lý do từ chối'
-    }, dispatcherId);
-    assert.equal(afterCall.status, 'CLOSED_REJECTED');
-    assert.equal(afterCall.close_method, 'REJECTED_AFTER_CALL');
-    assert.ok(afterCall.called_at);
-    assert.ok(afterCall.closed_at);
+    // Hồ sơ đã đóng thì không ghi nhận cuộc gọi nữa
+    await assert.rejects(
+      () => claimService.recordDispatcherCall(created.id, {
+        call_contact_phone: '0901112222',
+        call_note: 'Đã gọi giải thích lý do từ chối'
+      }, dispatcherId),
+      (err) => err.statusCode === 400
+    );
   });
 
   it('2. Approve + Payment + Guest Confirm path: blocks payment before call & duplicate actions', async () => {
@@ -265,6 +267,8 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
           evidence_photos: ['https://res.cloudinary.com/demo/image/upload/sample.jpg']
         });
         createdClaimIds.push(guestClaim.id);
+        // Khiếu nại của khách tự tạo kèm sự cố liên kết → phải dọn cả sự cố
+        if (guestClaim.incident_id) createdIncidentIds.push(guestClaim.incident_id);
         assert.equal(guestClaim.status, 'PENDING');
         assert.equal(guestClaim.source, 'CUSTOMER_CLAIM');
       }
@@ -488,7 +492,11 @@ describe('BF-04 Incident & Compensation Claims Lifecycle', () => {
           damage_percentage: 25,
           goods_handling_method: 'CUSTOMER_RETAIN',
           contract_clause_ref: 'Điều 8.2 - Audit Test',
-          resolution_note: '[UNIT_TEST] Approved with audit checks'
+          resolution_note: '[UNIT_TEST] Approved with audit checks',
+          // Từ 01/12 phê duyệt bắt buộc có biên bản giám định
+          survey_org_name: 'Vinacontrol',
+          survey_report_number: 'BB-TEST-007',
+          survey_report_file_url: 'https://res.cloudinary.com/demo/raw/upload/bb-test-007.pdf'
         },
         user: { id: managerId }
       },

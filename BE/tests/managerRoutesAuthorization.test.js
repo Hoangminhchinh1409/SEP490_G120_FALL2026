@@ -108,7 +108,7 @@ describe('Manager routes authorization', () => {
 
   it('Dispatcher with only its own default permissions cannot read manager-only data', async () => {
     extraPerms = {};
-    for (const path of ['/accounts', '/accounts/5', '/orders', '/orders/workload', '/orders/delivered-report', '/orders/5', '/dashboard/stats', '/drivers/performance', '/incidents', '/claims', '/approvals', '/vehicles', '/shifts', '/vendors', '/blogs']) {
+    for (const path of ['/accounts', '/accounts/5', '/orders', '/orders/workload', '/orders/delivered-report', '/orders/5', '/dashboard/stats', '/drivers/performance', '/incidents', '/incidents/5', '/vehicles', '/shifts', '/vendors', '/blogs']) {
       assert.equal(await call('GET', path, 3), 403, `GET ${path} should be 403 for dispatcher`);
     }
   });
@@ -121,12 +121,13 @@ describe('Manager routes authorization', () => {
   it('Cross-role permission grants read-only access only to its own module', async () => {
     extraPerms = { 3: ['INCIDENT_MANAGE'] };
     assert.equal(await call('GET', '/incidents', 3), 200);
-    assert.equal(await call('GET', '/claims', 3), 200);
-    assert.equal(await call('GET', '/approvals', 3), 200);
+    // Hồ sơ bồi thường nằm trong màn sự cố (route /claims, /approvals riêng đã gỡ ngày 01/12)
+    assert.equal(await call('GET', '/incidents/5', 3), 200);
     assert.equal(await call('GET', '/trips/7/replay', 3), 200);
     assert.equal(await call('GET', '/accounts', 3), 403);
     assert.equal(await call('GET', '/vehicles', 3), 403);
-    assert.equal(await call('POST', '/claims/1/decide', 3), 403);
+    assert.equal(await call('POST', '/incidents/1/decide', 3), 403);
+    assert.equal(await call('PATCH', '/incidents/1/close', 3), 403);
 
     extraPerms = { 3: ['FLEET_MANAGE'] };
     assert.equal(await call('GET', '/vehicles', 3), 200);

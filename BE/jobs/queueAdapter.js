@@ -231,6 +231,8 @@ class BackgroundQueueAdapter extends EventEmitter {
     this.gpsFlushTimer = setInterval(() => {
       this.flushGpsBuffer();
     }, intervalMs);
+    // Không giữ tiến trình sống chỉ vì bộ hẹn giờ này (server HTTP đã giữ), để test / script tự kết thúc
+    this.gpsFlushTimer.unref();
   }
 }
 

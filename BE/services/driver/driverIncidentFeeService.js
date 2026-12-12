@@ -4,6 +4,7 @@ const prisma = require("../../config/prisma");
 const { serializePrisma } = require("../../utils/prismaHelper");
 const cloudinaryService = require("../cloudinaryService");
 const { getMyProfile } = require("./driverHelper");
+const { parseVndAmount } = require("../../utils/moneyParser");
 
 // ==========================================
 // 6. REPORT INCIDENT
@@ -392,9 +393,10 @@ const proposeExtraFee = async (userId, tripId, feeData) => {
     throw error;
   }
 
-  const parsedAmount = parseInt(amount, 10);
-  if (!parsedAmount || parsedAmount <= 0) {
-    const error = new Error("Số tiền phụ phí phải lớn hơn 0");
+  // parseInt("12abc") = 12 và parseInt("1.500.000") = 1 → phải đọc nguyên chuỗi
+  const parsedAmount = parseVndAmount(amount);
+  if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
+    const error = new Error("Số tiền phụ phí không hợp lệ: nhập số nguyên lớn hơn 0 (VD 1500000 hoặc 1.500.000).");
     error.statusCode = 400;
     throw error;
   }

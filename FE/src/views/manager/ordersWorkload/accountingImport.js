@@ -51,13 +51,21 @@ export const toYmd = (value) => {
   return s; // để máy chủ báo lỗi ngày không hợp lệ
 };
 
-/** Số tiền trong ô: số hoặc chuỗi "1.500.000 đ". null nếu trống, NaN nếu sai. */
+/**
+ * Số tiền trong ô: số hoặc chuỗi "1.500.000 đ". null nếu trống.
+ * Ô không đọc được thì giữ nguyên chữ để máy chủ báo lỗi dòng
+ * (NaN gửi qua JSON thành null, máy chủ sẽ hiểu nhầm là ô trống).
+ */
 export const toMoney = (value) => {
   if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value) : NaN;
-  const digits = String(value).replace(/\s|\.|,|đ|vnd|vnđ/gi, '');
-  if (digits === '' || digits === '-') return null;
-  return /^\d{1,15}$/.test(digits) ? Number(digits) : NaN;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  const text = String(value).trim();
+  if (text === '' || text === '-') return null;
+  const compact = text.replace(/vnđ|vnd|đ/gi, '').replace(/\s+/g, '');
+  if (/^\d+$/.test(compact)) return Number(compact);
+  if (/^\d{1,3}(\.\d{3})+$/.test(compact)) return Number(compact.replace(/\./g, ''));
+  if (/^\d{1,3}(,\d{3})+$/.test(compact)) return Number(compact.replace(/,/g, ''));
+  return text;
 };
 
 const findHeaderRow = (ws) => {

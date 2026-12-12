@@ -1,5 +1,6 @@
 const prisma = require('../../config/prisma');
 const { parsePeriodRange } = require('./managerKpiService');
+const { parseVndAmount } = require('../../utils/moneyParser');
 
 /**
  * Bảng lương tài xế (NHÁP — thử nghiệm, chốt 02/12, xem SRS_PLAN G49).
@@ -47,9 +48,9 @@ function validatePolicy(input) {
   }
   const policy = {};
   Object.entries(POLICY_RULES).forEach(([key, [min, max, label]]) => {
-    const raw = input[key];
-    const num = Number(raw);
-    if (raw === null || raw === undefined || raw === '' || !Number.isInteger(num) || num < min || num > max) {
+    // Chỉ nhận số / chuỗi số: Number(true) = 1 và Number("  ") = 0 không được coi là đơn giá
+    const num = parseVndAmount(input[key]);
+    if (num === null || !Number.isInteger(num) || num < min || num > max) {
       throw makeError(`${label} phải là số nguyên từ ${min.toLocaleString('vi-VN')} đến ${max.toLocaleString('vi-VN')}.`);
     }
     policy[key] = num;
@@ -117,8 +118,9 @@ const roleFactorOf = (trip, policy) => (trip.role === 'SECONDARY' ? policy.secon
 
 /** Tiền của 1 chuyến hoàn thành cho 1 tài xế: km (phần tài xế chạy) × đơn giá/km × tỷ lệ vai trò. */
 function computeTripPay(trip, policy) {
-  const planned = Number(trip.planned_distance_km) || 0;
-  const km = Number(trip.km) || 0;
+  // Số km lỗi (âm) không được tạo ra tiền âm
+  const planned = Math.max(0, Number(trip.planned_distance_km) || 0);
+  const km = Math.max(0, Number(trip.km) || 0);
   const roleFactor = roleFactorOf(trip, policy);
   return {
     kind: 'COMPLETED',
