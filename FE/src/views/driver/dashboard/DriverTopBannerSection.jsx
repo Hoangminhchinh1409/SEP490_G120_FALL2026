@@ -79,73 +79,73 @@ export default function DriverTopBannerSection({
         )}
 
         {/* WIDGET: Giờ lái an toàn còn lại - Chỉ giữ giới hạn 4h liên tục */}
-        {drivingHours && (
-          <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 mb-3 shadow-xl">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                <Clock size={13} className="text-blue-400" /> Giờ lái liên tục
-                còn lại
-              </span>
-              <span className="text-[9px] text-slate-400 bg-slate-900/60 px-2 py-0.5 rounded-md border border-slate-700/60">
-                Luật ATGT • Tối đa 4h
-              </span>
-            </div>
+        {drivingHours && (() => {
+          const drivenMins = Number.isFinite(Number(drivingHours.continuous_minutes_driven))
+            ? Math.max(0, Math.round(Number(drivingHours.continuous_minutes_driven)))
+            : Math.max(0, Math.round((4 - Number(drivingHours.continuous_hours_left || 4)) * 60));
+          const leftMins = Number.isFinite(Number(drivingHours.continuous_minutes_left))
+            ? Math.max(0, Math.round(Number(drivingHours.continuous_minutes_left)))
+            : Math.max(0, 240 - drivenMins);
+          const fmtHM = (mins) => {
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            if (h <= 0) return `${m} phút`;
+            return m > 0 ? `${h}h ${m}p` : `${h}h`;
+          };
+          const progressPct = Math.min(100, Math.max(0, Math.round((drivenMins / 240) * 100)));
+          const isLow = leftMins < 60;
 
-            <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/60">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Thời gian lái liên tục cho phép:
+          return (
+            <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 mb-3 shadow-xl">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <Clock size={13} className="text-blue-400" /> Giờ lái liên tục
+                  còn lại
                 </span>
-                <span
-                  className={`text-base font-black ${
-                    drivingHours.continuous_hours_left < 1
-                      ? "text-amber-400"
-                      : "text-emerald-400"
-                  }`}
-                >
-                  {drivingHours.continuous_hours_left}h
-                  <span className="text-xs text-slate-400 font-normal ml-1">
-                    / 4h
+                <span className="text-[9px] text-slate-400 bg-slate-900/60 px-2 py-0.5 rounded-md border border-slate-700/60">
+                  {drivingHours.tracking_source === "GPS"
+                    ? `GPS Live (${drivingHours.gps_points_count || 0} điểm) • Tối đa 4h`
+                    : "Luật ATGT • Tối đa 4h"}
+                </span>
+              </div>
+
+              <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/60">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs text-slate-300 font-semibold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    Thời gian lái liên tục cho phép:
                   </span>
-                </span>
-              </div>
-              <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden my-2 border border-slate-700/80">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    drivingHours.continuous_hours_left < 1
-                      ? "bg-amber-400"
-                      : "bg-emerald-500"
-                  }`}
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        0,
-                        Math.round(
-                          ((4 - drivingHours.continuous_hours_left) / 4) * 100,
-                        ),
-                      ),
-                    )}%`,
-                  }}
-                />
-              </div>
-              <div className="flex justify-between items-center text-[10px] text-slate-400 mt-1">
-                <span>
-                  Đã chạy:{" "}
-                  {Math.max(0, 4 - drivingHours.continuous_hours_left).toFixed(
-                    1,
-                  )}
-                  h
-                </span>
-                <span>
-                  Còn lại: {drivingHours.continuous_hours_left}h (nghỉ tối thiểu
-                  15 phút)
-                </span>
+                  <span
+                    className={`text-base font-black ${
+                      isLow ? "text-amber-400" : "text-emerald-400"
+                    }`}
+                  >
+                    {fmtHM(leftMins)}
+                    <span className="text-xs text-slate-400 font-normal ml-1">
+                      / 4h
+                    </span>
+                  </span>
+                </div>
+                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden my-2 border border-slate-700/80">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isLow ? "bg-amber-400" : "bg-emerald-500"
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div className="flex justify-between items-center text-[10px] text-slate-400 mt-1">
+                  <span>
+                    Đã chạy: {fmtHM(drivenMins)} ({(drivenMins / 60).toFixed(1)}h)
+                  </span>
+                  <span>
+                    Còn lại: {fmtHM(leftMins)} (nghỉ tối thiểu 15 phút)
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </>
   );

@@ -1,6 +1,9 @@
 const prisma = require("../../config/prisma");
 const { serializePrisma, toBigInt, toNum, formatDateOnly } = require("../../utils/prismaHelper");
-const { computeContinuousDrivingA7 } = require("../../utils/drivingMetricsHelper");
+const {
+  computeContinuousDrivingA7,
+  computeContinuousDrivingFromGps,
+} = require("../../utils/drivingMetricsHelper");
 
 const normalizeStopDirection = (s) => {
   const raw = String(s.stop_type || s.type || "").trim().toUpperCase();
@@ -477,25 +480,65 @@ const getDriverDrivingTimeStats = async (driverProfileId, preloadedActiveTripRes
   }
 
   const activeTrip = activeTripRes?.activeTrip || null;
-  if (activeTrip && activeTrip.status === "In Progress") {
-    let a7Minutes = 0;
-    if (prisma.trip_events?.findMany && activeTrip.id) {
-      const evRows = await prisma.trip_events
-        .findMany({
-          where: { trip_id: toBigInt(activeTrip.id) },
-          select: { event_type: true, trip_stop_id: true, phone_time: true, created_at: true },
-          orderBy: { phone_time: "asc" },
-        })
-        .catch(() => []);
-      if (Array.isArray(evRows) && evRows.length > 0) {
-        a7Minutes = computeContinuousDrivingA7(evRows, now).continuousMinutes;
-      }
-    }
-    if (a7Minutes > 0) {
-      continuousMinutes = a7Minutes;
-      todayDrivenMinutes += a7Minutes;
-      weekDrivenMinutes += a7Minutes;
-    } else {
+  const activeStatusNorm = String(activeTrip?.status || "").trim().toUpperCase();
+  const isActiveTripDriving = [
+    "IN PROGRESS",
+    "IN_PROGRESS",
+    "IN TRANSIT",
+    "IN_TRANSIT",
+    "ACCEPTED",
+  ].includes(activeStatusNorm);
+
+  let gpsPointsCount = 0;
+  let trackingSource = "IDLE";
+
+  if (activeTrip && isActiveTripDriving && activeTrip.id) {
+    const [evRows, trackRows] = await Promise.all([
+      prisma.trip_events?.findMany
+        ? prisma.trip_events
+            .findMany({
+              where: { trip_id: toBigInt(activeTrip.id) },
+              select: { event_type: true, trip_stop_id: true, phone_time: true, created_at: true },
+              orderBy: { phone_time: "asc" },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      prisma.trip_track_points?.findMany
+        ? prisma.trip_track_points
+            .findMany({
+              where: { trip_id: toBigInt(activeTrip.id) },
+              select: { latitude: true, longitude: true, recorded_time: true },
+              orderBy: { recorded_time: "asc" },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const a7Minutes =
+      Array.isArray(evRows) && evRows.length > 0
+        ? computeContinuousDrivingA7(evRows, now).continuousMinutes
+        : 0;
+    const gpsMetrics =
+      Array.isArray(trackRows) && trackRows.length > 0
+        ? computeContinuousDrivingFromGps(trackRows, now)
+        : { continuousMinutes: 0, totalMinutes: 0, pointCount: 0 };
+
+    gpsPointsCount = gpsMetrics.pointCount || 0;
+
+    // Tránh cộng trùng nếu recentTrips đã có actual_duration của chính activeTrip này
+    const activeTripRecord = (recentTrips || []).find(
+      (t) => Number(t.id) === Number(activeTrip.id)
+    );
+    const alreadyCountedActiveDur = activeTripRecord?.actual_duration || 0;
+
+    if (gpsMetrics.continuousMinutes > 0 || a7Minutes > 0) {
+      continuousMinutes = Math.max(a7Minutes, gpsMetrics.continuousMinutes);
+      trackingSource = gpsMetrics.continuousMinutes >= a7Minutes && gpsPointsCount > 0 ? "GPS" : "EVENTS";
+      const totalActiveMin = Math.max(continuousMinutes, gpsMetrics.totalMinutes);
+      const deltaMin = Math.max(0, totalActiveMin - alreadyCountedActiveDur);
+      todayDrivenMinutes += deltaMin;
+      weekDrivenMinutes += deltaMin;
+    } else if (activeStatusNorm === "IN PROGRESS" || activeStatusNorm === "IN_PROGRESS") {
       const firstStopArrive = (activeTrip.stops || []).find((s) => s.actual_arrival);
       if (firstStopArrive && firstStopArrive.actual_arrival) {
         const startedAt = new Date(firstStopArrive.actual_arrival).getTime();
@@ -504,23 +547,31 @@ const getDriverDrivingTimeStats = async (driverProfileId, preloadedActiveTripRes
           Math.round((now.getTime() - startedAt) / 60000)
         );
         continuousMinutes = currentActiveMin;
-        todayDrivenMinutes += currentActiveMin;
-        weekDrivenMinutes += currentActiveMin;
+        trackingSource = "EVENTS";
+        const deltaMin = Math.max(0, currentActiveMin - alreadyCountedActiveDur);
+        todayDrivenMinutes += deltaMin;
+        weekDrivenMinutes += deltaMin;
       }
     }
   }
 
+  const continuousMinutesLeft = Math.max(0, 240 - continuousMinutes);
   const continuousHours = Math.round((continuousMinutes / 60) * 10) / 10;
+  const continuousHoursLeft = Math.max(
+    0,
+    Math.round((continuousMinutesLeft / 60) * 10) / 10
+  );
   const todayHours = Math.round((todayDrivenMinutes / 60) * 10) / 10;
   const weekHours = Math.round((weekDrivenMinutes / 60) * 10) / 10;
 
   return {
     continuous_hours_driven: continuousHours,
-    continuous_hours_left: Math.max(
-      0,
-      Math.round((4.0 - continuousHours) * 10) / 10
-    ),
+    continuous_hours_left: continuousHoursLeft,
+    continuous_minutes_driven: continuousMinutes,
+    continuous_minutes_left: continuousMinutesLeft,
     continuous_limit: 4.0,
+    gps_points_count: gpsPointsCount,
+    tracking_source: trackingSource,
 
     daily_hours_driven: todayHours,
     daily_hours_left: Math.max(0, Math.round((10.0 - todayHours) * 10) / 10),

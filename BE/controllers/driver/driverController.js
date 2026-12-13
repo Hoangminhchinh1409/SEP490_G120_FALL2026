@@ -1,4 +1,5 @@
 const driverService = require("../../services/driverService");
+const driverTripModel = require("../../models/driver/driverTripModel");
 
 // ==========================================
 // 1. PROFILE & TRIPS
@@ -441,6 +442,33 @@ const updateDeviceGps = async (req, res) => {
       await Promise.all(dbOps);
     }
 
+    // 3. Tính lại số giờ lái tức thời từ GPS để trả về cho Driver PWA & cập nhật trips.actual_duration
+    let drivingHours = null;
+    try {
+      const driverProfile = req.user?.id
+        ? await driverTripModel.getDriverProfileByUserId(req.user.id)
+        : null;
+      if (driverProfile?.id) {
+        drivingHours = await driverTripModel.getDriverDrivingTimeStats(driverProfile.id);
+        if (tripId && drivingHours?.continuous_minutes_driven > 0) {
+          await prisma.trips
+            .update({
+              where: { id: BigInt(tripId) },
+              data: {
+                actual_duration: Math.max(
+                  Number(trip?.actual_duration || 0),
+                  drivingHours.continuous_minutes_driven
+                ),
+                updated_at: serverNow,
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (dhErr) {
+      console.warn("updateDeviceGps drivingHours calc warning:", dhErr.message);
+    }
+
     return res.json({
       success: true,
       synced_to_map: Boolean(truckId || tripId),
@@ -448,6 +476,7 @@ const updateDeviceGps = async (req, res) => {
       trip_code: tripCode,
       truck_id: truckId,
       truck_plate: truckPlate,
+      drivingHours,
       gps: {
         latitude: lat,
         longitude: lng,
@@ -580,6 +609,32 @@ const updateDeviceGpsBatch = async (req, res) => {
       await Promise.all(dbOps);
     }
 
+    let drivingHours = null;
+    try {
+      const driverProfile = req.user?.id
+        ? await driverTripModel.getDriverProfileByUserId(req.user.id)
+        : null;
+      if (driverProfile?.id) {
+        drivingHours = await driverTripModel.getDriverDrivingTimeStats(driverProfile.id);
+        if (tripId && drivingHours?.continuous_minutes_driven > 0) {
+          await prisma.trips
+            .update({
+              where: { id: BigInt(tripId) },
+              data: {
+                actual_duration: Math.max(
+                  Number(trip?.actual_duration || 0),
+                  drivingHours.continuous_minutes_driven
+                ),
+                updated_at: new Date(),
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (dhErr) {
+      console.warn("updateDeviceGpsBatch drivingHours calc warning:", dhErr.message);
+    }
+
     return res.json({
       success: true,
       synced_to_map: Boolean(truckId || tripId),
@@ -589,6 +644,7 @@ const updateDeviceGpsBatch = async (req, res) => {
       trip_code: tripCode,
       truck_id: truckId,
       truck_plate: truckPlate,
+      drivingHours,
       latest_gps: {
         latitude: latestPoint.latitude,
         longitude: latestPoint.longitude,

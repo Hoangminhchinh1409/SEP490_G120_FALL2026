@@ -13,7 +13,7 @@ import {
 
 const LIVE_SEND_INTERVAL_MS = 4000;
 
-export default function DriverDeviceGpsCard({ trip, message }) {
+export default function DriverDeviceGpsCard({ trip, message, onGpsSynced }) {
   const [gpsData, setGpsData] = useState(() => getLastKnownGps());
   const [syncInfo, setSyncInfo] = useState(null);
   const [statusText, setStatusText] = useState("Đang tự động kết nối GPS thiết bị...");
@@ -61,6 +61,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         await clearOfflineGpsBuffer();
         setBufferedCount(0);
         setSyncInfo(res);
+        if (onGpsSynced) onGpsSynced(res);
         setErrorText("");
         const syncedNum = Number(res?.synced_count || buffered.length);
         setStatusText(
@@ -78,7 +79,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         setSyncingBuffer(false);
       }
     },
-    [tripId, message],
+    [tripId, message, onGpsSynced],
   );
 
   useEffect(() => {
@@ -124,6 +125,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         });
         setIsNetworkOffline(false);
         setSyncInfo(res);
+        if (onGpsSynced) onGpsSynced(res);
         setErrorText("");
         if (res?.synced_to_map) {
           setStatusText(
@@ -151,7 +153,7 @@ export default function DriverDeviceGpsCard({ trip, message }) {
         }
       }
     },
-    [tripId, message, flushOfflineGpsBuffer],
+    [tripId, message, flushOfflineGpsBuffer, onGpsSynced],
   );
 
   const stopLiveTracking = useCallback(() => {

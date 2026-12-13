@@ -3,7 +3,10 @@ const claimService = require("../services/claimService");
 const cloudinaryService = require("../services/cloudinaryService");
 const prisma = require('../config/prisma');
 const queueAdapter = require('./queueAdapter');
-const { computeContinuousDrivingA7 } = require('../utils/drivingMetricsHelper');
+const {
+  computeContinuousDrivingA7,
+  computeContinuousDrivingFromGps,
+} = require('../utils/drivingMetricsHelper');
 const { evaluateOrderFlags, FLAG_TYPES } = require('../services/oversight/orderWorkloadFlags');
 
 const extractCloudinaryPublicId = (fileUrl) => {
@@ -353,12 +356,19 @@ const runJob02_CheckDriverShiftOvertime = async () => {
 
     if (activeTrips && activeTrips.length > 0) {
       for (const trip of activeTrips) {
-        const [events, drivers] = await Promise.all([
+        const [events, trackPoints, drivers] = await Promise.all([
           prisma.trip_events?.findMany
             ? prisma.trip_events.findMany({
                 where: { trip_id: trip.id },
                 select: { event_type: true, trip_stop_id: true, phone_time: true, created_at: true },
                 orderBy: { phone_time: 'asc' }
+              }).catch(() => [])
+            : Promise.resolve([]),
+          prisma.trip_track_points?.findMany
+            ? prisma.trip_track_points.findMany({
+                where: { trip_id: trip.id },
+                select: { latitude: true, longitude: true, recorded_time: true },
+                orderBy: { recorded_time: 'asc' }
               }).catch(() => [])
             : Promise.resolve([]),
           prisma.trip_drivers?.findMany
@@ -370,7 +380,9 @@ const runJob02_CheckDriverShiftOvertime = async () => {
         ]);
 
         const a7 = computeContinuousDrivingA7(events, nowTime);
-        if (a7.exceededLimit) {
+        const gpsA7 = computeContinuousDrivingFromGps(trackPoints, nowTime);
+        const effectiveContinuousMin = Math.max(a7.continuousMinutes, gpsA7.continuousMinutes);
+        if (effectiveContinuousMin >= 240) {
           const msgTag = `[MSG44][TRIP:${trip.id}]`;
           const recipientIds = [
             trip.created_by,
@@ -389,7 +401,7 @@ const runJob02_CheckDriverShiftOvertime = async () => {
                   user_account_id: BigInt(uid),
                   target_type: 'TRIP',
                   target_id: trip.id,
-                  message: `${msgTag} Cảnh báo tài xế đã lái liên tục ${a7.continuousMinutes} phút (>= 4 giờ) trên chuyến ${trip.trip_code || trip.id}, cần nghỉ tối thiểu 15 phút.`
+                  message: `${msgTag} Cảnh báo tài xế đã lái liên tục ${effectiveContinuousMin} phút (>= 4 giờ) trên chuyến ${trip.trip_code || trip.id}, cần nghỉ tối thiểu 15 phút.`
                 }
               }).catch(() => {});
             }

@@ -452,6 +452,14 @@ export default function DriverDashboard() {
               message={message}
               onOpenDocs={() => setDocsModalOpen(true)}
               onOpenLoadPlan={() => setLoadPlanModalOpen(true)}
+              onGpsSynced={(res) => {
+                if (res?.drivingHours) {
+                  setLastFetchedAtMs(Date.now());
+                  setTripData((prev) =>
+                    prev ? { ...prev, drivingHours: res.drivingHours } : prev
+                  );
+                }
+              }}
             />
 
             <DriverActiveStopSection
