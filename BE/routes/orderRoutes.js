@@ -40,11 +40,11 @@ const locationController = require('../controllers/location/locationController')
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 const requireDispatcherOrAdmin = [requireAuth, requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1])];
 
-// 1. Lấy danh sách đơn hàng (Điều phối viên, Quản trị viên, và Quản lý có quyền xem chéo)
+// 1. Lấy danh sách đơn hàng (Điều phối viên, và Quản lý có quyền xem chéo; Admin không có quyền xem đơn theo Permission Matrix)
 router.get(
   '/',
   requireAuth,
-  requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
+  requireRole(['DISPATCHER', 3, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
   getAllOrders
 );
 

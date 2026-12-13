@@ -87,9 +87,13 @@ export function computeStopsLiveEta(
   stops = [],
   routeResult = {},
   plannedStartStr = "",
-  { useCurrentClock = false, now = new Date() } = {},
+  options = {},
 ) {
   if (!Array.isArray(stops) || stops.length === 0) return [];
+
+  const useCurrentClock =
+    options === true || options?.useCurrentClock === true;
+  const now = options?.now instanceof Date ? options.now : new Date();
 
   const timeMatch = useCurrentClock
     ? null
