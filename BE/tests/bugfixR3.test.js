@@ -523,3 +523,86 @@ describe('BUG-R3-065 & BUG-R3-066 (UTC-DR-002 / DR-010) validate createDriver', 
     assert.equal(res.body.message, 'Mật khẩu không được vượt quá 72 byte.');
   });
 });
+
+describe('BUG-R3-070 (UTC-SH-007) chặn giờ kết thúc trước giờ bắt đầu khi không phải ca qua đêm hợp lệ', () => {
+  it('start 08:00 - end 06:00 bị từ chối 400; ca qua đêm 22:00 - 06:00 vẫn được chấp nhận', async () => {
+    const driverModel = require('../models/driverModel');
+    const origFindDriver = prisma.driver_profiles.findUnique;
+    const origCheckOverlap = driverModel.checkShiftOverlap;
+    const origInsert = driverModel.insertShiftRecord;
+    const origDaily = driverModel.calculateDriverDailyHours;
+    const origWeekly = driverModel.calculateDriverWeeklyHours;
+    let insertCalled = 0;
+
+    prisma.driver_profiles.findUnique = async () => ({
+      id: 1n,
+      status: 'ACTIVE',
+      users: { status: 'ACTIVE' }
+    });
+    driverModel.checkShiftOverlap = async () => false;
+    driverModel.insertShiftRecord = async (payload) => {
+      insertCalled += 1;
+      return { id: 100, ...payload };
+    };
+    driverModel.calculateDriverDailyHours = async () => 8;
+    driverModel.calculateDriverWeeklyHours = async () => 8;
+
+    try {
+      const fleetService = freshRequire('../services/fleetService');
+      await assert.rejects(
+        fleetService.createShift({
+          driver_id: 1,
+          date: '2026-12-20',
+          start_time: '08:00',
+          end_time: '06:00',
+          creatorId: 2
+        }),
+        (err) => err.statusCode === 400 && /Giờ kết thúc phải sau giờ bắt đầu/.test(err.message)
+      );
+      assert.equal(insertCalled, 0);
+
+      const nightRes = await fleetService.createShift({
+        driver_id: 1,
+        date: '2026-12-20',
+        start_time: '22:00',
+        end_time: '06:00',
+        creatorId: 2
+      });
+      assert.equal(insertCalled, 1);
+      assert.ok(nightRes.shift);
+      assert.match(nightRes.shift.end_time, /^2026-12-21T06:00:00\+07:00$/);
+    } finally {
+      prisma.driver_profiles.findUnique = origFindDriver;
+      driverModel.checkShiftOverlap = origCheckOverlap;
+      driverModel.insertShiftRecord = origInsert;
+      driverModel.calculateDriverDailyHours = origDaily;
+      driverModel.calculateDriverWeeklyHours = origWeekly;
+    }
+  });
+});
+
+describe('BUG-R3-073 & BUG-R3-074 (UTC-MI-011/012) chặn sớm validate REJECT ở decideIncidentCompensation', () => {
+  const incidentReviewController = require('../controllers/incident/incidentReviewController');
+
+  it('REJECT thiếu rejection_reason trả 400 đúng thông báo trước khi đụng DB/claim', async () => {
+    const res = makeRes();
+    await incidentReviewController.decideIncidentCompensation({
+      params: { id: '1' },
+      body: { action: 'REJECT', rejection_reason: '', contract_clause_ref: 'Điều 8' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Bắt buộc nhập lý do chi tiết khi từ chối bồi thường.');
+  });
+
+  it('REJECT thiếu contract_clause_ref trả 400 đúng thông báo trước khi đụng DB/claim', async () => {
+    const res = makeRes();
+    await incidentReviewController.decideIncidentCompensation({
+      params: { id: '1' },
+      body: { action: 'REJECT', rejection_reason: 'Lỗi do khách', contract_clause_ref: '' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Bắt buộc viện dẫn điều khoản hợp đồng áp dụng khi từ chối bồi thường.');
+  });
+});

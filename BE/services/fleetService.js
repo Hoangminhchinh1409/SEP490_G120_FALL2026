@@ -307,8 +307,15 @@ const parseShiftDateTimeRange = (dateStr, startStr, endStr) => {
 
   if (parsedEnd.isTimeOnly && endMs < startMs) {
     const nextDate = addDaysStrGMT7(cleanDate, 1);
-    isoEnd = `${nextDate}T${parsedEnd.hhmm}:00+07:00`;
-    endMs = Date.parse(isoEnd);
+    const nextIsoEnd = `${nextDate}T${parsedEnd.hhmm}:00+07:00`;
+    const nextEndMs = Date.parse(nextIsoEnd);
+    const overnightHours = (nextEndMs - startMs) / (1000 * 60 * 60);
+    // Chỉ coi là ca qua đêm hợp lệ (VD 20:00-06:00, 22:00-06:00) khi thời lượng <= 16h;
+    // tránh hiểu nhầm giờ nhập ngược như 08:00-06:00 thành ca 22 tiếng.
+    if (overnightHours <= 16) {
+      isoEnd = nextIsoEnd;
+      endMs = nextEndMs;
+    }
   }
 
   if (endMs <= startMs) {

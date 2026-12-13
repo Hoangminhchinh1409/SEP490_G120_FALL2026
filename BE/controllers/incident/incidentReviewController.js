@@ -189,12 +189,21 @@ const decideIncidentCompensation = async (req, res) => {
       });
     }
 
-    // Chặn sớm số tiền không hợp lệ để không tạo claim rỗng (claimService cũng kiểm tra lại)
+    // Chặn sớm đầu vào không hợp lệ để không tạo claim rỗng (claimService cũng kiểm tra lại)
     if (isApprove) {
       const hasAmount = approved_amount !== undefined && approved_amount !== null && String(approved_amount).trim() !== '';
       const amountNum = hasAmount ? Number(approved_amount) : NaN;
       if (!hasAmount || !Number.isFinite(amountNum) || amountNum <= 0) {
         return res.status(400).json({ message: 'Số tiền phê duyệt bồi thường phải lớn hơn 0 VNĐ.' });
+      }
+    } else if (normalizedAction === 'REJECT') {
+      const cleanReason = String(rejection_reason || comment || resolution_note || '').trim();
+      if (!cleanReason) {
+        return res.status(400).json({ message: 'Bắt buộc nhập lý do chi tiết khi từ chối bồi thường.' });
+      }
+      const cleanClause = String(contract_clause_ref || '').trim();
+      if (!cleanClause) {
+        return res.status(400).json({ message: 'Bắt buộc viện dẫn điều khoản hợp đồng áp dụng khi từ chối bồi thường.' });
       }
     }
 
