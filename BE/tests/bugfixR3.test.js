@@ -606,3 +606,45 @@ describe('BUG-R3-073 & BUG-R3-074 (UTC-MI-011/012) chặn sớm validate REJECT 
     assert.equal(res.body.message, 'Bắt buộc viện dẫn điều khoản hợp đồng áp dụng khi từ chối bồi thường.');
   });
 });
+
+describe('BUG-R3-082 (UTC-TC-005) chuẩn hóa contract_type ở getContracts', () => {
+  it('contract_type rỗng hoặc không hợp lệ fallback về VENDOR / CUSTOMER theo vendor_id', async () => {
+    const origFindMany = prisma.transport_contracts.findMany;
+    prisma.transport_contracts.findMany = async () => [
+      {
+        id: 1n,
+        contract_number: 'HD-V1',
+        contract_type: '68a852fd7138cd7393b0',
+        vendor_id: 5n,
+        customer_id: null,
+        valid_from: new Date('2026-01-01'),
+        valid_to: new Date('2026-12-31'),
+        status: 'ACTIVE',
+        vendors: { id: 5n, company_name: 'Nhà xe A' },
+        customers: null
+      },
+      {
+        id: 2n,
+        contract_number: 'HD-C1',
+        contract_type: 'Customer',
+        vendor_id: null,
+        customer_id: 9n,
+        valid_from: new Date('2026-01-01'),
+        valid_to: new Date('2026-12-31'),
+        status: 'ACTIVE',
+        vendors: null,
+        customers: { id: 9n, company_name: 'Khách B' }
+      }
+    ];
+    try {
+      const contractController = freshRequire('../controllers/contract/contractController');
+      const res = makeRes();
+      await contractController.getContracts({}, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.contracts[0].contract_type, 'VENDOR');
+      assert.equal(res.body.contracts[1].contract_type, 'CUSTOMER');
+    } finally {
+      prisma.transport_contracts.findMany = origFindMany;
+    }
+  });
+});
