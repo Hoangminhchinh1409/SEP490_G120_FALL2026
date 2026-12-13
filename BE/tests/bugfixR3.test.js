@@ -455,3 +455,71 @@ describe('BUG-R3-016 (UTC-TR-033) createTrip từ chối khi thiếu planned_dis
     }
   });
 });
+
+describe('BUG-R3-059 & BUG-R3-060 (UTC-WL-012 / RA-005 guard) Order Workload và Reassign', () => {
+  it('getOrderWorkload trả summary.active_dispatchers đếm đúng ĐPV đang ACTIVE', async () => {
+    const accountingService = require('../services/oversight/accountingConfirmationService');
+    const origUsersFind = prisma.users.findMany;
+    const origOrdersFind = prisma.orders.findMany;
+    const origSettingsFind = prisma.system_settings.findMany;
+    const origAccounting = accountingService.getAccountingOverview;
+
+    prisma.users.findMany = async () => [
+      { id: 3n, username: 'disp1', full_name: 'ĐPV 1', email: 'd1@x.vn', phone: '0901', role_id: 3n, status: 'ACTIVE' },
+      { id: 4n, username: 'disp2', full_name: 'ĐPV 2', email: 'd2@x.vn', phone: '0902', role_id: 3n, status: 'LOCKED' }
+    ];
+    prisma.orders.findMany = async () => [];
+    prisma.system_settings.findMany = async () => [];
+    accountingService.getAccountingOverview = async () => null;
+    try {
+      const oversightController = freshRequire('../controllers/oversight/oversightController');
+      const res = makeRes();
+      await oversightController.getOrderWorkload({}, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.dispatchers.length, 2);
+      assert.equal(res.body.summary.total_dispatchers, 2);
+      assert.equal(res.body.summary.active_dispatchers, 1);
+    } finally {
+      prisma.users.findMany = origUsersFind;
+      prisma.orders.findMany = origOrdersFind;
+      prisma.system_settings.findMany = origSettingsFind;
+      accountingService.getAccountingOverview = origAccounting;
+    }
+  });
+
+  it('reassignOrder trả 404 khi params.id không phải số hợp lệ', async () => {
+    const oversightController = require('../controllers/oversight/oversightController');
+    const res = makeRes();
+    await oversightController.reassignOrder({
+      params: { id: 'not-a-number' },
+      body: { newDispatcherId: 4, reason: 'Điều chuyển giảm tải' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.message, 'Không tìm thấy đơn hàng cần điều chuyển.');
+  });
+});
+
+describe('BUG-R3-065 & BUG-R3-066 (UTC-DR-002 / DR-010) validate createDriver', () => {
+  const fleetDriverVendorController = require('../controllers/fleet/fleetDriverVendorController');
+
+  it('cả full_name và phone đều rỗng trả 400 "Họ tên và số điện thoại là bắt buộc."', async () => {
+    const res = makeRes();
+    await fleetDriverVendorController.createDriver({ body: { full_name: '', phone: '' } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Họ tên và số điện thoại là bắt buộc.');
+  });
+
+  it('password vượt quá 72 byte UTF-8 trả 400 "Mật khẩu không được vượt quá 72 byte." trước khi truy vấn DB', async () => {
+    const res = makeRes();
+    await fleetDriverVendorController.createDriver({
+      body: {
+        full_name: 'Nguyễn Văn A',
+        phone: '0912345678',
+        password: 'ê'.repeat(80)
+      }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Mật khẩu không được vượt quá 72 byte.');
+  });
+});

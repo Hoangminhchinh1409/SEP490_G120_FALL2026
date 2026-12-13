@@ -178,7 +178,12 @@ const createDriver = async (req, res) => {
     } = body;
 
     const rawName = full_name !== undefined ? full_name : name;
-    if (typeof rawName !== 'string' || !rawName.trim()) {
+    const isNameEmpty = typeof rawName !== 'string' || !rawName.trim();
+    const isPhoneEmpty = typeof phone !== 'string' || !phone.trim();
+    if (isNameEmpty && isPhoneEmpty) {
+      return res.status(400).json({ message: 'Họ tên và số điện thoại là bắt buộc.' });
+    }
+    if (isNameEmpty) {
       return res.status(400).json({ message: 'Họ và tên tài xế là bắt buộc.' });
     }
     const driverName = rawName.trim();
@@ -186,7 +191,7 @@ const createDriver = async (req, res) => {
       return res.status(400).json({ message: 'Họ và tên tài xế không được vượt quá 100 ký tự.' });
     }
 
-    if (typeof phone !== 'string' || !phone.trim() || !PHONE_REGEX.test(phone.trim())) {
+    if (isPhoneEmpty || !PHONE_REGEX.test(phone.trim())) {
       return res.status(400).json({ message: 'Số điện thoại là bắt buộc và phải đúng định dạng.' });
     }
     const cleanPhone = phone.trim();
@@ -200,6 +205,18 @@ const createDriver = async (req, res) => {
       if (cleanEmailInput.length > 100) {
         return res.status(400).json({ message: 'Email không được vượt quá 100 ký tự.' });
       }
+    }
+
+    // Validate chính sách mật khẩu ngay bước kiểm tra đầu vào (trước truy vấn DB)
+    let validatedPassword = null;
+    if (password !== undefined && password !== null && password !== '') {
+      if (typeof password !== 'string' || password.length < 8) {
+        return res.status(400).json({ message: 'Mật khẩu phải có ít nhất 8 ký tự.' });
+      }
+      if (Buffer.byteLength(password, 'utf8') > 72) {
+        return res.status(400).json({ message: 'Mật khẩu không được vượt quá 72 byte.' });
+      }
+      validatedPassword = password;
     }
 
     if (typeof license_number !== 'string' || !license_number.trim()) {
@@ -312,15 +329,7 @@ const createDriver = async (req, res) => {
       }
 
       // Chính sách mật khẩu & không dùng mật khẩu hard-code (BUG-MGR-06)
-      let rawPassword;
-      if (password !== undefined && password !== null && password !== '') {
-        if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
-          return res.status(400).json({ message: 'Mật khẩu phải có ít nhất 8 ký tự và không vượt quá 72 byte.' });
-        }
-        rawPassword = password;
-      } else {
-        rawPassword = crypto.randomBytes(12).toString('base64url');
-      }
+      const rawPassword = validatedPassword || crypto.randomBytes(12).toString('base64url');
       const password_hash = await bcrypt.hash(rawPassword, 10);
 
       // BUG-MGR-01: user + hồ sơ tài xế tạo trong CÙNG MỘT transaction (lỗi thì rollback, không để lại user mồ côi)
