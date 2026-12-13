@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import RouteMapPicker from '../../common/maps/RouteMapPicker';
 
-// Các bước của đơn giao nhà xe (khớp BE: chỉ đi tới, đã giao / không nhận là kết thúc)
 const VENDOR_STATUS_RANK = { HANDED_OVER_VENDOR: 0, PICKED_UP: 1, IN_TRANSIT: 2, DELIVERED: 3, DELIVERED_EXCEPTION: 3 };
 const VENDOR_STEPS = [
   { value: 'PICKED_UP', label: 'Đã lấy hàng' },

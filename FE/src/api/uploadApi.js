@@ -182,6 +182,7 @@ export const uploadApi = {
     const response = await fetch(`${API_URL}/uploads/direct`, {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: JSON.stringify({
         file: filePayload,
         folder,

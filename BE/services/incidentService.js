@@ -596,6 +596,47 @@ const endTripForTotalLoss = async (incidentId, payload = {}, userId = 1) => {
     console.warn('[endTripForTotalLoss] notify manager warning:', nErr.message);
   }
 
+  // BUG-SYS-49: Gửi email thông báo ngoại lệ cho khách hàng khi chuyến kết thúc do tổn thất toàn bộ
+  try {
+    if (tripId) {
+      const emailService = require('./emailService');
+      const { parseOrderMeta } = require('./orderHelperService');
+      const stops = await prisma.trip_stops.findMany({
+        where: { trip_id: tripId, order_id: { not: null } },
+        select: { order_id: true }
+      });
+      const distinctOrderIds = [...new Set((stops || []).map((s) => String(s.order_id)))];
+      if (distinctOrderIds.length > 0) {
+        const affectedOrders = await prisma.orders.findMany({
+          where: { id: { in: distinctOrderIds.map((oid) => BigInt(oid)) } },
+          include: { customers: true, order_notes: true }
+        });
+        const frontendBase = (process.env.FRONTEND_URL || process.env.CLIENT_URL || 'https://nexlogvn.tech').replace(/\/+$/, '');
+        const incCode = `INC-${String(realId).padStart(3, '0')}`;
+        const tripCodeStr = existingIncident.trip_code || `TRIP-${tripId}`;
+        for (const ord of affectedOrders || []) {
+          const meta = parseOrderMeta(ord);
+          const customerEmail = meta.customer_email || ord.customers?.email || meta.accounting_email || null;
+          if (!customerEmail) continue;
+          await emailService.sendIncidentCargoAffectedEmail({
+            customerEmail,
+            customerName: ord.customers?.company_name || meta.customer_name || ord.receiver_name || 'Quý khách',
+            contactPerson: meta.customer_name || ord.receiver_name || null,
+            orderCode: ord.order_code,
+            tripCode: tripCodeStr,
+            incidentCode: incCode,
+            claimCode: null,
+            claimType: 'Loss',
+            reason: reasonText,
+            trackingUrl: ord.tracking_token ? `${frontendBase}/t/${ord.tracking_token}` : null
+          }).catch((e) => console.warn('[endTripForTotalLoss] customer email warning:', e.message));
+        }
+      }
+    }
+  } catch (mailErr) {
+    console.warn('[endTripForTotalLoss] send customer exception email warning:', mailErr.message);
+  }
+
   const refreshed = await incidentModel.findById(realId);
   return {
     ...formatIncident(refreshed || existingIncident),

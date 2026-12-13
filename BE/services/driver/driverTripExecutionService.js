@@ -113,14 +113,15 @@ const acceptTrip = async (
   }
   await driverModel.updateDriverProfileStatus(profile.id, "On Trip");
 
-  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang IN_TRANSIT (Đang vận chuyển)
+  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang ACCEPTED (Tài xế đã nhận chuyến, chưa bốc hàng)
+  // Chỉ chuyển sang IN_TRANSIT khi tài xế bấm "Left" tại điểm lấy hàng cuối (BR-14 / BUG-SYS-41)
   const orderIds = (trip.stops || []).map((s) => s.order_id).filter(Boolean);
   const uniqueOrderIds = [...new Set(orderIds)];
   if (uniqueOrderIds.length > 0) {
     await driverModel.updateOrdersStatus(
       uniqueOrderIds,
-      "IN_TRANSIT",
-      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code} — Bắt đầu vận chuyển`,
+      "ACCEPTED",
+      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code}`,
       userId,
     );
   }
