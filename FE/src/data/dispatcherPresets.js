@@ -780,7 +780,7 @@ export const analyzeVehicleRecommendation = ({
     status = 'UNDER_CAPACITY';
     const reasons = [];
     if (effectiveWeight > customerSpec.maxPayloadKg) {
-      reasons.push(`tải trọng tính cước ${effectiveWeight.toLocaleString('vi-VN')} kg vượt tải cho phép của ${customerSpec.shortLabel} (${customerSpec.maxPayloadKg.toLocaleString('vi-VN')} kg)`);
+      reasons.push(`trọng lượng thực tế ${effectiveWeight.toLocaleString('vi-VN')} kg vượt tải cho phép của ${customerSpec.shortLabel} (${customerSpec.maxPayloadKg.toLocaleString('vi-VN')} kg)`);
     }
     if (maxL > customerSpec.length_cm || maxW > customerSpec.width_cm || maxH > customerSpec.height_cm) {
       reasons.push(`kích thước hàng (${maxL}×${maxW}×${maxH} cm) vượt lòng thùng ${customerSpec.shortLabel} (${customerSpec.length_cm}×${customerSpec.width_cm}×${customerSpec.height_cm} cm)`);

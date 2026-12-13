@@ -4,29 +4,49 @@ const toPlainNumber = (val) => (val !== null && val !== undefined ? Number(val) 
 
 const mapContract = (c) => {
   if (!c) return null;
-  const customer = c.customers ? {
-    id: toPlainNumber(c.customers.id),
-    company_name: c.customers.company_name,
-    tax_code: c.customers.tax_code,
-    email: c.customers.email
+  const { customers, vendors, users: rawUser, contract_cancellation_tiers: rawTiers, ...rest } = c;
+
+  const customer = customers ? {
+    id: toPlainNumber(customers.id),
+    company_name: customers.company_name,
+    tax_code: customers.tax_code,
+    email: customers.email
   } : null;
 
-  const vendor = c.vendors ? {
-    id: toPlainNumber(c.vendors.id),
-    company_name: c.vendors.company_name,
-    phone: c.vendors.phone
+  const vendor = vendors ? {
+    id: toPlainNumber(vendors.id),
+    company_name: vendors.company_name,
+    phone: vendors.phone
   } : null;
+
+  const users = rawUser ? {
+    id: toPlainNumber(rawUser.id),
+    full_name: rawUser.full_name
+  } : null;
+
+  const contract_cancellation_tiers = Array.isArray(rawTiers)
+    ? rawTiers.map((t) => ({
+        ...t,
+        id: toPlainNumber(t.id),
+        contract_id: toPlainNumber(t.contract_id),
+        fee_percent: toPlainNumber(t.fee_percent),
+        penalty_percent: toPlainNumber(t.penalty_percent ?? t.fee_percent)
+      }))
+    : undefined;
 
   return {
-    ...c,
+    ...rest,
     id: toPlainNumber(c.id),
     customer_id: toPlainNumber(c.customer_id),
     vendor_id: toPlainNumber(c.vendor_id),
+    created_by: toPlainNumber(c.created_by),
     waiting_fee_rate: toPlainNumber(c.waiting_fee_rate),
     waiting_fee_per_hour: toPlainNumber(c.waiting_fee_rate ?? c.waiting_fee_per_hour),
     liability_cap: toPlainNumber(c.liability_cap),
     customer,
-    vendor
+    vendor,
+    ...(users ? { users } : {}),
+    ...(contract_cancellation_tiers !== undefined ? { contract_cancellation_tiers } : {})
   };
 };
 
@@ -47,6 +67,12 @@ const findAllContracts = async () => {
       },
       vendors: {
         select: { id: true, company_name: true, phone: true }
+      },
+      users: {
+        select: { id: true, full_name: true }
+      },
+      contract_cancellation_tiers: {
+        orderBy: { hours_from: 'asc' }
       }
     },
     orderBy: { id: 'desc' }
@@ -90,6 +116,7 @@ const createContract = async (contractData) => {
   delete data.signed_on;
   if (data.customer_id) data.customer_id = BigInt(data.customer_id);
   if (data.vendor_id) data.vendor_id = BigInt(data.vendor_id);
+  if (data.created_by) data.created_by = BigInt(data.created_by);
   if (data.valid_from) data.valid_from = new Date(data.valid_from);
   if (data.valid_to) data.valid_to = new Date(data.valid_to);
 

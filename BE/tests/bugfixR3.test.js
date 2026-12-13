@@ -200,3 +200,258 @@ describe('BUG-R3-008/009 quên mật khẩu khi không gửi được email', ()
     }
   });
 });
+
+describe('BUG-R3-010 (UTC-LC-040) cập nhật geofence_radius_m trên địa điểm', () => {
+  it('updateLocation map geofence_radius_m, lat, lng, contact_name, contact_phone', async () => {
+    const locationModel = require('../models/locationModel');
+    const origUpdate = locationModel.update;
+    let capturedId = null;
+    let capturedData = null;
+
+    locationModel.update = async (id, data) => {
+      capturedId = id;
+      capturedData = data;
+      return { id, ...data };
+    };
+    try {
+      const locationService = freshRequire('../services/locationService');
+      await locationService.updateLocation('LOC-005', {
+        geofence_radius_m: '120',
+        lat: '21.1',
+        lng: '105.9',
+        contact_name: 'An',
+        contact_phone: '0912345678'
+      });
+      assert.equal(capturedId, 5);
+      assert.deepEqual(capturedData, {
+        geofence_radius: 120,
+        latitude: 21.1,
+        longitude: 105.9,
+        contact_name: 'An',
+        contact_phone: '0912345678'
+      });
+    } finally {
+      locationModel.update = origUpdate;
+    }
+  });
+
+  it('createLocation cũng đọc geofence_radius_m', async () => {
+    const locationModel = require('../models/locationModel');
+    const origCreate = locationModel.create;
+    let capturedData = null;
+
+    locationModel.create = async (data) => {
+      capturedData = data;
+      return { id: 1, ...data };
+    };
+    try {
+      const locationService = freshRequire('../services/locationService');
+      await locationService.createLocation({
+        name: 'Kho Bắc Ninh',
+        address: 'Số 10 Đường YP6, Yên Phong, Bắc Ninh',
+        lat: '21.1',
+        lng: '105.9',
+        geofence_radius_m: '150'
+      }, 3);
+      assert.equal(capturedData.geofence_radius, 150);
+    } finally {
+      locationModel.create = origCreate;
+    }
+  });
+});
+
+describe('BUG-R3-011 & BUG-R3-012 (UTC-CT-015/016) cancellation tiers và người ký hợp đồng', () => {
+  const { formatContract } = require('../services/customerService');
+
+  it('formatContract hiển thị tier phạt 50% từ hours_before/penalty_percent và từ cột DB hours_from/hours_to/fee_percent', () => {
+    const out1 = formatContract({
+      id: 1,
+      contract_number: 'HD-01',
+      contract_cancellation_tiers: [{ hours_before: 4, penalty_percent: 50 }]
+    });
+    assert.match(out1.cancellation_tiers, /50%/);
+    assert.doesNotMatch(out1.cancellation_tiers, /30%/);
+
+    const out2 = formatContract({
+      id: 2,
+      contract_number: 'HD-02',
+      contract_cancellation_tiers: [{ hours_from: 0, hours_to: 4, fee_percent: 50 }]
+    });
+    assert.match(out2.cancellation_tiers, /50%/);
+    assert.match(out2.cancellation_tiers, /0-4h/);
+  });
+
+  it('formatContract lấy signed_by theo người tạo hợp đồng', () => {
+    const out = formatContract({
+      id: 3,
+      contract_number: 'HD-03',
+      created_by: 3,
+      users: { full_name: 'Nguyễn Văn A' }
+    });
+    assert.ok(out.signed_by.includes('Nguyễn Văn A'));
+  });
+
+  it('customerModel.findAllContracts include users và contract_cancellation_tiers không còn BigInt', async () => {
+    const origFindMany = prisma.transport_contracts.findMany;
+    let capturedArgs = null;
+    prisma.transport_contracts.findMany = async (args) => {
+      capturedArgs = args;
+      return [{
+        id: 10n,
+        contract_number: 'HD-10',
+        customer_id: 2n,
+        vendor_id: null,
+        created_by: 3n,
+        waiting_fee_rate: 150000n,
+        liability_cap: 200000000n,
+        customers: { id: 2n, company_name: 'ADTEK', tax_code: '0101', email: 'a@b.vn' },
+        vendors: null,
+        users: { id: 3n, full_name: 'Nguyễn Văn A' },
+        contract_cancellation_tiers: [{ id: 1n, contract_id: 10n, hours_from: 0, hours_to: 4, fee_percent: '50' }]
+      }];
+    };
+    try {
+      const customerModel = freshRequire('../models/customerModel');
+      const rows = await customerModel.findAllContracts();
+      assert.ok(capturedArgs.include.users);
+      assert.ok(capturedArgs.include.contract_cancellation_tiers);
+      assert.doesNotThrow(() => JSON.stringify(rows));
+      assert.equal(rows[0].users.full_name, 'Nguyễn Văn A');
+      assert.equal(rows[0].contract_cancellation_tiers[0].penalty_percent, 50);
+    } finally {
+      prisma.transport_contracts.findMany = origFindMany;
+    }
+  });
+});
+
+describe('BUG-R3-013 (UTC-CT-025) giá trị mặc định khi tạo hợp đồng', () => {
+  it('chuỗi rỗng / không hợp lệ rơi về mặc định free_waiting=60, waiting_fee=150000, liability_cap=200000000', async () => {
+    const customerModel = require('../models/customerModel');
+    const origCreate = customerModel.createContract;
+    let captured = null;
+    customerModel.createContract = async (data) => {
+      captured = data;
+      return { id: 1, ...data };
+    };
+    try {
+      const customerService = freshRequire('../services/customerService');
+      await customerService.createContract({
+        partner_id: 1,
+        free_waiting_mins: 'abc',
+        waiting_fee_per_hour: '',
+        liability_cap_vnd: null
+      });
+      assert.equal(captured.free_waiting_time, 60);
+      assert.equal(captured.waiting_fee_rate, 150000);
+      assert.equal(captured.liability_cap, 200000000);
+    } finally {
+      customerModel.createContract = origCreate;
+    }
+  });
+
+  it('phí chờ âm vẫn bị từ chối với 400', async () => {
+    const customerService = require('../services/customerService');
+    await assert.rejects(
+      customerService.createContract({ partner_id: 1, waiting_fee_per_hour: -50000 }),
+      (err) => err.statusCode === 400 && /Phí chờ không hợp lệ/.test(err.message)
+    );
+  });
+});
+
+describe('BUG-R3-014 (UTC-CT-035) createContract trả 500 ẩn chi tiết lỗi DB', () => {
+  it('lỗi DB bất ngờ trả HTTP 500 Internal Server Error và không lộ err.message', async () => {
+    const customerService = require('../services/customerService');
+    const origCreate = customerService.createContract;
+    const origError = console.error;
+    customerService.createContract = async () => {
+      throw new Error('P2002 database connection failed on secret_host');
+    };
+    console.error = () => {};
+    try {
+      const contractController = freshRequire('../controllers/contract/contractController');
+      const res = makeRes();
+      await contractController.createContract({ body: { partner_id: 1 } }, res);
+      assert.equal(res.statusCode, 500);
+      assert.deepEqual(res.body, { message: 'Internal Server Error' });
+    } finally {
+      customerService.createContract = origCreate;
+      console.error = origError;
+    }
+  });
+});
+
+describe('BUG-R3-015 (UTC-TR-018) formatTrip trả total_weight = 0 khi chưa có đơn', () => {
+  const { formatTrip } = require('../services/trip/tripFormatter');
+
+  it('chuyến không có stops/orders trả total_weight = 0 thay vì null', () => {
+    const formatted = formatTrip({
+      id: 99,
+      trip_code: 'TRIP-0099',
+      status: 'Assigned',
+      stops: [],
+      trip_trucks: [],
+      trip_drivers: []
+    });
+    assert.equal(formatted.total_weight, 0);
+  });
+});
+
+describe('BUG-R3-016 (UTC-TR-033) createTrip từ chối khi thiếu planned_distance / planned_duration', () => {
+  it('không còn dùng 65.6 km / 97 min mặc định mà ném lỗi 400', async () => {
+    const tripModel = require('../models/tripModel');
+    const leaveModel = require('../models/leaveModel');
+    const origFindOrder = tripModel.findOrderByCodeOrId;
+    const origTruckFind = prisma.trucks.findUnique;
+    const origTripTrucksFind = prisma.trip_trucks.findMany;
+    const origDriverFind = prisma.driver_profiles.findUnique;
+    const origTripDriversFind = prisma.trip_drivers.findMany;
+    const origShiftsFind = prisma.driver_shifts.findMany;
+    const origLeaves = leaveModel.getLeaveRequests;
+
+    tripModel.findOrderByCodeOrId = async () => ({
+      id: 1,
+      order_code: 'ORD-001',
+      status: 'READY_FOR_PLANNING',
+      customer_id: 1,
+      order_cargos: [{ actual_weight_kg: 500 }]
+    });
+    prisma.trucks.findUnique = async () => ({
+      id: 1n,
+      plate_number: '29H-123.45',
+      status: 'Available',
+      allowed_payload: 2500,
+      required_license_class: 'B2'
+    });
+    prisma.trip_trucks.findMany = async () => [];
+    prisma.driver_profiles.findUnique = async () => ({
+      id: 1n,
+      status: 'Available',
+      license_class: 'C',
+      license_expiry: '2030-12-31',
+      users: { status: 'ACTIVE', full_name: 'Tài xế A' }
+    });
+    prisma.trip_drivers.findMany = async () => [];
+    prisma.driver_shifts.findMany = async () => [];
+    leaveModel.getLeaveRequests = async () => [];
+
+    try {
+      const tripService = freshRequire('../services/tripService');
+      await assert.rejects(
+        tripService.createTrip({ order_id: 1, truck_id: 1, driver_id: 1 }, 3),
+        (err) => err.statusCode === 400 && /planned_distance/.test(err.message)
+      );
+      await assert.rejects(
+        tripService.createTrip({ order_id: 1, truck_id: 1, driver_id: 1, planned_distance: 45 }, 3),
+        (err) => err.statusCode === 400 && /planned_duration/.test(err.message)
+      );
+    } finally {
+      tripModel.findOrderByCodeOrId = origFindOrder;
+      prisma.trucks.findUnique = origTruckFind;
+      prisma.trip_trucks.findMany = origTripTrucksFind;
+      prisma.driver_profiles.findUnique = origDriverFind;
+      prisma.trip_drivers.findMany = origTripDriversFind;
+      prisma.driver_shifts.findMany = origShiftsFind;
+      leaveModel.getLeaveRequests = origLeaves;
+    }
+  });
+});

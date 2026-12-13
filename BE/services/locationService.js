@@ -121,7 +121,7 @@ const createLocation = async (payload, userId = 3) => {
     }
   }
 
-  const rawRadius = payload.geofence_radius ?? payload.radius_m ?? payload.radius;
+  const rawRadius = payload.geofence_radius ?? payload.geofence_radius_m ?? payload.radius_m ?? payload.radius;
   const geofenceRadius = rawRadius !== undefined && rawRadius !== null && rawRadius !== '' && !isNaN(parseInt(rawRadius, 10))
     ? Math.max(0, parseInt(rawRadius, 10))
     : null;
@@ -186,7 +186,7 @@ const updateLocation = async (id, payload) => {
   if (rawLng !== undefined && rawLng !== null && !isNaN(parseFloat(rawLng))) {
     updatePayload.longitude = parseFloat(rawLng);
   }
-  const rawRadius = payload.geofence_radius ?? payload.radius_m ?? payload.radius;
+  const rawRadius = payload.geofence_radius ?? payload.geofence_radius_m ?? payload.radius_m ?? payload.radius;
   if (rawRadius !== undefined && rawRadius !== null && rawRadius !== '' && !isNaN(parseInt(rawRadius, 10))) {
     updatePayload.geofence_radius = Math.max(0, parseInt(rawRadius, 10));
   }
