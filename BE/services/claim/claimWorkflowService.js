@@ -286,7 +286,6 @@ const decideClaim = async (id, payload = {}, managerId = 1) => {
         sent: Boolean(sendRes?.success),
         customer_email: detailedAfter.customer_email,
         email_type: isApprove ? 'APPROVAL' : 'REJECTION',
-        preview_url: sendRes?.previewUrl || null,
         error: sendRes?.success ? null : (sendRes?.error || null)
       };
     } catch (mailErr) {
@@ -578,7 +577,6 @@ const recordManagerPayment = async (id, payload = {}, managerId = 1) => {
         sent: Boolean(sendRes?.success),
         customer_email: detailedAfter.customer_email,
         email_type: 'PAYMENT_RECORDED',
-        preview_url: sendRes?.previewUrl || null,
         error: sendRes?.success ? null : (sendRes?.error || null)
       };
     } catch (mailErr) {

@@ -501,7 +501,8 @@ const createDirectOrder = async (req, res) => {
         const newCust = await tx.customers.create({
           data: {
             company_name: String(customer_name).trim(),
-            contact_person: String(customer_name).trim(),
+            // contact_person là VarChar(100), company_name cho phép 255
+            contact_person: String(customer_name).trim().slice(0, 100),
             phone: cleanCustomerPhone,
             tax_code: cleanTaxCode || null,
             registered_address:

@@ -4,14 +4,16 @@ const toPlainNumber = (val) => (val !== null && val !== undefined ? Number(val) 
 
 const mapLocation = (loc) => {
   if (!loc) return null;
-  const customer = loc.customers ? {
-    id: toPlainNumber(loc.customers.id),
-    company_name: loc.customers.company_name,
-    tax_code: loc.customers.tax_code
+  // Tách quan hệ `customers` (còn BigInt) ra, chỉ trả về `customer` đã chuẩn hoá số
+  const { customers, ...rest } = loc;
+  const customer = customers ? {
+    id: toPlainNumber(customers.id),
+    company_name: customers.company_name,
+    tax_code: customers.tax_code
   } : null;
 
   return {
-    ...loc,
+    ...rest,
     id: toPlainNumber(loc.id),
     customer_id: toPlainNumber(loc.customer_id),
     latitude: loc.latitude !== null ? Number(loc.latitude) : null,
@@ -153,6 +155,7 @@ const deleteLocationModel = async (id) => {
 };
 
 module.exports = {
+  mapLocation,
   findAll,
   create,
   update,

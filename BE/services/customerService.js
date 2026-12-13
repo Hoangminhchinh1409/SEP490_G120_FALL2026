@@ -16,7 +16,20 @@ const formatContract = (c) => {
   let cancellationTiers = 'Hủy trước 4h: Phạt 30% cước | Sau khi điều xe: Phạt 70% cước';
   if (Array.isArray(c.contract_cancellation_tiers) && c.contract_cancellation_tiers.length > 0) {
     cancellationTiers = c.contract_cancellation_tiers
-      .map(t => `Hủy trước ${t.hours_before}h: Phạt ${t.penalty_percent}% cước`)
+      .map((t) => {
+        const penalty =
+          t.penalty_percent !== undefined && t.penalty_percent !== null
+            ? Number(t.penalty_percent)
+            : (t.fee_percent !== undefined && t.fee_percent !== null ? Number(t.fee_percent) : 0);
+        if (t.hours_before !== undefined && t.hours_before !== null) {
+          return `Hủy trước ${t.hours_before}h: Phạt ${penalty}% cước`;
+        }
+        if (t.hours_from !== undefined && t.hours_from !== null && t.hours_to !== undefined && t.hours_to !== null) {
+          return `Hủy trước ${t.hours_from}-${t.hours_to}h: Phạt ${penalty}% cước`;
+        }
+        const hours = t.hours_to ?? t.hours_from ?? 0;
+        return `Hủy trước ${hours}h: Phạt ${penalty}% cước`;
+      })
       .join(' | ');
   }
 
@@ -49,7 +62,7 @@ const getAllContracts = async () => {
   return (contracts || []).map(c => formatContract(c));
 };
 
-const createContract = async (payload = {}) => {
+const createContract = async (payload = {}, userId = null) => {
   const isVendor = payload.party_type === 'VENDOR';
 
   if (!payload.partner_id) {
@@ -71,8 +84,12 @@ const createContract = async (payload = {}) => {
     }
   }
 
-  // Validate waiting fee
-  if (payload.waiting_fee_per_hour !== undefined && payload.waiting_fee_per_hour !== null) {
+  // Validate waiting fee (chuỗi rỗng coi như không nhập -> dùng giá trị mặc định 150000)
+  if (
+    payload.waiting_fee_per_hour !== undefined &&
+    payload.waiting_fee_per_hour !== null &&
+    String(payload.waiting_fee_per_hour).trim() !== ''
+  ) {
     const fee = parseInt(payload.waiting_fee_per_hour, 10);
     if (isNaN(fee) || fee < 0) {
       const error = new Error('Phí chờ không hợp lệ');
@@ -85,9 +102,12 @@ const createContract = async (payload = {}) => {
     ? parseInt(payload.free_waiting_mins, 10)
     : 60;
 
-  const waitingFee = payload.waiting_fee_per_hour !== undefined && payload.waiting_fee_per_hour !== null
-    ? parseInt(payload.waiting_fee_per_hour, 10)
-    : 150000;
+  const waitingFee =
+    payload.waiting_fee_per_hour !== undefined &&
+    payload.waiting_fee_per_hour !== null &&
+    String(payload.waiting_fee_per_hour).trim() !== ''
+      ? parseInt(payload.waiting_fee_per_hour, 10)
+      : 150000;
 
   const contractData = {
     contract_number: payload.contract_no || `NEX/2026/HDVT-${Math.floor(100 + Math.random() * 900)}`,
@@ -104,6 +124,11 @@ const createContract = async (payload = {}) => {
     valid_to: payload.end_date || '2026-12-31',
     status: payload.status || 'ACTIVE'
   };
+
+  const resolvedCreator = userId ?? payload.created_by;
+  if (resolvedCreator !== undefined && resolvedCreator !== null && !isNaN(parseInt(resolvedCreator, 10))) {
+    contractData.created_by = parseInt(resolvedCreator, 10);
+  }
 
   return await customerModel.createContract(contractData);
 };

@@ -228,7 +228,6 @@ const updateAgreedPrice = async (req, res) => {
           ? `Đã chốt giá ${numPrice.toLocaleString('vi-VN')} VNĐ và tự động gửi email xác nhận kèm link tới khách hàng (${targetEmail || 'N/A'})!`
           : 'Cập nhật giá thỏa thuận thành công!',
       email_sent: emailResult?.success || false,
-      email_preview_url: emailResult?.previewUrl || null,
       confirm_url: confirmUrl,
       web_workflow: meta.web_workflow,
       order: updatedOrder

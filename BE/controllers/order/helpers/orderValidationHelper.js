@@ -822,8 +822,9 @@ const validateDirectOrderInput = (body) => {
   if (String(customer_name).trim().length > 255) {
     return { error: "Tên khách hàng quá dài (tối đa 255 ký tự)" };
   }
-  if (String(receiver_name).trim().length > 255) {
-    return { error: "Tên người nhận quá dài (tối đa 255 ký tự)" };
+  // orders.receiver_name / trip_stops.receiver_name là VarChar(100)
+  if (String(receiver_name).trim().length > 100) {
+    return { error: "Tên người nhận quá dài (tối đa 100 ký tự)" };
   }
 
   const phoneRegex = /^(0[3|5|7|8|9])[0-9]{8}$/;

@@ -112,11 +112,17 @@ const getOrderDocumentsBundle = async (req, res) => {
 
 const createContract = async (req, res) => {
   try {
-    const newContract = await customerService.createContract(req.body);
+    const newContract = req.user?.id
+      ? await customerService.createContract(req.body, req.user.id)
+      : await customerService.createContract(req.body);
     return res.status(201).json({ message: 'Tạo hợp đồng thành công', contract: newContract });
   } catch (err) {
     console.error('createContract error:', err);
-    return res.status(err.statusCode || 400).json({ message: err.message || 'Lỗi tạo hợp đồng', error: err.message });
+    const status = err.statusCode || 500;
+    if (status >= 500) {
+      return res.status(500).json({ message: 'Internal Server Error' });
+    }
+    return res.status(status).json({ message: err.message || 'Lỗi tạo hợp đồng' });
   }
 };
 

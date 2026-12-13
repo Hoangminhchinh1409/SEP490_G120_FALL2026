@@ -261,6 +261,7 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
         packedPackagesCount: 0,
         overflowPackagesCount: 0,
         isOverloaded: false,
+        hasMissingWeight: false,
       },
     };
   }
@@ -332,6 +333,10 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
   let totalCustomerWeightKg = 0;
   let totalCustomerVolumeCm3 = 0;
   let totalRequestedPackages = 0;
+  let bulkWeightKg = 0;
+  let bulkVolumeCm3 = 0;
+  let bulkPackagesCount = 0;
+  let hasMissingWeight = false;
 
   rawOrders.forEach((ord, ordIdx) => {
     const orderCode = ord.order_id || ord.id || `NEX-${ordIdx + 1}`;
@@ -362,6 +367,9 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
             const totalKg =
               Number(it.total_weight) ||
               (isItemWeightAlreadyTotal ? rawW : rawW * pCount);
+            const fallbackOrderWeight = Number(ord.weight || ord.actual_weight_kg || ord.chargeable) || 0;
+            const resolvedWeightKg = totalKg > 0 ? totalKg : fallbackOrderWeight;
+            if (resolvedWeightKg <= 0) hasMissingWeight = true;
             return {
               cargo_name: it.cargo_name || ord.cargo_name || "Hàng hóa",
               cargo_type: it.cargo_type || ord.cargo_type || "GENERAL",
@@ -370,28 +378,32 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
               length_cm: parseFloat(it.length_cm) || parseFloat(ord.length_cm) || 0,
               width_cm: parseFloat(it.width_cm) || parseFloat(ord.width_cm) || 0,
               height_cm: parseFloat(it.height_cm) || parseFloat(ord.height_cm) || 0,
-              weight_kg: totalKg > 0 ? totalKg: Number(ord.weight || ord.actual_weight_kg || ord.chargeable || 200),
+              weight_kg: resolvedWeightKg,
               stackable: it.stackable,
               is_stackable: it.is_stackable,
               no_stack: it.no_stack,
             };
           })
-        : [
-            {
-              cargo_name: ord.cargo_name || "Hàng hóa",
-              cargo_type: ord.cargo_type || "GENERAL",
-              package_count: Math.max(1, parseInt(ord.package_count) || 1),
-              package_unit: ord.package_unit || "Thùng Carton",
-              length_cm: parseFloat(ord.length_cm) || 0,
-              width_cm: parseFloat(ord.width_cm) || 0,
-              height_cm: parseFloat(ord.height_cm) || 0,
-              weight_kg: Number(ord.weight || ord.actual_weight_kg || ord.chargeable) || 200,
-            },
-          ];
+        : (() => {
+            const resolvedWeightKg = Number(ord.weight || ord.actual_weight_kg || ord.chargeable) || 0;
+            if (resolvedWeightKg <= 0) hasMissingWeight = true;
+            return [
+              {
+                cargo_name: ord.cargo_name || "Hàng hóa",
+                cargo_type: ord.cargo_type || "GENERAL",
+                package_count: Math.max(1, parseInt(ord.package_count) || 1),
+                package_unit: ord.package_unit || "Thùng Carton",
+                length_cm: parseFloat(ord.length_cm) || 0,
+                width_cm: parseFloat(ord.width_cm) || 0,
+                height_cm: parseFloat(ord.height_cm) || 0,
+                weight_kg: resolvedWeightKg,
+              },
+            ];
+          })();
 
     rawItems.forEach((cargoItem, itemIdx) => {
       const pkgCount = Math.max(1, cargoItem.package_count);
-      const totalItemWeight = Math.max(1, cargoItem.weight_kg);
+      const totalItemWeight = Math.max(0, Number(cargoItem.weight_kg) || 0);
       totalCustomerWeightKg += totalItemWeight;
       totalRequestedPackages += pkgCount;
 
@@ -460,32 +472,9 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
           effectiveMode: "BULK_FULL_CONTAINER",
         });
 
-        dimensionalItems.push({
-          id: `${orderCode}-bulk-${itemIdx + 1}`,
-          orderCode,
-          palletCode: `${orderCode} (Hàng rời nguyên thùng)`,
-          shortLabel: "Hàng rời phủ kín thùng",
-          packageIndex: 1,
-          totalPackagesInLot: pkgCount,
-          packageUnit: cargoItem.package_unit || "Chuyến",
-          stopId: assignedStop?.id || "A",
-          stopIndex: 0,
-          stopName: assignedStop?.name || "Kho khách hàng",
-          customer: customerName,
-          cargoName: cargoItem.cargo_name,
-          cargoType: "BULK",
-          shapeType: "BULK_MOUND",
-          cargoCategory: "BULK",
-          palette: CARGO_TYPE_COLORS.BULK,
-          length_cm: bulkL,
-          width_cm: bulkW,
-          height_cm: bulkH,
-          inputDimensionsCm: "Hàng rời phủ kín lòng thùng",
-          weight_kg: totalItemWeight,
-          stackable: false,
-          isBulkFullBed: true,
-          effectiveMode: "BULK_FULL_CONTAINER",
-        });
+        bulkWeightKg += totalItemWeight;
+        bulkVolumeCm3 += bulkL * bulkW * bulkH;
+        bulkPackagesCount += pkgCount;
         return;
       }
 
@@ -771,7 +760,8 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
   }
 
   const totalVolumeM3 = Number((totalCustomerVolumeCm3 / 1000000).toFixed(2));
-  const packedVolumeM3 = Number((packedVolumeCm3 / 1000000).toFixed(2));
+  const packedVolumeM3 = Number(((packedVolumeCm3 + bulkVolumeCm3) / 1000000).toFixed(2));
+  const totalPackedWeightKg = cumulativeWeightKg + bulkWeightKg;
 
   return {
     stops,
@@ -782,7 +772,7 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
     truck,
     summary: {
       totalWeight: Math.round(totalCustomerWeightKg),
-      packedWeight: Math.round(cumulativeWeightKg),
+      packedWeight: Math.round(totalPackedWeightKg),
       maxPayload: truck.max_payload,
       weightPercent:
         truck.max_payload > 0
@@ -799,16 +789,15 @@ export function calculate3DLoadPlan(orders = [], truckConfig = {}) {
       stopsCount: stops.length,
       totalPackagesCount: totalRequestedPackages,
       packedPackagesCount:
-        placedBoxes.length === 1 &&
-        (placedBoxes[0]?.effectiveMode === "SINGLE_LOT_BLOCK" ||
-          placedBoxes[0]?.effectiveMode === "BULK_FULL_CONTAINER")
+        placedBoxes.length === 1 && placedBoxes[0]?.effectiveMode === "SINGLE_LOT_BLOCK"
           ? totalRequestedPackages
-          : placedBoxes.length,
+          : placedBoxes.length + bulkPackagesCount,
       overflowPackagesCount: overflowBlocks.length,
       isOverloaded:
         overflowBlocks.length > 0 ||
         totalCustomerWeightKg > truck.max_payload ||
         totalVolumeM3 > truckVolumeM3,
+      hasMissingWeight,
     },
   };
 }

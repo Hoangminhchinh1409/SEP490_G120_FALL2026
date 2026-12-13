@@ -396,7 +396,7 @@ const formatTrip = (trip) => {
   const cargoWeight =
     uniqueOrders.length > 0
       ? uniqueOrders.reduce((acc, o) => acc + (getOrderCargoSummary(o).weight || 0), 0)
-      : null;
+      : 0;
   const cargoPackages =
     uniqueOrders.length > 0
       ? uniqueOrders.reduce((acc, o) => acc + (getOrderCargoSummary(o).quantity || 0), 0)

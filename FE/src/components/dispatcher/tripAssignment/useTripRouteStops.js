@@ -113,12 +113,10 @@ export function useTripRouteStops({
     };
   }, [stops]);
 
-  const stopsWithLiveEta = useMemo(() => {
-    if (typeof computeStopsLiveEta === 'function') {
-      return computeStopsLiveEta(stops, routeSummary, plannedStart);
-    }
-    return stops;
-  }, [stops, routeSummary, plannedStart]);
+  const stopsWithLiveEta = useMemo(
+    () => computeStopsLiveEta(stops, routeSummary, plannedStart),
+    [stops, routeSummary, plannedStart],
+  );
 
   const moveStop = (fromIndex, toIndex) => {
     if (fromIndex <= 0 || toIndex <= 0 || fromIndex >= stops.length || toIndex >= stops.length)
