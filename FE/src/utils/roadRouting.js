@@ -78,22 +78,25 @@ export async function fetchVietmapPlace(refid, { signal = undefined, throwOnServ
 
 /**
  * Tính toán ETA cho danh sách điểm dừng dựa trên dữ liệu VietMap v4
+ *
+ * Mốc xuất phát: giờ dự kiến (plannedStartStr "HH:mm"); không có thì lấy giờ hiện tại.
+ * options.useCurrentClock = true → luôn lấy giờ hiện tại, bỏ qua giờ dự kiến.
+ * options.now cho phép truyền mốc "hiện tại" (dùng khi test).
  */
 export function computeStopsLiveEta(
   stops = [],
   routeResult = {},
   plannedStartStr = "",
+  { useCurrentClock = false, now = new Date() } = {},
 ) {
   if (!Array.isArray(stops) || stops.length === 0) return [];
 
-  const now = new Date();
-  let cursorMinutes = now.getHours() * 60 + now.getMinutes();
-
-  const timeMatch = String(plannedStartStr || "").match(/(\d{1,2}):(\d{2})/);
-  if (timeMatch) {
-    cursorMinutes =
-      parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10);
-  }
+  const timeMatch = useCurrentClock
+    ? null
+    : String(plannedStartStr || "").match(/(\d{1,2}):(\d{2})/);
+  let cursorMinutes = timeMatch
+    ? parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10)
+    : now.getHours() * 60 + now.getMinutes();
 
   const formatHm = (minsTotal) => {
     const normalized = ((Math.round(minsTotal) % 1440) + 1440) % 1440;

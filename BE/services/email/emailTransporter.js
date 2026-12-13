@@ -135,36 +135,32 @@ const getTransporter = async () => {
 
 const DEFAULT_SYSTEM_EMAIL = 'nexlogcustomerservice@gmail.com';
 
-const getSystemEmail = () => {
-  const rawFrom = String(process.env.SMTP_FROM || '').trim();
-  const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(rawFrom);
-  const candidate = angleMatch
-    ? angleMatch[1].trim()
-    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawFrom)
-      ? rawFrom
-      : '';
+const PLAIN_EMAIL_REGEX = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-  if (candidate && !BLOCKED_SENDER_EMAILS.has(candidate.toLowerCase())) {
-    return candidate;
-  }
-  return DEFAULT_SYSTEM_EMAIL;
+// Lấy địa chỉ email thuần từ "Tên <a@b.c>" hoặc "a@b.c"; không hợp lệ / bị chặn → ''
+const extractAllowedEmail = (raw) => {
+  const value = String(raw || '').trim();
+  const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(value);
+  const candidate = angleMatch ? angleMatch[1].trim() : PLAIN_EMAIL_REGEX.test(value) ? value : '';
+  if (!candidate || BLOCKED_SENDER_EMAILS.has(candidate.toLowerCase())) return '';
+  return candidate;
 };
+
+// Thứ tự ưu tiên: SMTP_FROM → SMTP_USER (tài khoản SMTP đang đăng nhập) → email hệ thống mặc định
+const getSystemEmail = () =>
+  extractAllowedEmail(process.env.SMTP_FROM) ||
+  extractAllowedEmail(process.env.SMTP_USER) ||
+  DEFAULT_SYSTEM_EMAIL;
 
 const getFromAddress = (displayName = 'NEXLOG Logistics') => {
   const rawFrom = String(process.env.SMTP_FROM || '').trim();
-  if (
-    rawFrom &&
-    !Array.from(BLOCKED_SENDER_EMAILS).some((blocked) =>
-      rawFrom.toLowerCase().includes(blocked)
-    )
-  ) {
+  if (rawFrom && extractAllowedEmail(rawFrom)) {
     return rawFrom;
   }
-  return `${displayName} <${DEFAULT_SYSTEM_EMAIL}>`;
+  return `${displayName} <${getSystemEmail()}>`;
 };
 
 module.exports = {
-  nodemailer,
   escapeHtml,
   getTransporter,
   isMockOrTestEmail,

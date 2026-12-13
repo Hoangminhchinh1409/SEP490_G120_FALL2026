@@ -44,7 +44,7 @@ export default function OrderFormVehicleSection({
             name="receiver_name" 
             rules={[
               { required: true, message: shippingDirection === 'IMPORT' ? 'Nhập tên người nhận hàng' : 'Nhập tên người liên hệ' },
-              { max: 255, message: 'Tên tối đa 255 ký tự' }
+              { max: 100, message: 'Tên tối đa 100 ký tự' }
             ]} 
             className="mb-0"
           >

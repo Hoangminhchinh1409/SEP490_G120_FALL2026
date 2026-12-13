@@ -52,7 +52,7 @@ const login = async (identifier, password) => {
   ) {
     const error = new TypeError("Username/email and password are required");
     error.statusCode = 400;
-    error.code = "INVALID_CREDENTIALS";
+    error.code = "INVALID_INPUT";
     throw error;
   }
 

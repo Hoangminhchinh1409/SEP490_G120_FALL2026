@@ -42,12 +42,8 @@ const login = async (req, res) => {
             });
         }
 
-        const result = await authService.login(
-            trimmedIdentifier.includes("@")
-                ? trimmedIdentifier.toLowerCase()
-                : trimmedIdentifier,
-            password
-        );
+        // authService.login tự chuẩn hoá identifier (trim, email → chữ thường)
+        const result = await authService.login(trimmedIdentifier, password);
 
         res.cookie("token", result.token, {
             httpOnly: true,
@@ -81,36 +77,29 @@ const login = async (req, res) => {
         });
 
     } catch (error) {
-        if (error.statusCode === 400 || error.code === "INVALID_IDENTIFIER") {
+        // Mã lỗi do authService.login ném ra: INVALID_INPUT, INVALID_CREDENTIALS, ACCOUNT_INACTIVE, MAINTENANCE_MODE
+        if (error.code === "INVALID_INPUT") {
             return res.status(400).json({
                 message: "Username/email and password are required",
                 code: "MSG01"
             });
         }
 
-        if (
-            error.code === "INVALID_CREDENTIALS" ||
-            error.code === "MSG04" ||
-            error.code === "MSG05"
-        ) {
+        if (error.code === "INVALID_CREDENTIALS") {
             return res.status(401).json({
                 message: "Sai tên đăng nhập hoặc mật khẩu. Vui lòng thử lại.",
                 code: "MSG04"
             });
         }
 
-        if (error.code === "ACCOUNT_INACTIVE" || error.code === "MSG06") {
+        if (error.code === "ACCOUNT_INACTIVE") {
             return res.status(403).json({
                 message: "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản lý hoặc Quản trị viên.",
                 code: "MSG05"
             });
         }
 
-        if (
-            error.code === "MAINTENANCE_MODE" ||
-            error.code === "MSG56" ||
-            error.code === "MSG86"
-        ) {
+        if (error.code === "MAINTENANCE_MODE") {
             return res.status(503).json({
                 message: "Hệ thống đang bảo trì. Vui lòng quay lại sau.",
                 code: "MSG56"

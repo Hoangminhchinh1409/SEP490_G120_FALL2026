@@ -1,4 +1,4 @@
-const { nodemailer, escapeHtml, getTransporter, getSystemEmail, getFromAddress } = require('./emailTransporter');
+const { escapeHtml, getTransporter, getSystemEmail, getFromAddress } = require('./emailTransporter');
 const {
   renderEmailLayout,
   summaryTable,
@@ -112,9 +112,8 @@ const sendIncidentCompensationApprovalEmail = async ({
       subject: `[NEXLOG] Đã duyệt bồi thường ${amountText} — Đơn #${orderCode || ''}${recordCode ? ` (${recordCode})` : ''}`,
       html: htmlContent
     });
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    console.log('[EmailService] Incident compensation approval email sent:', info.messageId, previewUrl || '');
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    console.log('[EmailService] Incident compensation approval email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending incident approval email:', error);
     return { success: false, error: error.message };
@@ -192,9 +191,8 @@ const sendIncidentCompensationRejectionEmail = async ({
       subject: `[NEXLOG] Kết quả thẩm định bồi thường — Đơn #${orderCode || ''}${recordCode ? ` (${recordCode})` : ''}`,
       html: htmlContent
     });
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    console.log('[EmailService] Incident compensation rejection email sent:', info.messageId, previewUrl || '');
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    console.log('[EmailService] Incident compensation rejection email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending incident rejection email:', error);
     return { success: false, error: error.message };
@@ -311,9 +309,8 @@ const sendClaimPaymentRecordedEmail = async ({
       subject: `[ALS - NEXLOG] Đã chuyển khoản bồi thường ${claimCode || ''} (Đơn #${orderCode || ''})`,
       html: htmlContent
     });
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    console.log('[EmailService] Claim payment recorded email sent:', info.messageId, previewUrl || '');
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    console.log('[EmailService] Claim payment recorded email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending claim payment recorded email:', error);
     return { success: false, error: error.message };
@@ -418,9 +415,8 @@ const sendIncidentCargoAffectedEmail = async ({
       subject: `[ALS - NEXLOG] Thông báo sự cố ảnh hưởng hàng hóa ${claimCode || ''} (Đơn #${orderCode || ''})`,
       html: htmlContent
     });
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    console.log('[EmailService] Incident cargo-affected email sent:', info.messageId, previewUrl || '');
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    console.log('[EmailService] Incident cargo-affected email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending incident cargo-affected email:', error);
     return { success: false, error: error.message };
@@ -666,9 +662,8 @@ const sendTrackingLinkEmail = async ({
       subject: `[NEXLOG] Link theo dõi đơn hàng #${orderCode || ''}${deadlineText ? ` — gửi khiếu nại trước ${deadlineText}` : ''}`,
       html: htmlContent
     });
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    console.log('[EmailService] Tracking link email sent:', info.messageId, previewUrl || '');
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    console.log('[EmailService] Tracking link email sent:', info.messageId);
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending tracking link email:', error);
     return { success: false, error: error.message };

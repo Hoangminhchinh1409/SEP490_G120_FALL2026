@@ -265,8 +265,7 @@ const sendIncidentDecisionEmail = async (req, res) => {
         customer_email: customerEmail,
         email_type: resolvedType,
         email_sent_at: now,
-        message_id: sendRes.messageId || null,
-        preview_url: sendRes.previewUrl || null
+        message_id: sendRes.messageId || null
       }
     });
   } catch (error) {
