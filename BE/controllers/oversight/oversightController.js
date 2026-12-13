@@ -386,6 +386,7 @@ const getOrderWorkload = async (req, res) => {
         dispatcher_inactive_count: processedOrders.filter((o) => o.is_active && o.dispatcher_inactive).length,
         completed_count: processedOrders.filter((o) => o.is_closed).length,
         total_dispatchers: dispatcherWorkload.length,
+        active_dispatchers: dispatcherWorkload.filter((d) => d.status === 'ACTIVE').length,
         overloaded_dispatchers: dispatcherWorkload.filter((d) => d.workload_level === 'OVERLOADED').length,
         accounting: accountingOverview?.summary || null
       },
@@ -403,6 +404,9 @@ const REASSIGN_REASON_MIN_LENGTH = 5;
 const reassignOrder = async (req, res) => {
   try {
     const bigOrderId = toBigInt(req.params.id);
+    if (bigOrderId === null) {
+      return res.status(404).json({ message: 'Không tìm thấy đơn hàng cần điều chuyển.' });
+    }
     const { newDispatcherId } = req.body || {};
     const reason = String(req.body?.reason || '').trim();
     const managerId = req.user?.id ? toBigInt(req.user.id) : null;

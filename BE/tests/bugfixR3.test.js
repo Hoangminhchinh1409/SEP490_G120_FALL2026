@@ -455,3 +455,196 @@ describe('BUG-R3-016 (UTC-TR-033) createTrip từ chối khi thiếu planned_dis
     }
   });
 });
+
+describe('BUG-R3-059 & BUG-R3-060 (UTC-WL-012 / RA-005 guard) Order Workload và Reassign', () => {
+  it('getOrderWorkload trả summary.active_dispatchers đếm đúng ĐPV đang ACTIVE', async () => {
+    const accountingService = require('../services/oversight/accountingConfirmationService');
+    const origUsersFind = prisma.users.findMany;
+    const origOrdersFind = prisma.orders.findMany;
+    const origSettingsFind = prisma.system_settings.findMany;
+    const origAccounting = accountingService.getAccountingOverview;
+
+    prisma.users.findMany = async () => [
+      { id: 3n, username: 'disp1', full_name: 'ĐPV 1', email: 'd1@x.vn', phone: '0901', role_id: 3n, status: 'ACTIVE' },
+      { id: 4n, username: 'disp2', full_name: 'ĐPV 2', email: 'd2@x.vn', phone: '0902', role_id: 3n, status: 'LOCKED' }
+    ];
+    prisma.orders.findMany = async () => [];
+    prisma.system_settings.findMany = async () => [];
+    accountingService.getAccountingOverview = async () => null;
+    try {
+      const oversightController = freshRequire('../controllers/oversight/oversightController');
+      const res = makeRes();
+      await oversightController.getOrderWorkload({}, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.dispatchers.length, 2);
+      assert.equal(res.body.summary.total_dispatchers, 2);
+      assert.equal(res.body.summary.active_dispatchers, 1);
+    } finally {
+      prisma.users.findMany = origUsersFind;
+      prisma.orders.findMany = origOrdersFind;
+      prisma.system_settings.findMany = origSettingsFind;
+      accountingService.getAccountingOverview = origAccounting;
+    }
+  });
+
+  it('reassignOrder trả 404 khi params.id không phải số hợp lệ', async () => {
+    const oversightController = require('../controllers/oversight/oversightController');
+    const res = makeRes();
+    await oversightController.reassignOrder({
+      params: { id: 'not-a-number' },
+      body: { newDispatcherId: 4, reason: 'Điều chuyển giảm tải' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.message, 'Không tìm thấy đơn hàng cần điều chuyển.');
+  });
+});
+
+describe('BUG-R3-065 & BUG-R3-066 (UTC-DR-002 / DR-010) validate createDriver', () => {
+  const fleetDriverVendorController = require('../controllers/fleet/fleetDriverVendorController');
+
+  it('cả full_name và phone đều rỗng trả 400 "Họ tên và số điện thoại là bắt buộc."', async () => {
+    const res = makeRes();
+    await fleetDriverVendorController.createDriver({ body: { full_name: '', phone: '' } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Họ tên và số điện thoại là bắt buộc.');
+  });
+
+  it('password vượt quá 72 byte UTF-8 trả 400 "Mật khẩu không được vượt quá 72 byte." trước khi truy vấn DB', async () => {
+    const res = makeRes();
+    await fleetDriverVendorController.createDriver({
+      body: {
+        full_name: 'Nguyễn Văn A',
+        phone: '0912345678',
+        password: 'ê'.repeat(80)
+      }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Mật khẩu không được vượt quá 72 byte.');
+  });
+});
+
+describe('BUG-R3-070 (UTC-SH-007) chặn giờ kết thúc trước giờ bắt đầu khi không phải ca qua đêm hợp lệ', () => {
+  it('start 08:00 - end 06:00 bị từ chối 400; ca qua đêm 22:00 - 06:00 vẫn được chấp nhận', async () => {
+    const driverModel = require('../models/driverModel');
+    const origFindDriver = prisma.driver_profiles.findUnique;
+    const origCheckOverlap = driverModel.checkShiftOverlap;
+    const origInsert = driverModel.insertShiftRecord;
+    const origDaily = driverModel.calculateDriverDailyHours;
+    const origWeekly = driverModel.calculateDriverWeeklyHours;
+    let insertCalled = 0;
+
+    prisma.driver_profiles.findUnique = async () => ({
+      id: 1n,
+      status: 'ACTIVE',
+      users: { status: 'ACTIVE' }
+    });
+    driverModel.checkShiftOverlap = async () => false;
+    driverModel.insertShiftRecord = async (payload) => {
+      insertCalled += 1;
+      return { id: 100, ...payload };
+    };
+    driverModel.calculateDriverDailyHours = async () => 8;
+    driverModel.calculateDriverWeeklyHours = async () => 8;
+
+    try {
+      const fleetService = freshRequire('../services/fleetService');
+      await assert.rejects(
+        fleetService.createShift({
+          driver_id: 1,
+          date: '2026-12-20',
+          start_time: '08:00',
+          end_time: '06:00',
+          creatorId: 2
+        }),
+        (err) => err.statusCode === 400 && /Giờ kết thúc phải sau giờ bắt đầu/.test(err.message)
+      );
+      assert.equal(insertCalled, 0);
+
+      const nightRes = await fleetService.createShift({
+        driver_id: 1,
+        date: '2026-12-20',
+        start_time: '22:00',
+        end_time: '06:00',
+        creatorId: 2
+      });
+      assert.equal(insertCalled, 1);
+      assert.ok(nightRes.shift);
+      assert.match(nightRes.shift.end_time, /^2026-12-21T06:00:00\+07:00$/);
+    } finally {
+      prisma.driver_profiles.findUnique = origFindDriver;
+      driverModel.checkShiftOverlap = origCheckOverlap;
+      driverModel.insertShiftRecord = origInsert;
+      driverModel.calculateDriverDailyHours = origDaily;
+      driverModel.calculateDriverWeeklyHours = origWeekly;
+    }
+  });
+});
+
+describe('BUG-R3-073 & BUG-R3-074 (UTC-MI-011/012) chặn sớm validate REJECT ở decideIncidentCompensation', () => {
+  const incidentReviewController = require('../controllers/incident/incidentReviewController');
+
+  it('REJECT thiếu rejection_reason trả 400 đúng thông báo trước khi đụng DB/claim', async () => {
+    const res = makeRes();
+    await incidentReviewController.decideIncidentCompensation({
+      params: { id: '1' },
+      body: { action: 'REJECT', rejection_reason: '', contract_clause_ref: 'Điều 8' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Bắt buộc nhập lý do chi tiết khi từ chối bồi thường.');
+  });
+
+  it('REJECT thiếu contract_clause_ref trả 400 đúng thông báo trước khi đụng DB/claim', async () => {
+    const res = makeRes();
+    await incidentReviewController.decideIncidentCompensation({
+      params: { id: '1' },
+      body: { action: 'REJECT', rejection_reason: 'Lỗi do khách', contract_clause_ref: '' },
+      user: { id: 2 }
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Bắt buộc viện dẫn điều khoản hợp đồng áp dụng khi từ chối bồi thường.');
+  });
+});
+
+describe('BUG-R3-082 (UTC-TC-005) chuẩn hóa contract_type ở getContracts', () => {
+  it('contract_type rỗng hoặc không hợp lệ fallback về VENDOR / CUSTOMER theo vendor_id', async () => {
+    const origFindMany = prisma.transport_contracts.findMany;
+    prisma.transport_contracts.findMany = async () => [
+      {
+        id: 1n,
+        contract_number: 'HD-V1',
+        contract_type: '68a852fd7138cd7393b0',
+        vendor_id: 5n,
+        customer_id: null,
+        valid_from: new Date('2026-01-01'),
+        valid_to: new Date('2026-12-31'),
+        status: 'ACTIVE',
+        vendors: { id: 5n, company_name: 'Nhà xe A' },
+        customers: null
+      },
+      {
+        id: 2n,
+        contract_number: 'HD-C1',
+        contract_type: 'Customer',
+        vendor_id: null,
+        customer_id: 9n,
+        valid_from: new Date('2026-01-01'),
+        valid_to: new Date('2026-12-31'),
+        status: 'ACTIVE',
+        vendors: null,
+        customers: { id: 9n, company_name: 'Khách B' }
+      }
+    ];
+    try {
+      const contractController = freshRequire('../controllers/contract/contractController');
+      const res = makeRes();
+      await contractController.getContracts({}, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.contracts[0].contract_type, 'VENDOR');
+      assert.equal(res.body.contracts[1].contract_type, 'CUSTOMER');
+    } finally {
+      prisma.transport_contracts.findMany = origFindMany;
+    }
+  });
+});
