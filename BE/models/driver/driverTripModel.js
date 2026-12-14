@@ -538,21 +538,9 @@ const getDriverDrivingTimeStats = async (driverProfileId, preloadedActiveTripRes
       const deltaMin = Math.max(0, totalActiveMin - alreadyCountedActiveDur);
       todayDrivenMinutes += deltaMin;
       weekDrivenMinutes += deltaMin;
-    } else if (activeStatusNorm === "IN PROGRESS" || activeStatusNorm === "IN_PROGRESS") {
-      const firstStopArrive = (activeTrip.stops || []).find((s) => s.actual_arrival);
-      if (firstStopArrive && firstStopArrive.actual_arrival) {
-        const startedAt = new Date(firstStopArrive.actual_arrival).getTime();
-        const currentActiveMin = Math.max(
-          0,
-          Math.round((now.getTime() - startedAt) / 60000)
-        );
-        continuousMinutes = currentActiveMin;
-        trackingSource = "EVENTS";
-        const deltaMin = Math.max(0, currentActiveMin - alreadyCountedActiveDur);
-        todayDrivenMinutes += deltaMin;
-        weekDrivenMinutes += deltaMin;
-      }
     }
+    // BUG-DR-07: Không lấy actual_arrival tại điểm lấy hàng làm giờ lái khi tài xế mới đến chờ bốc hàng
+    // (chưa bấm Left và chưa có tọa độ GPS di chuyển) -> continuous_hours_driven giữ nguyên 0.
   }
 
   const continuousMinutesLeft = Math.max(0, 240 - continuousMinutes);
