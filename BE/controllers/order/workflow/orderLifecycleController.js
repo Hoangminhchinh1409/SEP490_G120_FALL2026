@@ -250,7 +250,9 @@ const cancelOrder = async (req, res) => {
       });
     }
 
-    // Kiểm tra thêm ở bảng trip_stops: nếu tài xế đã ghi nhận bốc/lấy hàng (Loading Started / Loading Done / Completed) hoặc chuyến đã In Progress -> cấm hủy
+    // Kiểm tra thêm ở bảng trip_stops: chỉ cấm hủy nếu tài xế đã bắt đầu bốc/lấy hàng
+    // (Loading Started / Loading Done / Left / Completed). KHÔNG chặn chỉ vì trips.status = In Progress
+    // khi tài xế mới nhận chuyến (ACCEPTED) chưa bốc hàng (BR-17 / BUG-SYS-41).
     const orderStops = await prisma.trip_stops.findMany({
       where: { order_id: currentOrder.id },
       include: { trips: { select: { id: true, status: true } } },
@@ -260,15 +262,12 @@ const cancelOrder = async (req, res) => {
         .trim()
         .toUpperCase()
         .replace(/\s+/g, "_");
-      const tSt = String(s.trips?.status || "")
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, "_");
-      const isPickupLoaded =
-        s.stop_type === "Pickup" &&
-        ["LOADING_STARTED", "LOADING_DONE", "LEFT", "COMPLETED"].includes(sSt);
-      const isTripInTransit = ["IN_PROGRESS", "IN_TRANSIT"].includes(tSt);
-      return isPickupLoaded || isTripInTransit;
+      const stopTypeUpper = String(s.stop_type || "").trim().toUpperCase();
+      const isPickupStop = stopTypeUpper === "PICKUP" || stopTypeUpper === "LẤY HÀNG";
+      return (
+        isPickupStop &&
+        ["LOADING_STARTED", "LOADING_DONE", "LEFT", "COMPLETED"].includes(sSt)
+      );
     });
     if (hasLoadedStop) {
       return res.status(400).json({

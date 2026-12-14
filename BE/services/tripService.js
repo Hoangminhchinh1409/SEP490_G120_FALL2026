@@ -700,12 +700,14 @@ const createTrip = async (payload, userId = 1) => {
     err.statusCode = 400;
     throw err;
   }
-  // BR-15 / MSG43: Chuyến vượt 8 giờ (480 phút) gợi ý mềm bố trí 2 tài xế (không chặn)
-  if (parsedDuration > 480 && !secondaryDriverId) {
-    planningWarnings.push({
-      code: "MSG43",
-      message: `Thời gian chạy dự kiến ${(parsedDuration / 60).toFixed(1)} giờ – đề xuất bố trí 2 tài xế.`,
-    });
+  // BR-15 / MSG43 / BUG-SYS-13: Chuyến nội bộ từ 8 giờ (480 phút) trở lên bắt buộc bố trí 2 tài xế
+  if (allocation_type !== "VENDOR" && parsedDuration >= 480 && !secondaryDriverId) {
+    const err = new Error(
+      `Thời gian chạy dự kiến ${(parsedDuration / 60).toFixed(1)} giờ (>= 8 giờ) bắt buộc bố trí tối thiểu 2 tài xế theo quy định ATGT.`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG43";
+    throw err;
   }
 
   // Hàm phân giải ETA của từng điểm dừng theo dữ liệu Dispatcher duyệt

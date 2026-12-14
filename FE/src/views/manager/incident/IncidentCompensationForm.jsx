@@ -538,7 +538,7 @@ export default function IncidentCompensationForm({
                       </a>
                     </p>
                   )}
-                  <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 1234'}</b></p>
+                  <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 3133'}</b></p>
                 </div>
               }
               className="rounded-xl p-3 border border-red-200"

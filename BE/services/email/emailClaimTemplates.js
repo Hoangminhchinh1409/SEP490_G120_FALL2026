@@ -213,7 +213,7 @@ const sendClaimPaymentRecordedEmail = async ({
   transactionCode,
   paymentProofUrl,
   paymentNote,
-  contactHotline = '1900 1234',
+  contactHotline = '1900 3133',
   trackingUrl
 }) => {
   const mailTransporter = await getTransporter();
@@ -283,7 +283,7 @@ const sendClaimPaymentRecordedEmail = async ({
           <div class="notice-box">
             <b>Xác nhận đã nhận tiền bồi thường:</b><br/>
             Quý khách vui lòng truy cập trang tra cứu đơn hàng bên dưới và bấm nút <b>"Xác nhận đã nhận tiền bồi thường"</b> sau khi kiểm tra tài khoản.<br/>
-            Lưu ý: Nếu không có phản hồi sau <b>07 ngày</b> kể từ ngày thanh toán, hệ thống sẽ tự động đóng hồ sơ với trạng thái đã bồi thường. Mọi thắc mắc vui lòng liên hệ Hotline <b>${escapeHtml(contactHotline || '1900 1234')}</b>.
+            Lưu ý: Nếu không có phản hồi sau <b>07 ngày</b> kể từ ngày thanh toán, hệ thống sẽ tự động đóng hồ sơ với trạng thái đã bồi thường. Mọi thắc mắc vui lòng liên hệ Hotline <b>${escapeHtml(contactHotline || '1900 3133')}</b>.
           </div>
 
           ${trackingUrl ? `
@@ -331,7 +331,7 @@ const sendIncidentCargoAffectedEmail = async ({
   claimCode,
   claimType,
   reason,
-  contactHotline = '1900 1234',
+  contactHotline = '1900 3133',
   trackingUrl
 }) => {
   const mailTransporter = await getTransporter();
@@ -390,7 +390,7 @@ const sendIncidentCargoAffectedEmail = async ({
             </table>
           </div>
           <div class="notice-box">
-            Hồ sơ bồi thường của Quý khách đang được Bộ phận Quản lý của ALS xem xét và thẩm định theo hợp đồng. Quý khách có thể theo dõi tiến độ trực tiếp qua đường dẫn bên dưới hoặc liên hệ Hotline <b>${escapeHtml(contactHotline || '1900 1234')}</b>.
+            Hồ sơ bồi thường của Quý khách đang được Bộ phận Quản lý của ALS xem xét và thẩm định theo hợp đồng. Quý khách có thể theo dõi tiến độ trực tiếp qua đường dẫn bên dưới hoặc liên hệ Hotline <b>${escapeHtml(contactHotline || '1900 3133')}</b>.
           </div>
           ${trackingUrl ? `
           <div class="btn-wrap">
