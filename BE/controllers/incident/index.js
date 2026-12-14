@@ -17,6 +17,7 @@ const {
   getClaims,
   getClaimById,
   recordDispatcherClaimCall,
+  supplementDispatcherClaim,
   sendIncidentDecisionEmail
 } = require('./incidentClaimController');
 
@@ -34,5 +35,6 @@ module.exports = {
   getClaims,
   getClaimById,
   recordDispatcherClaimCall,
+  supplementDispatcherClaim,
   getApprovals: getClaims
 };

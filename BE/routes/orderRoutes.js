@@ -8,6 +8,7 @@ const {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
@@ -166,7 +167,8 @@ router.patch('/:id/confirm', ...requireDispatcherOrAdmin, confirmOrder);
 // 11. Gán xe & lập chuyến (chuyển sang ASSIGNED)
 router.post('/:id/assign', ...requireDispatcherOrAdmin, assignTrip);
 
-// 12. Hủy đơn hàng (chuyển sang CANCELLED)
+// 12. Hủy đơn hàng (chuyển sang CANCELLED) & gợi ý phí hủy (BUG-SYS-51)
+router.get('/:id/cancellation-fee-suggestion', ...requireDispatcherOrAdmin, getCancellationFeeSuggestion);
 router.post('/:id/cancel', ...requireDispatcherOrAdmin, cancelOrder);
 
 // 13b. Tách đơn hàng lớn thành nhiều đơn con cho các xe nhỏ

@@ -306,10 +306,28 @@ const recordDispatcherClaimCall = async (req, res) => {
   }
 };
 
+const supplementDispatcherClaim = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const dispatcherId = req.user?.id || 1;
+    const claim = await claimService.supplementDispatcherClaim(id, req.body || {}, dispatcherId);
+    return res.json({
+      message: `Đã bổ sung chứng từ/hồ sơ cho yêu cầu bồi thường ${claim.claim_code}.`,
+      claim
+    });
+  } catch (error) {
+    console.error('supplementDispatcherClaim Error:', error);
+    return res.status(error.statusCode || 500).json({
+      message: error.message || 'Lỗi khi bổ sung chứng từ cho yêu cầu bồi thường'
+    });
+  }
+};
+
 module.exports = {
   createDispatcherClaim,
   getClaims,
   getClaimById,
   recordDispatcherClaimCall,
+  supplementDispatcherClaim,
   sendIncidentDecisionEmail
 };

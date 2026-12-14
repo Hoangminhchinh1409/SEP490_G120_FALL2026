@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Modal, Button, Input, InputNumber, Alert, Tag, Radio, message } from 'antd';
 import { DollarSign, XCircle, ShieldCheck, Truck } from 'lucide-react';
+import { orderApi } from '../../../api/orderApi';
 
 const COMMON_CANCEL_REASONS = [
   'Khách hàng thay đổi kế hoạch sản xuất / dời ngày xuất hàng',
@@ -47,16 +48,34 @@ function CancelOrderModalContent({ open, order, onCancel, onConfirmCancel }) {
   // - Đơn đã xếp xe / tài xế đã nhận chuyến nhưng chưa bốc hàng -> Tính tiền công tài xế / công đoạn
   const isAssigned = ['ASSIGNED', 'READY_FOR_PLANNING', 'ACCEPTED'].includes(order?.status);
 
-  const defaultDriverFee = 500000; // Tiền công điều xe & tài xế đến lấy hàng
+  const [feeSuggestion, setFeeSuggestion] = useState(null);
+  const defaultDriverFee = feeSuggestion?.suggested_fee ?? 500000;
 
   const [selectedTier, setSelectedTier] = useState(
     isFreeCancel ? 'TIER_0': 'DRIVER_LABOR'
   );
   const [customFee, setCustomFee] = useState(
-    isFreeCancel ? 0: defaultDriverFee
+    isFreeCancel ? 0: 500000
   );
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const targetId = order?.id || order?.order_id;
+    if (!targetId || isLoadedOrDelivered) return;
+    orderApi
+      .getCancellationFeeSuggestion(targetId)
+      .then((res) => {
+        if (!active || !res) return;
+        setFeeSuggestion(res);
+        if (!isFreeCancel && Number.isFinite(Number(res.suggested_fee))) {
+          setCustomFee(Number(res.suggested_fee));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [order?.id, order?.order_id, isFreeCancel, isLoadedOrDelivered]);
 
   const handleTierChange = (e) => {
     const tier = e.target.value;

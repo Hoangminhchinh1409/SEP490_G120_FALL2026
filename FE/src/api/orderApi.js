@@ -140,6 +140,11 @@ export const orderApi = {
     }
   },
 
+  // 7a. Gợi ý phí hủy đơn từ BE (BUG-SYS-51)
+  getCancellationFeeSuggestion: async (orderId) => {
+    return fetchWithoutAuth(`/orders/${orderId}/cancellation-fee-suggestion`);
+  },
+
   // 7. Hủy đơn hàng (chuyển sang CANCELLED)
   cancelOrder: async (orderId, { cancellation_reason, cancellation_fee }) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/cancel`, {
