@@ -2,6 +2,9 @@ const EventEmitter = require("events");
 const pool = require("../config/db");
 const prisma = require("../config/prisma");
 
+// Số điểm GPS tối đa giữ lại trong bộ nhớ khi ghi DB thất bại liên tiếp
+const GPS_BUFFER_MAX_RETAINED = 20000;
+
 /**
  * Distributed Background Queue & In-Memory Fallback Adapter
  *
@@ -222,7 +225,15 @@ class BackgroundQueueAdapter extends EventEmitter {
         })),
       });
     } catch (err) {
-      console.warn(`[QueueAdapter:GPS] Ngoại lệ khi ghi lô GPS:`, err.message);
+      // Giữ lại các điểm chưa ghi để thử lại ở lần xả sau (không làm mất lộ trình khi DB chập chờn).
+      // Chặn trên để bộ nhớ không phình mãi khi DB mất lâu: bỏ các điểm cũ nhất trước.
+      const merged = [...batch, ...this.gpsBuffer];
+      const dropped = Math.max(0, merged.length - GPS_BUFFER_MAX_RETAINED);
+      this.gpsBuffer = dropped > 0 ? merged.slice(dropped) : merged;
+      console.warn(
+        `[QueueAdapter:GPS] Ngoại lệ khi ghi lô GPS, giữ ${batch.length - Math.min(dropped, batch.length)} điểm để thử lại:`,
+        err.message
+      );
     }
   }
 

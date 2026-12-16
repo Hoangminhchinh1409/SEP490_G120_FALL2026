@@ -17,6 +17,9 @@ const DANGEROUS_CARGO_KEYWORDS = [
   'explosive', 'explosives', 'fireworks', 'radioactive', 'hazmat', 'dangerous goods', 'flammable', 'gasoline', 'petrol', 'diesel'
 ];
 
+// Cụm từ hàng thường chứa chữ trùng từ khoá nguy hiểm (VD "xăng-đan" là dép, không phải xăng): bỏ đi trước khi so khớp.
+const SAFE_CARGO_PHRASES = ['xang dan'];
+
 /** Bỏ dấu, chữ thường, chỉ giữ chữ và số cách nhau một khoảng trắng. */
 const foldCargoText = (value) =>
   String(value ?? '')
@@ -29,9 +32,12 @@ const foldCargoText = (value) =>
 
 /** true nếu chữ có chứa trọn một cụm từ hàng nguy hiểm. */
 const isDangerousCargoText = (value) => {
-  const padded = ` ${foldCargoText(value)} `;
+  let padded = ` ${foldCargoText(value)} `;
   if (padded.trim() === '') return false;
+  SAFE_CARGO_PHRASES.forEach((phrase) => {
+    padded = padded.split(` ${phrase} `).join('  ');
+  });
   return DANGEROUS_CARGO_KEYWORDS.some((keyword) => padded.includes(` ${keyword} `));
 };
 
-module.exports = { DANGEROUS_CARGO_KEYWORDS, foldCargoText, isDangerousCargoText };
+module.exports = { DANGEROUS_CARGO_KEYWORDS, SAFE_CARGO_PHRASES, foldCargoText, isDangerousCargoText };

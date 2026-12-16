@@ -552,6 +552,11 @@ const VALID_SETTING_SPECS = {
     job_claim_autoclose_days: {
         validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 90,
         error: "job_claim_autoclose_days must be an integer between 1 and 90 days"
+    },
+    // Số ngày báo trước khi đăng kiểm / bảo hiểm xe / GPLX hết hạn (job khoá xe hết hạn & cảnh báo)
+    expiry_warning_days: {
+        validate: (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 180,
+        error: "Số ngày cảnh báo trước khi giấy tờ hết hạn phải là số nguyên từ 1 đến 180."
     }
 };
 

@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const { serializePrisma, toBigInt, toNum } = require('../utils/prismaHelper');
+const { stripInternalTags } = require('../utils/notificationText');
 
 const mapNotification = (n) => {
   if (!n) return null;
@@ -7,6 +8,7 @@ const mapNotification = (n) => {
   return {
     ...serialized,
     id: toNum(serialized.id),
+    message: stripInternalTags(serialized.message),
     user_account_id: toNum(serialized.user_account_id),
     target_id: toNum(serialized.target_id)
   };

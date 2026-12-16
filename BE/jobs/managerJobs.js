@@ -59,11 +59,15 @@ const addDaysToDateStr = (dateStr, days) => {
   return d.toISOString().split('T')[0];
 };
 
+const DEFAULT_EXPIRY_WARNING_DAYS = 30;
+
 const runJob06_AutoLockExpiredTrucks = async () => {
   try {
     const todayStr = getTodayGMT7Str();
     const todayDate = new Date(`${todayStr}T00:00:00.000Z`);
-    const reminderCutoffDate = new Date(`${addDaysToDateStr(todayStr, 30)}T23:59:59.999Z`);
+    // Số ngày báo trước do Admin cài đặt (mặc định 30 ngày)
+    const warningDays = await readNumericSetting('expiry_warning_days', DEFAULT_EXPIRY_WARNING_DAYS);
+    const reminderCutoffDate = new Date(`${addDaysToDateStr(todayStr, warningDays)}T23:59:59.999Z`);
 
     // 1. Khóa các xe hết hạn đăng kiểm (không khóa xe đang chạy chuyến ON_TRIP/IN_TRANSIT/IN_PROGRESS)
     const expiredTrucks = await prisma.trucks.findMany({

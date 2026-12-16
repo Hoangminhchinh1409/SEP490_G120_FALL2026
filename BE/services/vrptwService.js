@@ -310,7 +310,8 @@ const solveVRPTW = ({
       if (continuousDrivingMinutes >= 220) {
         const restArrivalMins = currentMinutes;
         currentMinutes += 15;
-        continuousDrivingMinutes = 0;
+        // Nghỉ trước chặng này, nên thời gian lái của chặng vẫn tính cho lượt lái mới sau khi nghỉ
+        continuousDrivingMinutes = bestDriveMins;
         restStopsCount += 1;
         orderedStops.push({
           id: `rest-${restStopsCount}`,
