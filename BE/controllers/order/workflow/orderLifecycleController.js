@@ -648,7 +648,7 @@ const getCancellationFeeSuggestion = async (req, res) => {
       include: {
         customers: {
           include: {
-            contracts: {
+            transport_contracts: {
               where: { status: { in: ["ACTIVE", "Active"] } },
               orderBy: { id: "desc" },
               take: 1,
@@ -666,7 +666,7 @@ const getCancellationFeeSuggestion = async (req, res) => {
       .trim()
       .toUpperCase()
       .replace(/\s+/g, "_");
-    const activeContract = order.customers?.contracts?.[0] || null;
+    const activeContract = order.customers?.transport_contracts?.[0] || null;
     const defaultCallOutFee = 500000;
     const storagePerDay = 200000;
 
