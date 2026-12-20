@@ -38,6 +38,11 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     );
   });
 
+  // Chống ghi đè danh mục vừa sửa bằng dữ liệu cũ từ lượt tải nền (polling 15s):
+  // - pendingSaves > 0: đang lưu danh mục, bỏ qua mọi bản đơn từ server.
+  // - lastSavedAtMs: mốc updated_at server trả về sau lần lưu gần nhất; bản đơn cũ hơn bị bỏ qua.
+  const [docSyncGuard, setDocSyncGuard] = useState({ pendingSaves: 0, lastSavedAtMs: 0 });
+
   const [prevOrderDocsState, setPrevOrderDocsState] = useState({
     docs: order.documents,
     uploadedAt: order.web_workflow?.docs_uploaded_at
@@ -50,10 +55,49 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
       docs: order.documents,
       uploadedAt: order.web_workflow?.docs_uploaded_at
     });
-    if (Array.isArray(order.documents) && order.documents.length > 0) {
+    const incomingUpdatedMs = Date.parse(order.updated_at || '') || 0;
+    const isStaleSnapshot =
+      docSyncGuard.pendingSaves > 0 ||
+      (docSyncGuard.lastSavedAtMs > 0 &&
+        incomingUpdatedMs > 0 &&
+        incomingUpdatedMs < docSyncGuard.lastSavedAtMs);
+    if (!isStaleSnapshot && Array.isArray(order.documents) && order.documents.length > 0) {
       setDocuments(order.documents);
     }
   }
+
+  // Lưu danh mục chứng từ lên server, đồng bộ lại đơn ở màn cha; lỗi thì hoàn tác.
+  const persistDocumentList = async (nextDocs, previousDocs, successText) => {
+    setDocuments(nextDocs);
+    setDocSyncGuard((g) => ({ ...g, pendingSaves: g.pendingSaves + 1 }));
+    try {
+      const res = await orderApi.uploadOrderDocuments(order.id || order.order_id, nextDocs);
+      const savedDocs = Array.isArray(res?.documents) ? res.documents : nextDocs;
+      const savedUpdatedAt = res?.order?.updated_at || new Date().toISOString();
+      setDocuments(savedDocs);
+      setDocSyncGuard((g) => ({
+        pendingSaves: Math.max(0, g.pendingSaves - 1),
+        lastSavedAtMs: Date.parse(savedUpdatedAt) || Date.now()
+      }));
+      onUpdateOrder?.({
+        ...order,
+        updated_at: savedUpdatedAt,
+        documents: savedDocs,
+        web_workflow: res?.web_workflow || {
+          ...(order.web_workflow || {}),
+          documents: savedDocs
+        }
+      });
+      if (successText) message.success(successText);
+      return true;
+    } catch (err) {
+      console.error('Lưu danh mục chứng từ thất bại:', err);
+      setDocuments(previousDocs);
+      setDocSyncGuard((g) => ({ ...g, pendingSaves: Math.max(0, g.pendingSaves - 1) }));
+      message.error(err?.message || 'Không lưu được danh mục chứng từ, vui lòng thử lại.');
+      return false;
+    }
+  };
 
   const [newDocName, setNewDocName] = useState('');
   const [selectedSpecializedDoc, setSelectedSpecializedDoc] = useState('');
@@ -367,38 +411,72 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
       categoryName: catName
     };
 
+    const previous = documents;
     const updated = [...documents, newDoc];
-    setDocuments(updated);
     setNewDocName('');
     setSelectedSpecializedDoc('');
-    orderApi.uploadOrderDocuments(order.id || order.order_id, updated).catch(() => {});
-    message.success(`Đã thêm mục chứng từ mới: "${newDoc.name}"`);
+    persistDocumentList(updated, previous, `Đã thêm mục chứng từ mới: "${newDoc.name}"`);
   };
 
   const handleApplyAssistantRecommendations = (recommendedList) => {
-    const updated = recommendedList.map((rec) => {
+    const previous = documents;
+    const hasFile = (d) => d && d.file && d.file !== 'Chờ tải lên';
+    const usedExistingKeys = new Set();
+
+    const merged = recommendedList.map((rec) => {
       const exist = documents.find((p) => p.name === rec.name);
-      if (exist && exist.file !== 'Chờ tải lên') {
-        return {
-          ...rec,
-          file: exist.file,
-          size: exist.size,
-          uploadDate: exist.uploadDate,
-          status: exist.status
-        };
-      }
-      return rec;
+      if (!hasFile(exist) || usedExistingKeys.has(exist.key)) return { doc: rec, fromExisting: false };
+      usedExistingKeys.add(exist.key);
+      // Giữ nguyên key + tệp đã tải để không mất file và không vi phạm khóa chứng từ đã duyệt.
+      return { fromExisting: true, doc: {
+        ...rec,
+        key: exist.key,
+        file: exist.file,
+        file_url: exist.file_url,
+        file_data: exist.file_data,
+        size: exist.size,
+        uploadDate: exist.uploadDate,
+        status: exist.status,
+        reject_reason: exist.reject_reason ?? null
+      } };
     });
-    setDocuments(updated);
-    orderApi.uploadOrderDocuments(order.id || order.order_id, updated).catch(() => {});
-    message.success('Đã cập nhật danh mục chứng từ từ Trợ lý AI!');
+
+    // Chứng từ đã có tệp nhưng không nằm trong gợi ý mới: giữ lại, không xóa ngầm.
+    const keptUploaded = documents
+      .filter((d) => hasFile(d) && !usedExistingKeys.has(d.key))
+      .map((d) => ({ doc: d, fromExisting: true }));
+
+    // Bảo đảm key duy nhất: key của chứng từ cũ luôn giữ nguyên,
+    // mục gợi ý mới trùng key thì được đổi key.
+    const entries = [...merged, ...keptUploaded];
+    const reservedKeys = new Set(entries.filter((e) => e.fromExisting).map((e) => e.doc.key));
+    const seen = new Set(reservedKeys);
+    const updated = entries.map(({ doc, fromExisting }, idx) => {
+      if (fromExisting) return doc;
+      const baseKey = doc.key || 'doc-ai';
+      let key = baseKey;
+      let n = idx + 1;
+      while (seen.has(key)) {
+        key = `${baseKey}-${n}`;
+        n += 1;
+      }
+      seen.add(key);
+      return key === doc.key ? doc : { ...doc, key };
+    });
+
+    persistDocumentList(updated, previous, 'Đã cập nhật danh mục chứng từ từ Trợ lý AI!');
   };
 
   const handleDeleteCustomDoc = (docKey) => {
+    const target = documents.find((d) => d.key === docKey);
+    if (!target) return;
+    if (String(target.status || '').toUpperCase() === 'APPROVED') {
+      message.warning(`Chứng từ "${target.name}" đã được duyệt, không thể xóa.`);
+      return;
+    }
+    const previous = documents;
     const updated = documents.filter((d) => d.key !== docKey);
-    setDocuments(updated);
-    orderApi.uploadOrderDocuments(order.id || order.order_id, updated).catch(() => {});
-    message.info('Đã xóa mục chứng từ.');
+    persistDocumentList(updated, previous, 'Đã xóa mục chứng từ.');
   };
 
   // 5. Xác nhận toàn bộ chứng từ

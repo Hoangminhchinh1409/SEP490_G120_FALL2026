@@ -431,6 +431,8 @@ const getAllOrders = async (req, res) => {
         id: order.id,
         order_id: order.order_code,
         order_code: order.order_code,
+        // FE dùng để bỏ qua bản đơn cũ (polling) khi vừa lưu danh mục chứng từ
+        updated_at: order.updated_at || null,
         customer: order.customer?.company_name || "Khách hàng",
         customer_phone: order.customer?.phone || order.receiver_phone || "",
         customer_email:

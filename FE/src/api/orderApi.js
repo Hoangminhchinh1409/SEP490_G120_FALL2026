@@ -29,7 +29,8 @@ export const orderApi = {
       return cached.orders;
     }
 
-    if (inFlightOrdersRequests.has(cacheKey)) {
+    // force = cần dữ liệu mới sau khi vừa ghi: không dùng lại request đã bắt đầu trước đó (có thể là bản cũ).
+    if (!force && inFlightOrdersRequests.has(cacheKey)) {
       return inFlightOrdersRequests.get(cacheKey);
     }
 
@@ -47,7 +48,9 @@ export const orderApi = {
         }
         throw error;
       } finally {
-        inFlightOrdersRequests.delete(cacheKey);
+        if (inFlightOrdersRequests.get(cacheKey) === requestPromise) {
+          inFlightOrdersRequests.delete(cacheKey);
+        }
       }
     })();
 
@@ -418,6 +421,7 @@ export const orderApi = {
         method: 'POST',
         body: JSON.stringify(payload)
       });
+      invalidateOrdersCache();
       return data;
     } catch (error) {
       console.error('orderApi.uploadOrderDocuments Error:', error);
