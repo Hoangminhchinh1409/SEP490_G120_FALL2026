@@ -58,6 +58,7 @@ const {
 } = require('./orderWorkflowController');
 
 const {
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse
 } = require('./orderExtraFeeWarehouseController');
@@ -106,6 +107,7 @@ module.exports = {
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
   recordDispatcherExtraFee,
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse
 };

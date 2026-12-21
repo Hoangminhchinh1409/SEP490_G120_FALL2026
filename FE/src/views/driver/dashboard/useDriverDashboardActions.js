@@ -160,19 +160,20 @@ export function useDriverDashboardActions({
         });
 
         if (res.suggestedWaitingFee && res.suggestedWaitingFee > 0) {
+          const billableMins = res.billableWaitingMinutes || res.waitingMinutes || 0;
           message.warning(
-            `Thời gian chờ ${res.waitingMinutes}p vượt hạn mức (${res.freeWaitingMinutes}p). Gợi ý phụ phí chờ: ${res.suggestedWaitingFee.toLocaleString("vi-VN")} đ`,
+            `Thời gian chờ sau 17:00 là ${billableMins} phút. Gợi ý phí chờ theo hợp đồng: ${res.suggestedWaitingFee.toLocaleString("vi-VN")} đ`,
           );
-          setFeeType("Bốc xếp thêm");
+          setFeeType("WAITING");
           setFeeAmount(res.suggestedWaitingFee);
           setFeeReason(
-            `Phí chờ bốc dỡ quá hạn ${res.waitingMinutes} phút tại điểm dừng #${currentStop?.sequence || ""}`,
+            `Phí chờ ngoài giờ sau 17:00 (${billableMins} phút) tại điểm dừng #${currentStop?.sequence || ""}`,
           );
           setActiveStopTarget(currentStop);
           setExtraFeeModalOpen(true);
         } else {
           message.success(
-            `Đã bắt đầu bốc/dỡ hàng. Thời gian chờ: ${res.waitingMinutes || 0} phút.`,
+            `Đã bắt đầu bốc/dỡ hàng. Thời gian chờ: ${res.waitingMinutes || 0} phút (trong khung miễn phí đến 17:00).`,
           );
         }
         await fetchDashboardData();
@@ -515,16 +516,23 @@ export function useDriverDashboardActions({
           stopId: activeStopTarget.id,
           payload,
         });
-        message.info("Đã lưu báo cáo khách không nhận hàng (Ngoại tuyến).");
+        message.info("Đã lưu báo cáo chờ giao tại kho khách (Ngoại tuyến).");
         patchTripState(
           targetTrip.id,
           (t) => ({
             ...t,
             stops: (t.stops || []).map((s) =>
-              s.id === activeStopTarget.id ? { ...s, status: "Done" } : s,
+              s.id === activeStopTarget.id
+                ? { ...s, order: s.order ? { ...s.order, status: "DELIVERY_WAITING" } : s.order }
+                : s,
             ),
           }),
-          { ...activeStopTarget, status: "Done" },
+          {
+            ...activeStopTarget,
+            order: activeStopTarget.order
+              ? { ...activeStopTarget.order, status: "DELIVERY_WAITING" }
+              : activeStopTarget.order,
+          },
         );
       } else {
         const res = await driverApi.reportCustomerRefusal(
@@ -532,16 +540,25 @@ export function useDriverDashboardActions({
           activeStopTarget.id,
           payload,
         );
-        message.success(res.message || "Đã ghi nhận khách không nhận hàng.");
+        message.success(
+          res.message || "Đã ghi nhận xe chờ giao tại kho khách và thông báo Điều phối viên.",
+        );
         patchTripState(
           targetTrip.id,
           (t) => ({
             ...t,
             stops: (t.stops || []).map((s) =>
-              s.id === activeStopTarget.id ? { ...s, status: "Done" } : s,
+              s.id === activeStopTarget.id
+                ? { ...s, order: s.order ? { ...s.order, status: "DELIVERY_WAITING" } : s.order }
+                : s,
             ),
           }),
-          { ...activeStopTarget, status: "Done" },
+          {
+            ...activeStopTarget,
+            order: activeStopTarget.order
+              ? { ...activeStopTarget.order, status: "DELIVERY_WAITING" }
+              : activeStopTarget.order,
+          },
         );
         await fetchDashboardData();
       }

@@ -187,7 +187,13 @@ export const orderApi = {
     return data;
   },
 
-  // 8b.1 Chuyển đơn sang Tắc thông quan / Lưu kho chờ bổ sung chứng từ (+ tùy chọn rút xe về & ghi nhận phụ phí)
+  // 8b.0 Lấy gợi ý phí chờ xe sau 17:00 theo hợp đồng khách hàng
+  getWaitingFeeEstimate: async (orderId) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/waiting-fee-estimate`);
+    return data;
+  },
+
+  // 8b.1 Chuyển đơn sang Chờ thông quan (xe & tài xế chờ tại điểm lấy hàng)
   putOrderOnCustomsHold: async (orderId, payload = {}) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/customs-hold`, {
       method: 'POST',
@@ -196,7 +202,7 @@ export const orderApi = {
     return data;
   },
 
-  // 8b.2 Tiếp tục đơn sau khi thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới)
+  // 8b.2 Tiếp tục đơn từ Chờ thông quan / Chờ giao tại kho khách hoặc ghi nhận phụ phí chờ & phụ cấp tài xế
   resumeOrderFromHold: async (orderId, payload = {}) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/resume-from-hold`, {
       method: 'POST',

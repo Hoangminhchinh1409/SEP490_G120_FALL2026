@@ -212,11 +212,11 @@ export default function DriverDashboard() {
   const stops = trip?.stops || [];
   const truck = trip?.truck;
 
-  // Tự động đồng bộ mỗi 6 giây khi tài xế đang chờ Điều phối mở khóa thông quan hoặc chỉ định Kho ALS trả hàng
+  // Tự động đồng bộ mỗi 6 giây khi tài xế đang chờ Điều phối mở khóa thông quan hoặc báo khách sẵn sàng nhận hàng
   const isWaitingForDispatcherAction =
     Boolean(trip && trip.status !== "Completed") &&
     (currentStop?.status === "Done" ||
-      ["CUSTOMS_HOLD", "DELIVERED_EXCEPTION"].includes(
+      ["CUSTOMS_HOLD", "DELIVERY_WAITING", "DELIVERED_EXCEPTION"].includes(
         String(currentStop?.order?.status || "").trim().toUpperCase(),
       ));
 
@@ -587,7 +587,7 @@ export default function DriverDashboard() {
       >
         <div className="space-y-3 py-2 text-xs text-slate-800">
           <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 font-medium">
-            Hệ thống sẽ tạm giữ đơn hàng ở trạng thái <b>Chờ thông quan</b> và gửi thông báo khẩn cho Điều phối viên để liên hệ khách bổ sung chứng từ.
+            Xe và tài xế sẽ <b>chờ tại điểm lấy hàng</b> cho đến khi hoàn tất thông quan (miễn phí chờ đến <b>17:00</b> cùng ngày; sau 17:00 tính phí chờ theo hợp đồng &amp; phụ cấp tài xế). Điều phối viên sẽ nhận thông báo ngay để liên hệ khách bổ sung chứng từ.
           </div>
           <div>
             <label className="font-bold text-slate-900 block mb-1">

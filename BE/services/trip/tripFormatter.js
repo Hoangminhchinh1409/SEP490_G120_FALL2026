@@ -551,6 +551,32 @@ const formatTrip = (trip) => {
           .replace(/[^A-Z0-9]+/g, "_") === "DELIVERED_EXCEPTION" &&
         !o.is_closed,
     ),
+    delivery_waiting_orders: uniqueOrders
+      .filter(
+        (o) =>
+          String(o.status || "")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_") === "DELIVERY_WAITING",
+      )
+      .map((o) => {
+        const dropStop = sortedStops.find(
+          (st) =>
+            Number(st.order_id) === Number(o.id) &&
+            !["PICKUP", "ORIGIN", "LẤY HÀNG"].includes(
+              String(st.stop_type || "").toUpperCase(),
+            ),
+        );
+        return {
+          id: o.id,
+          order_code: o.order_code,
+          order_type: o.order_type || "Import",
+          is_closed: Boolean(o.is_closed),
+          refusal_reason: o.refusal_reason || null,
+          refusal_photo: o.refusal_photo || null,
+          actual_arrival: dropStop?.actual_arrival || null,
+          stop_id: dropStop?.id || null,
+        };
+      }),
     refused_orders: uniqueOrders
       .filter(
         (o) =>

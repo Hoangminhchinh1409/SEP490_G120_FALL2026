@@ -139,10 +139,8 @@ export default function OrderOverviewTab({
     }
   };
 
-  const isRefusalOrder =
-    order.status === 'DELIVERED_EXCEPTION' ||
-    order.status === 'STORED_IN_WAREHOUSE' ||
-    (order.status === 'CLOSED' && Boolean(order.refusal_reason));
+  const isDeliveryWaitingOrder = order.status === 'DELIVERY_WAITING';
+  const isRefusalOrder = isDeliveryWaitingOrder;
 
   useEffect(() => {
     if (isRefusalOrder) {
@@ -297,122 +295,50 @@ export default function OrderOverviewTab({
         </div>
       )}
 
-      {/* Banner Xử lý Ngoại lệ: Khách hàng không nhận hàng */}
-      {isRefusalOrder && (
-        <div className="p-4 rounded-xl border-2 border-red-300 bg-gradient-to-r from-red-50 via-orange-50 to-amber-50 space-y-3 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-red-200 pb-2.5">
+      {/* Banner Xe đang chờ giao tại kho khách (DELIVERY_WAITING) */}
+      {isDeliveryWaitingOrder && (
+        <div className="p-4 rounded-xl border-2 border-orange-300 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 space-y-3 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-orange-200 pb-2.5">
             <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-red-100 text-red-600">
+              <div className="p-2 rounded-lg bg-orange-100 text-orange-700">
                 <Ban size={18} />
               </div>
               <div>
-                <h4 className="font-bold text-red-900 text-sm m-0">
-                  Khách không nhận hàng của đơn {order.order_id}. Hãy điều tài xế về kho ALS.
+                <h4 className="font-bold text-orange-950 text-sm m-0">
+                  Xe đang lưu chờ giao tại kho khách — Đơn {order.order_id}
                 </h4>
-                <p className="text-xs text-red-700 m-0 mt-0.5">
-                  Đơn hàng bị từ chối cần được điều hướng về Kho ALS lưu giữ để hạ hàng và đóng đơn.
+                <p className="text-xs text-orange-800 m-0 mt-0.5">
+                  Để xe chờ tại kho khách đến khi khách nhận hàng xong (miễn phí chờ đến 17:00; sau 17:00 tính phí chờ theo hợp đồng &amp; phụ cấp tài xế nghỉ gần đó).
                 </p>
               </div>
             </div>
-            <Tag color={order.is_closed || order.status === 'CLOSED' ? 'green' : 'error'} className="font-bold text-xs px-3 py-1 rounded-full m-0 self-start sm:self-center">
-              {order.is_closed || order.status === 'CLOSED'
-                ? 'ĐÃ HẠ KHO ALS & ĐÓNG ĐƠN'
-                : order.redirected_to_warehouse
-                  ? 'ĐANG HOÀN VỀ KHO ALS'
-                  : 'CHỜ ĐIỀU VỀ KHO ALS'}
+            <Tag color="orange" className="font-bold text-xs px-3 py-1 rounded-full m-0 self-start sm:self-center">
+              CHỜ GIAO TẠI KHO KHÁCH
             </Tag>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="md:col-span-2 bg-white/90 p-3 rounded-lg border border-red-100 space-y-2">
+            <div className="md:col-span-2 bg-white/90 p-3 rounded-lg border border-orange-100 space-y-2">
               <div>
-                <span className="text-gray-500 font-semibold">Lý do khách từ chối nhận hàng:</span>
-                <p className="font-bold text-red-700 text-sm mt-0.5 mb-0">
-                  {order.refusal_reason || 'Người nhận tại điểm giao từ chối tiếp nhận lô hàng'}
+                <span className="text-gray-500 font-semibold">Lý do khách chưa nhận được hàng:</span>
+                <p className="font-bold text-orange-800 text-sm mt-0.5 mb-0">
+                  {order.delivery_waiting_reason || order.refusal_reason || 'Khách chưa thể nhận hàng ngay — xe đang chờ tại kho khách'}
                 </p>
               </div>
-              {order.warehouse_name && (
-                <div className="pt-1 border-t border-gray-100 flex items-center gap-1.5 text-amber-800">
-                  <Warehouse size={14} className="text-amber-600 shrink-0" />
-                  <span>
-                    Kho ALS tiếp nhận lưu giữ: <b>{order.warehouse_name}</b>
-                  </span>
-                </div>
-              )}
-
-              {!(order.is_closed || order.status === 'CLOSED') ? (
-                order.status === 'STORED_IN_WAREHOUSE' ? (
-                  <div className="pt-2 border-t border-emerald-200 space-y-2">
-                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
-                      ✓ Tài xế đã hạ hàng lưu giữ an toàn tại <b>{order.warehouse_name || 'Kho ALS'}</b>. Vui lòng chuyển sang tab <b>Thông quan / Lưu kho &amp; Giao lại</b> để lên lịch giao lại (xe mới, tài xế mới).
-                    </div>
-                    {!readOnly && (
-                      <Button
-                        size="small"
-                        danger
-                        loading={redirectLoading}
-                        onClick={() => handleRedirectOrCloseRefusedOrder(true)}
-                        className="text-xs font-semibold"
-                      >
-                        Đóng đơn (Khách không giao lại)
-                      </Button>
-                    )}
-                  </div>
-                ) : order.redirected_to_warehouse ? (
-                  <div className="pt-2 border-t border-amber-200">
-                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-medium">
-                      ✓ Đã phát lệnh điều tài xế chở hàng về <b>{order.warehouse_name || 'Kho ALS'}</b>. Đang chờ tài xế đến kho dỡ hàng và chụp ảnh minh chứng để chuyển sang bước lên lịch giao lại.
-                    </div>
-                  </div>
-                ) : !readOnly ? (
-                  <div className="pt-2 border-t border-red-100 space-y-2.5">
-                    <label className="font-bold text-gray-800 block">
-                      Chọn Kho ALS nhận hàng hoàn trả / lưu giữ:
-                    </label>
-                    <Select
-                      value={selectedAlsWarehouse}
-                      onChange={setSelectedAlsWarehouse}
-                      className="w-full"
-                      options={alsWarehouses.map((w) => ({
-                        value: w.name,
-                        label: `${w.name}${w.address ? ` — ${w.address}` : ''}`
-                      }))}
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="primary"
-                        loading={redirectLoading}
-                        onClick={() => handleRedirectOrCloseRefusedOrder(false)}
-                        className="bg-amber-600 hover:bg-amber-700 border-none font-bold text-xs"
-                      >
-                        Điều tài xế về Kho ALS
-                      </Button>
-                    </div>
-                    <p className="text-[11px] text-gray-500 italic m-0">
-                      * Bấm <b>&quot;Điều tài xế về Kho ALS&quot;</b> để tự động gửi lệnh và chèn điểm dừng trả hàng về kho xuống ứng dụng Tài xế. Sau khi tài xế chạy về kho, dỡ hàng và chụp ảnh minh chứng, đơn sẽ chuyển sang trạng thái <b>Đang lưu kho ALS</b> để lên lịch giao lại.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="pt-2 border-t border-red-100 text-xs text-gray-500 italic">
-                    Chế độ chỉ xem — Không thể điều hướng kho hoặc đóng đơn.
-                  </div>
-                )
-              ) : (
-                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
-                  ✓ Hàng hóa đã được dỡ xuống lưu giữ an toàn tại <b>{order.warehouse_name || 'Kho ALS'}</b>. Đơn vận chuyển đã đóng và chuyến xe đã được giải phóng. Phí lưu kho phát sinh được tính cho khách theo ngày lưu kho thực tế.
-                </div>
-              )}
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                Vui lòng chuyển sang tab <b>Chờ giao tại kho khách</b> để xem gợi ý phí chờ sau 17:00 theo hợp đồng, nhập phụ cấp tài xế nghỉ gần kho khách và báo tài xế dỡ hàng khi khách sẵn sàng.
+              </div>
             </div>
 
-            <div className="bg-white/90 p-3 rounded-lg border border-red-100 flex flex-col items-center justify-center text-center">
+            <div className="bg-white/90 p-3 rounded-lg border border-orange-100 flex flex-col items-center justify-center text-center">
               <span className="font-semibold text-gray-700 mb-1.5 block">
-                Ảnh hiện trường từ chối nhận
+                Ảnh hiện trường tại kho khách
               </span>
               {order.refusal_photo ? (
                 <img
                   src={order.refusal_photo}
-                  alt="Ảnh hàng bị từ chối"
-                  className="w-full h-28 object-cover rounded-lg border border-red-200 cursor-pointer hover:opacity-90"
+                  alt="Ảnh xe chờ giao tại kho khách"
+                  className="w-full h-28 object-cover rounded-lg border border-orange-200 cursor-pointer hover:opacity-90"
                   onClick={() => window.open(order.refusal_photo, '_blank')}
                 />
               ) : (

@@ -15,6 +15,7 @@ const {
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
   recordDispatcherExtraFee,
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse,
   getOrderByToken,
@@ -180,10 +181,13 @@ router.post('/:id/close', ...requireDispatcherOrAdmin, closeOrder);
 // 14. Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn ngoại lệ (Chỉ Điều phối viên / Quản trị)
 router.post('/:id/redirect-warehouse', ...requireDispatcherOrAdmin, redirectOrderToAlsWarehouse);
 
-// 15. Chuyển đơn sang Tắc thông quan / Lưu kho chờ chứng từ (+ tùy chọn rút xe về, phí chờ/lưu kho + gửi Gmail)
+// 15. Lấy gợi ý phí chờ xe sau 17:00 theo hợp đồng khách hàng
+router.get('/:id/waiting-fee-estimate', ...requireDispatcherOrAdmin, getWaitingFeeEstimate);
+
+// 15b. Chuyển đơn sang Chờ thông quan (xe & tài xế chờ tại điểm lấy hàng)
 router.post('/:id/customs-hold', ...requireDispatcherOrAdmin, putOrderOnCustomsHold);
 
-// 16. Xác nhận thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới + gửi Gmail phụ phí)
+// 16. Xử lý tiếp tục đơn từ Chờ thông quan / Chờ giao tại kho khách hoặc ghi nhận phụ phí chờ & phụ cấp tài xế
 router.post('/:id/resume-from-hold', ...requireDispatcherOrAdmin, resumeOrderFromHoldOrWarehouse);
 
 // 15. Điều phối viên cập nhật trạng thái đơn giao Vendor thủ công (BF-02 / BF-03)

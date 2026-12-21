@@ -242,14 +242,14 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
   }
 
   if (!reason || !reason.trim()) {
-    const error = new Error("Vui lòng nhập lý do khách từ chối nhận hàng");
+    const error = new Error("Vui lòng nhập lý do khách chưa nhận được hàng");
     error.statusCode = 400;
     throw error;
   }
 
   if (!cargo_photo || !cargo_photo.trim()) {
     const error = new Error(
-      "Vui lòng chụp ảnh hiện trường hàng hóa bị từ chối",
+      "Vui lòng chụp ảnh hiện trường xe/hàng đang chờ tại kho khách",
     );
     error.statusCode = 400;
     throw error;
@@ -281,7 +281,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
     `nexlog/trips/${tripId}/refusal`,
   );
 
-  // 1. BR-22: Ghi nhận lý do & ảnh từ chối, giữ đơn ở trạng thái IN_TRANSIT chờ điều về kho ALS
+  // 1. Ghi nhận lý do & ảnh hiện trường, chuyển đơn sang DELIVERY_WAITING (xe chờ tại kho khách cho tới khi giao xong)
   const fullReason =
     note && note.trim()
       ? `${reason.trim()} - Ghi chú: ${note.trim()}`
@@ -292,30 +292,51 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
     changedBy: userId,
   });
 
-  // 2. Cập nhật điểm dừng sang Done (ghi nhận kết quả Refused trong event/payload)
-  await driverModel.updateTripStop(stopId, {
-    status: "Done",
-  });
+  const nowIso = new Date().toISOString();
+  const { saveOrderMeta } = require("../orderHelperService");
+  await saveOrderMeta(
+    Number(stop.order_id),
+    {
+      delivery_waiting_reason: fullReason,
+      delivery_waiting_photo: resolvedCargoPhoto,
+      delivery_waiting_at: nowIso,
+      delivery_waiting_reported_by_driver: true,
+    },
+    userId,
+  ).catch(() => {});
 
-  // 3. Ghi nhận sự kiện trip_events (kèm result: 'Refused' & refusal_note)
+  await prisma.order_notes
+    .create({
+      data: {
+        order_id: BigInt(stop.order_id),
+        content: `[CHỜ GIAO TẠI KHO KHÁCH] ${fullReason}`.slice(0, 480),
+        created_by: BigInt(userId),
+      },
+    })
+    .catch(() => {});
+
+  // 2. KHÔNG đánh dấu điểm dừng Done — giữ nguyên trạng thái Arrived để khi khách sẵn sàng nhận hàng,
+  // tài xế tiếp tục bấm Bắt đầu dỡ hàng & hoàn tất giao hàng ngay trên đúng chuyến xe này.
+
+  // 3. Ghi nhận sự kiện trip_events (kèm result: 'DeliveryWaiting')
   await driverModel.recordTripEvent({
     clientActionId: actionId,
     tripId,
     tripStopId: stopId,
     driverId: profile.id,
     eventType: "Customer Refusal",
-    phoneTime: phoneTime || new Date().toISOString(),
+    phoneTime: phoneTime || nowIso,
     latitude: phoneLat,
     longitude: phoneLng,
     payload: {
       orderId: stop.order_id,
-      result: "Refused",
+      result: "DeliveryWaiting",
       reason: fullReason,
       cargo_photo: resolvedCargoPhoto,
     },
   });
 
-  // 4. Tạo thông báo MSG47 cho Điều phối viên phụ trách và các Điều phối viên đang hoạt động
+  // 4. Tạo thông báo cho Điều phối viên phụ trách và các Điều phối viên đang hoạt động
   const orderCode = stop.order?.order_code || stop.order_id;
   const activeDispatchers = prisma.users?.findMany
     ? await prisma.users
@@ -343,7 +364,7 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
         userAccountId: dispId,
         targetType: "ORDER",
         targetId: stop.order_id,
-        message: `Khách không nhận hàng của đơn ${orderCode}. Hãy điều tài xế về kho ALS.`,
+        message: `[CHỜ GIAO TẠI KHO KHÁCH] Đơn ${orderCode}: Khách chưa nhận được hàng (${fullReason}). Xe đang chờ tại kho khách — hãy liên hệ lịch nhận hàng và cập nhật phụ phí chờ / phụ cấp tài xế.`,
       })
       .catch(() => {});
   }
@@ -351,17 +372,19 @@ const reportCustomerRefusal = async (userId, tripId, stopId, refusalData) => {
   await driverModel.logDriverActivity({
     actorId: userId,
     actorType: "DRIVER",
-    action: "CUSTOMER_REFUSAL",
+    action: "DELIVERY_WAITING",
     targetType: "ORDER",
     targetId: stop.order_id,
-    reason: `Tài xế báo cáo khách từ chối nhận hàng: ${fullReason}`,
+    reason: `Tài xế báo khách chưa nhận được hàng, lưu xe chờ tại kho khách: ${fullReason}`,
     clientActionId: actionId,
   });
 
   return {
     success: true,
     code: "MSG47",
-    message: "Đã ghi nhận khách không nhận hàng và gửi cảnh báo cho Điều phối viên.",
+    order_status: "DELIVERY_WAITING",
+    message:
+      "Đã ghi nhận xe chờ giao tại kho khách và thông báo cho Điều phối viên. Miễn phí chờ đến 17:00; khi khách sẵn sàng nhận hàng, bạn bấm Bắt đầu dỡ hàng để hoàn tất.",
   };
 };
 
@@ -613,7 +636,7 @@ const reportCustomsHold = async (userId, tripId, stopId, holdData = {}) => {
         userAccountId: dispId,
         targetType: "ORDER",
         targetId: Number(orderRow.id),
-        message: `[TẮC THÔNG QUAN] Tài xế ${driverName} báo đơn ${orderRow.order_code} (chuyến ${trip.trip_code}) chưa được thông quan tại điểm lấy hàng. Lý do: ${cleanReason}`,
+        message: `[CHỜ THÔNG QUAN] Tài xế ${driverName} báo đơn ${orderRow.order_code} (chuyến ${trip.trip_code}) chưa được thông quan tại điểm lấy hàng. Xe & tài xế đang chờ tại điểm lấy (free đến 17:00). Lý do: ${cleanReason}`,
       })
       .catch(() => {});
   }
@@ -629,7 +652,7 @@ const reportCustomsHold = async (userId, tripId, stopId, holdData = {}) => {
 
   return {
     success: true,
-    message: `Đã tạm giữ đơn ${orderRow.order_code} do chưa thông quan và thông báo ngay cho Điều phối viên!`,
+    message: `Đã ghi nhận đơn ${orderRow.order_code} đang chờ thông quan tại điểm lấy hàng và thông báo cho Điều phối viên. Miễn phí chờ đến 17:00!`,
     order_status: "CUSTOMS_HOLD",
     photo_url: resolvedPhoto,
   };

@@ -469,10 +469,10 @@ const OrderManagement = () => {
           );
         }
 
-        if (status === 'STORED_IN_WAREHOUSE') {
+        if (status === 'DELIVERY_WAITING') {
           return (
             <Tag color="orange" className="font-bold text-[11px] rounded-md px-2 py-0.5 whitespace-nowrap">
-              Đang lưu kho ALS
+              Chờ giao tại kho khách
             </Tag>
           );
         }
@@ -663,7 +663,7 @@ const OrderManagement = () => {
             </>
           ): record.status === 'CUSTOMS_HOLD' ? (
             <>
-              <Tooltip title="Mở tab Thông quan / Lưu kho để mở khóa tài xế hoặc rút xe về bãi">
+              <Tooltip title="Mở tab Chờ thông quan để xem gợi ý phí chờ sau 17h, nhập phụ cấp tài xế hoặc mở khóa tài xế">
                 <Button
                   size="small"
                   type="primary"
@@ -674,16 +674,16 @@ const OrderManagement = () => {
                 </Button>
               </Tooltip>
             </>
-          ): record.status === 'STORED_IN_WAREHOUSE' ? (
+          ): record.status === 'DELIVERY_WAITING' ? (
             <>
-              <Tooltip title="Mở tab Lưu kho & Giao lại để xếp lịch giao lại (xe mới, tài xế mới)">
+              <Tooltip title="Mở tab Chờ giao tại kho khách để nhập phí chờ sau 17h, phụ cấp tài xế hoặc báo tài xế dỡ hàng">
                 <Button
                   size="small"
                   type="primary"
-                  className="bg-emerald-600 hover:bg-emerald-700 border-none text-xs font-bold"
+                  className="bg-orange-600 hover:bg-orange-700 border-none text-xs font-bold"
                   onClick={() => setSelectedOrderForDetails({ ...record, targetTab: '6' })}
                 >
-                  Lên lịch giao lại
+                  Xử lý chờ giao
                 </Button>
               </Tooltip>
             </>
@@ -865,8 +865,8 @@ const OrderManagement = () => {
                   { value: 'PICKED_UP', label: 'Đã lấy hàng' },
                   { value: 'IN_TRANSIT', label: 'Đang vận chuyển' },
                   { value: 'HANDED_OVER_VENDOR', label: 'Giao nhà xe ngoài' },
-                  { value: 'CUSTOMS_HOLD', label: 'Tắc thông quan / Chờ chứng từ' },
-                  { value: 'STORED_IN_WAREHOUSE', label: 'Đang lưu kho ALS' },
+                  { value: 'CUSTOMS_HOLD', label: 'Chờ thông quan tại điểm lấy' },
+                  { value: 'DELIVERY_WAITING', label: 'Chờ giao tại kho khách' },
                   { value: 'DELIVERED', label: 'Đã giao hàng' },
                   { value: 'DELIVERED_EXCEPTION', label: 'Từ chối nhận hàng' },
                   { value: 'CANCELLED', label: 'Đã hủy' },
