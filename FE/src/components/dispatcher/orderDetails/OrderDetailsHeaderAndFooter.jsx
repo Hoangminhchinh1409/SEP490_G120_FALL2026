@@ -1,6 +1,6 @@
 'use client';
 import React from 'react';
-import { Tag, Button } from 'antd';
+import { Tag, Button, Tooltip } from 'antd';
 import { ArrowUpRight } from 'lucide-react';
 
 export function OrderDetailsModalTitle({ order, hasRejectedDocs, isDocsApprovedStage }) {
@@ -114,6 +114,7 @@ export function OrderDetailsModalFooter({
   isDocsApprovedStage,
   confirmingDocs,
   hasRejectedDocs,
+  allDocsApproved = false,
   handleConfirmAllDocuments,
   contractUploaded,
   uploadingContract,
@@ -146,24 +147,32 @@ export function OrderDetailsModalFooter({
         </Button>
       )}
       {order.status === 'CONFIRMED' && !isDocsApprovedStage && (
-        <Button
-          key="confirmDocs"
-          type="primary"
-          loading={confirmingDocs}
-          disabled={hasRejectedDocs}
-          className={
+        <Tooltip
+          title={
             hasRejectedDocs
-              ? 'font-semibold'
-              : 'bg-emerald-600 hover:bg-emerald-700 font-semibold'
+              ? 'Chờ khách tải lại chứng từ bị từ chối'
+              : !allDocsApproved
+                ? 'Vui lòng duyệt tất cả chứng từ trước khi chuyển sang hợp đồng'
+                : ''
           }
-          onClick={handleConfirmAllDocuments}
         >
-          {hasRejectedDocs
-            ? 'Chờ khách tải lại chứng từ bị từ chối'
-            : order.source === 'HOMEPAGE' || order.source === 'Web'
-              ? 'Duyệt chứng từ & Chuyển sang gửi Hợp đồng'
-              : 'Xác nhận chứng từ & Chuyển sang Hợp đồng PDF'}
-        </Button>
+          <Button
+            key="confirmDocs"
+            type="primary"
+            loading={confirmingDocs}
+            disabled={hasRejectedDocs || !allDocsApproved}
+            className={
+              hasRejectedDocs || !allDocsApproved
+                ? 'font-semibold'
+                : 'bg-emerald-600 hover:bg-emerald-700 font-semibold'
+            }
+            onClick={handleConfirmAllDocuments}
+          >
+            {hasRejectedDocs
+              ? 'Chờ khách tải lại chứng từ bị từ chối'
+              : 'Chuyển sang hợp đồng'}
+          </Button>
+        </Tooltip>
       )}
       {order.status === 'CONFIRMED' && isDocsApprovedStage && !contractUploaded && (
         <Button
@@ -208,6 +217,7 @@ export function getOrderDetailsModalFooter({
   isDocsApprovedStage,
   confirmingDocs,
   hasRejectedDocs,
+  allDocsApproved = false,
   handleConfirmAllDocuments,
   contractUploaded,
   uploadingContract,
@@ -239,24 +249,32 @@ export function getOrderDetailsModalFooter({
       </Button>
     ),
     order.status === 'CONFIRMED' && !isDocsApprovedStage && (
-      <Button
+      <Tooltip
         key="confirmDocs"
-        type="primary"
-        loading={confirmingDocs}
-        disabled={hasRejectedDocs}
-        className={
+        title={
           hasRejectedDocs
-            ? 'font-semibold'
-            : 'bg-emerald-600 hover:bg-emerald-700 font-semibold'
+            ? 'Chờ khách tải lại chứng từ bị từ chối'
+            : !allDocsApproved
+              ? 'Vui lòng duyệt tất cả chứng từ trước khi chuyển sang hợp đồng'
+              : ''
         }
-        onClick={handleConfirmAllDocuments}
       >
-        {hasRejectedDocs
-          ? 'Chờ khách tải lại chứng từ bị từ chối'
-          : order.source === 'HOMEPAGE' || order.source === 'Web'
-            ? 'Duyệt chứng từ & Chuyển sang gửi Hợp đồng'
-            : 'Xác nhận chứng từ & Chuyển sang Hợp đồng PDF'}
-      </Button>
+        <Button
+          type="primary"
+          loading={confirmingDocs}
+          disabled={hasRejectedDocs || !allDocsApproved}
+          className={
+            hasRejectedDocs || !allDocsApproved
+              ? 'font-semibold'
+              : 'bg-emerald-600 hover:bg-emerald-700 font-semibold'
+          }
+          onClick={handleConfirmAllDocuments}
+        >
+          {hasRejectedDocs
+            ? 'Chờ khách tải lại chứng từ bị từ chối'
+            : 'Chuyển sang hợp đồng'}
+        </Button>
+      </Tooltip>
     ),
     order.status === 'CONFIRMED' && isDocsApprovedStage && !contractUploaded && (
       <Button

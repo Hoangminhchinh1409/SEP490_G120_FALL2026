@@ -8,8 +8,14 @@ import {
 import { orderApi } from '../../../api/orderApi';
 import { uploadApi } from '../../../api/uploadApi';
 
-export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPrice }) {
+export function useOrderDocumentActions({
+  order,
+  onUpdateOrder,
+  currentAgreedPrice,
+  onMovedToContract
+}) {
   const [confirmingDocs, setConfirmingDocs] = useState(false);
+  const [approvingAllDocs, setApprovingAllDocs] = useState(false);
 
   // State Modal Từ chối 1 chứng từ
   const [rejectDocModalOpen, setRejectDocModalOpen] = useState(false);
@@ -105,7 +111,33 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
   const fileInputRef = useRef(null);
   const contractInputRef = useRef(null);
 
+  // Refs chống race condition khi bấm duyệt nhiều chứng từ liên tiếp nhanh
+  const documentsRef = useRef(documents);
+  const orderRef = useRef(order);
+  const pendingApproveKeysRef = useRef(new Set());
+  const approveFlushTimerRef = useRef(null);
+  const approveInFlightRef = useRef(false);
+  const approveGuardHeldRef = useRef(false);
+
+  useEffect(() => {
+    documentsRef.current = documents;
+  }, [documents]);
+
+  useEffect(() => {
+    orderRef.current = order;
+  }, [order]);
+
+  useEffect(() => {
+    return () => {
+      if (approveFlushTimerRef.current) {
+        clearTimeout(approveFlushTimerRef.current);
+      }
+    };
+  }, []);
+
   const hasRejectedDocs = documents.some((d) => d.status === 'REJECTED');
+  const allDocsApproved =
+    documents.length > 0 && documents.every((d) => d.status === 'APPROVED');
   const isDocsApprovedStage =
     !hasRejectedDocs &&
     (order.web_workflow?.stage === 'DOCS_APPROVED' ||
@@ -238,68 +270,186 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     }
   };
 
-  // 3. Duyệt và Từ chối từng chứng từ
-  const handleApproveDoc = async (docKey) => {
-    const updated = documents.map((d) =>
-      d.key === docKey ? { ...d, status: 'APPROVED', reject_reason: null } : d
-    );
-    setDocuments(updated);
+  // 3. Duyệt từng chứng từ — gom batch (120ms) & gửi tuần tự qua fast-path để vừa nhanh vừa không bao giờ mất/nhảy ngược trạng thái
+  const releaseApproveGuard = (savedUpdatedAt = null) => {
+    if (!approveGuardHeldRef.current) return;
+    approveGuardHeldRef.current = false;
+    setDocSyncGuard((g) => ({
+      pendingSaves: Math.max(0, g.pendingSaves - 1),
+      lastSavedAtMs: savedUpdatedAt
+        ? Math.max(g.lastSavedAtMs, Date.parse(savedUpdatedAt) || Date.now())
+        : g.lastSavedAtMs
+    }));
+  };
 
-    const nonCustomsDocs = updated.filter(
-      (d) =>
-        !(
-          d.preparedBy === 'DISPATCHER' ||
-          d.key === 'doc-basic-1' ||
-          d.name?.toLowerCase().includes('tờ khai hải quan')
-        )
-    );
-    const stillHasRejected = updated.some((d) => d.status === 'REJECTED');
-    const allApproved =
-      nonCustomsDocs.length > 0 && nonCustomsDocs.every((d) => d.status === 'APPROVED');
-    const nextStage = stillHasRejected
-      ? 'DOCS_REJECTED'
-      : allApproved
-        ? 'DOCS_APPROVED'
-        : 'DOCS_UPLOADED';
+  const flushApproveQueue = async () => {
+    if (approveInFlightRef.current) return;
+    const keysToApprove = Array.from(pendingApproveKeysRef.current);
+    if (keysToApprove.length === 0) {
+      releaseApproveGuard();
+      return;
+    }
+    pendingApproveKeysRef.current.clear();
+    approveInFlightRef.current = true;
+
+    const currentOrder = orderRef.current;
+    const targetOrderId = currentOrder.id || currentOrder.order_id;
 
     try {
-      const res = await orderApi.uploadOrderDocuments(
-        order.id || order.order_id,
-        updated,
-        nextStage
+      const res = await orderApi.approveOrderDocumentKeys(targetOrderId, keysToApprove);
+      const savedUpdatedAt = res?.order?.updated_at || new Date().toISOString();
+
+      // Nếu trong lúc request đang bay, user vừa bấm thêm chứng từ khác -> tiếp tục xả hàng đợi trước khi sync cha
+      if (pendingApproveKeysRef.current.size > 0) {
+        approveInFlightRef.current = false;
+        void flushApproveQueue();
+        return;
+      }
+
+      // Hợp nhất trạng thái server trả về (giữ nguyên mọi key đã duyệt local)
+      const serverDocs = Array.isArray(res?.documents) ? res.documents : documentsRef.current;
+      const localApprovedKeys = new Set(
+        documentsRef.current.filter((d) => d.status === 'APPROVED').map((d) => d.key)
       );
+      const mergedDocs = serverDocs.map((d) =>
+        localApprovedKeys.has(d.key) && d.status !== 'REJECTED'
+          ? { ...d, status: 'APPROVED', reject_reason: null }
+          : d
+      );
+
+      documentsRef.current = mergedDocs;
+      setDocuments(mergedDocs);
+      releaseApproveGuard(savedUpdatedAt);
+
       onUpdateOrder?.({
-        ...order,
-        status:
-          allApproved && (order.contract_uploaded || res?.order?.status === 'READY_FOR_PLANNING')
-            ? 'READY_FOR_PLANNING'
-            : 'CONFIRMED',
-        documents: updated,
+        ...orderRef.current,
+        updated_at: savedUpdatedAt,
+        documents: mergedDocs,
         web_workflow: res?.web_workflow || {
-          ...(order.web_workflow || {}),
-          stage: nextStage,
-          documents: updated,
-          approved_documents: allApproved
-            ? updated.filter((d) => d.status === 'APPROVED')
-            : order.web_workflow?.approved_documents || null
+          ...(orderRef.current.web_workflow || {}),
+          documents: mergedDocs
         }
       });
-      message.success(
-        allApproved ? 'Đã duyệt toàn bộ chứng từ thành công!' : 'Đã duyệt tính hợp lệ của chứng từ!'
-      );
     } catch (e) {
-      console.error('handleApproveDoc error:', e);
+      console.error('flushApproveQueue error:', e);
+      releaseApproveGuard();
+      message.error(e?.message || 'Lưu trạng thái duyệt chứng từ thất bại, vui lòng thử lại.');
+    } finally {
+      approveInFlightRef.current = false;
+      if (pendingApproveKeysRef.current.size > 0) {
+        void flushApproveQueue();
+      }
+    }
+  };
+
+  const handleApproveDoc = (docKey) => {
+    // 1. Optimistic update ngay lập tức từ state mới nhất
+    setDocuments((prev) => {
+      const next = prev.map((d) =>
+        d.key === docKey ? { ...d, status: 'APPROVED', reject_reason: null } : d
+      );
+      documentsRef.current = next;
+      return next;
+    });
+
+    // 2. Giữ guard chống polling/response cũ ghi đè trong suốt quá trình lưu
+    if (!approveGuardHeldRef.current) {
+      approveGuardHeldRef.current = true;
+      setDocSyncGuard((g) => ({ ...g, pendingSaves: g.pendingSaves + 1 }));
+    }
+
+    // 3. Gom các click liên tiếp trong 120ms thành 1 request tuần tự
+    pendingApproveKeysRef.current.add(docKey);
+    if (approveFlushTimerRef.current) {
+      clearTimeout(approveFlushTimerRef.current);
+    }
+    approveFlushTimerRef.current = setTimeout(() => {
+      approveFlushTimerRef.current = null;
+      void flushApproveQueue();
+    }, 120);
+  };
+
+  // 3b. Duyệt tất cả chứng từ (chỉ duyệt chứng từ, KHÔNG tự động chuyển sang hợp đồng)
+  const handleApproveAllDocs = async () => {
+    const currentDocs = documentsRef.current;
+    const rejectedList = currentDocs.filter((d) => d.status === 'REJECTED');
+    if (rejectedList.length > 0) {
+      message.error(
+        `Không thể duyệt tất cả vì đang có ${rejectedList.length} chứng từ bị TỪ CHỐI (${rejectedList.map((d) => d.name).join(', ')}).`
+      );
+      return;
+    }
+
+    const unuploaded = currentDocs.filter(
+      (d) => !d.file || d.file === 'Chờ tải lên' || d.status === 'WAITING_UPLOAD'
+    );
+    if (unuploaded.length > 0) {
+      message.warning(
+        `Còn ${unuploaded.length} chứng từ chưa được tải tệp lên (${unuploaded.map((d) => d.name).join(', ')}). Vui lòng tải đủ tệp trước khi duyệt tất cả.`
+      );
+      return;
+    }
+
+    const keysToApprove = currentDocs
+      .filter((d) => d.status !== 'APPROVED')
+      .map((d) => d.key)
+      .filter(Boolean);
+
+    if (keysToApprove.length === 0) {
+      message.info('Tất cả chứng từ đã được duyệt.');
+      return;
+    }
+
+    // Hủy debounce lẻ nếu đang chờ và gom luôn vào batch duyệt tất cả
+    if (approveFlushTimerRef.current) {
+      clearTimeout(approveFlushTimerRef.current);
+      approveFlushTimerRef.current = null;
+    }
+    pendingApproveKeysRef.current.clear();
+
+    const previousDocs = currentDocs;
+    const approvedDocs = currentDocs.map((d) => ({
+      ...d,
+      status: 'APPROVED',
+      reject_reason: null
+    }));
+
+    documentsRef.current = approvedDocs;
+    setDocuments(approvedDocs);
+    setApprovingAllDocs(true);
+    setDocSyncGuard((g) => ({ ...g, pendingSaves: g.pendingSaves + 1 }));
+
+    try {
+      const targetOrderId = orderRef.current.id || orderRef.current.order_id;
+      const res = await orderApi.approveOrderDocumentKeys(targetOrderId, keysToApprove);
+      const savedDocs = Array.isArray(res?.documents) ? res.documents : approvedDocs;
+      const savedUpdatedAt = res?.order?.updated_at || new Date().toISOString();
+
+      documentsRef.current = savedDocs;
+      setDocuments(savedDocs);
+      setDocSyncGuard((g) => ({
+        pendingSaves: Math.max(0, g.pendingSaves - 1),
+        lastSavedAtMs: Math.max(g.lastSavedAtMs, Date.parse(savedUpdatedAt) || Date.now())
+      }));
+
       onUpdateOrder?.({
-        ...order,
-        status: 'CONFIRMED',
-        documents: updated,
-        web_workflow: {
-          ...(order.web_workflow || {}),
-          stage: nextStage,
-          documents: updated
+        ...orderRef.current,
+        updated_at: savedUpdatedAt,
+        documents: savedDocs,
+        web_workflow: res?.web_workflow || {
+          ...(orderRef.current.web_workflow || {}),
+          documents: savedDocs
         }
       });
-      message.success('Đã duyệt tính hợp lệ của chứng từ!');
+      message.success('Đã duyệt tất cả chứng từ! Bạn có thể bấm "Chuyển sang hợp đồng" để tiếp tục.');
+    } catch (err) {
+      console.error('handleApproveAllDocs error:', err);
+      documentsRef.current = previousDocs;
+      setDocuments(previousDocs);
+      setDocSyncGuard((g) => ({ ...g, pendingSaves: Math.max(0, g.pendingSaves - 1) }));
+      message.error(err?.message || 'Lỗi khi duyệt tất cả chứng từ');
+    } finally {
+      setApprovingAllDocs(false);
     }
   };
 
@@ -479,51 +629,42 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     persistDocumentList(updated, previous, 'Đã xóa mục chứng từ.');
   };
 
-  // 5. Xác nhận toàn bộ chứng từ
+  // 5. Chuyển sang bước Hợp đồng (chỉ thực hiện khi TẤT CẢ chứng từ đã được duyệt)
   const handleConfirmAllDocuments = async () => {
-    const rejectedList = documents.filter((d) => d.status === 'REJECTED');
+    const currentDocs = documentsRef.current;
+    const rejectedList = currentDocs.filter((d) => d.status === 'REJECTED');
     if (rejectedList.length > 0) {
       message.error(
-        `Không thể duyệt toàn bộ hồ sơ vì đang có ${rejectedList.length} chứng từ bị TỪ CHỐI (${rejectedList.map((d) => d.name).join(', ')}). Vui lòng chờ khách hàng tải lại tệp hợp lệ!`
+        `Không thể chuyển sang hợp đồng vì đang có ${rejectedList.length} chứng từ bị TỪ CHỐI (${rejectedList.map((d) => d.name).join(', ')}).`
       );
       return;
     }
 
-    const unuploaded = documents.filter(
-      (d) => d.file === 'Chờ tải lên' || d.status === 'WAITING_UPLOAD'
-    );
-    if (unuploaded.length > 0) {
-      const nonCustomsUnuploaded = unuploaded.filter(
-        (d) =>
-          !(
-            d.preparedBy === 'DISPATCHER' ||
-            d.key === 'doc-basic-1' ||
-            d.name?.toLowerCase().includes('tờ khai hải quan')
-          )
+    const unapprovedList = currentDocs.filter((d) => d.status !== 'APPROVED');
+    if (unapprovedList.length > 0) {
+      message.warning(
+        `Vui lòng duyệt tất cả chứng từ trước khi chuyển sang hợp đồng (còn ${unapprovedList.length} chứng từ chưa duyệt).`
       );
-      if (nonCustomsUnuploaded.length > 0) {
-        message.warning(
-          `Còn ${nonCustomsUnuploaded.length} chứng từ của khách chưa được tải tệp lên! Hãy tải đầy đủ trước khi xác nhận.`
-        );
-        return;
-      }
+      return;
     }
 
-    const isWebOrder = order.source === 'HOMEPAGE';
+    // Nếu vẫn còn batch duyệt lẻ đang chờ flush thì xả xong trước
+    if (approveFlushTimerRef.current) {
+      clearTimeout(approveFlushTimerRef.current);
+      approveFlushTimerRef.current = null;
+    }
+    if (pendingApproveKeysRef.current.size > 0) {
+      await flushApproveQueue();
+    }
+
+    const isWebOrder = order.source === 'HOMEPAGE' || order.source === 'Web';
 
     try {
       setConfirmingDocs(true);
-      const approvedDocs = documents.map((d) => ({
-        ...d,
-        status: 'APPROVED',
-        reject_reason: null
-      }));
-      setDocuments(approvedDocs);
-
       if (isWebOrder) {
         const res = await orderApi.approveWebOrderDocuments(
           order.id || order.order_id,
-          approvedDocs
+          currentDocs
         );
 
         const nextStatus =
@@ -535,19 +676,20 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
           ...order,
           status: nextStatus,
           document_status: 'APPROVED',
-          documents: approvedDocs,
+          documents: currentDocs,
           web_workflow: res?.web_workflow || {
             ...(order.web_workflow || {}),
             stage: 'DOCS_APPROVED',
-            documents: approvedDocs,
-            approved_documents: approvedDocs
+            documents: currentDocs,
+            approved_documents: currentDocs
           }
         };
 
         onUpdateOrder?.(updatedOrder);
         message.success(
-          res?.message || 'Đã duyệt toàn bộ hồ sơ chứng từ!'
+          res?.message || 'Đã chuyển đơn hàng sang bước Hợp đồng vận tải!'
         );
+        onMovedToContract?.();
       } else {
         const res = await orderApi.confirmOrder(order.id || order.order_id, currentAgreedPrice);
         const nextStatus =
@@ -558,14 +700,21 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
           ...order,
           status: nextStatus,
           document_status: 'APPROVED',
-          documents: approvedDocs
+          documents: currentDocs,
+          web_workflow: {
+            ...(order.web_workflow || {}),
+            stage: 'DOCS_APPROVED',
+            documents: currentDocs,
+            approved_documents: currentDocs
+          }
         };
         onUpdateOrder?.(updatedOrder);
-        message.success(res?.message || 'Đã xác nhận toàn bộ chứng từ!');
+        message.success(res?.message || 'Đã chuyển đơn hàng sang bước Hợp đồng vận tải!');
+        onMovedToContract?.();
       }
     } catch (err) {
       console.error(err);
-      message.error(err.message || 'Lỗi khi xác nhận chứng từ trên máy chủ');
+      message.error(err.message || 'Lỗi khi chuyển sang bước Hợp đồng trên máy chủ');
     } finally {
       setConfirmingDocs(false);
     }
@@ -575,8 +724,10 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     documents,
     setDocuments,
     hasRejectedDocs,
+    allDocsApproved,
     isDocsApprovedStage,
     confirmingDocs,
+    approvingAllDocs,
     rejectDocModalOpen,
     setRejectDocModalOpen,
     rejectingDocKey,
@@ -596,6 +747,7 @@ export function useOrderDocumentActions({ order, onUpdateOrder, currentAgreedPri
     handleFileChange,
     handleContractFileChange,
     handleApproveDoc,
+    handleApproveAllDocs,
     handleRejectDoc,
     handleConfirmRejectDoc,
     handleAddCustomDoc,

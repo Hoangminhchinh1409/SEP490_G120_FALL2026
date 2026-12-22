@@ -28,6 +28,8 @@ export default function OrderDocumentsTab({
   handleAddCustomDoc,
   handleDeleteCustomDoc,
   handleApproveDoc,
+  handleApproveAllDocs,
+  approvingAllDocs = false,
   handleRejectDoc,
   triggerUploadDoc,
   handleConfirmAllDocuments,
@@ -35,6 +37,13 @@ export default function OrderDocumentsTab({
 }) {
   const rejectedDocs = documents.filter(d => d.status === 'REJECTED');
   const hasRejectedDocs = rejectedDocs.length > 0;
+  const unuploadedDocs = documents.filter(
+    d => !d.file || d.file === 'Chờ tải lên' || d.status === 'WAITING_UPLOAD'
+  );
+  const pendingApproveCount = documents.filter(
+    d => d.status !== 'APPROVED' && d.status !== 'REJECTED' && d.file && d.file !== 'Chờ tải lên' && d.status !== 'WAITING_UPLOAD'
+  ).length;
+  const allDocsApproved = documents.length > 0 && documents.every(d => d.status === 'APPROVED');
   const isDocsApprovedStage =
     !hasRejectedDocs &&
     (order.web_workflow?.stage === 'DOCS_APPROVED' || order.web_workflow?.stage === 'CONTRACT_SIGNED');
@@ -233,17 +242,53 @@ export default function OrderDocumentsTab({
   return (
     <div className="space-y-4">
       {/* Header danh mục chứng từ */}
-      <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 flex justify-between items-center gap-3">
+      <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 flex flex-wrap justify-between items-center gap-3">
         <div>
           <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wide m-0">
             Danh mục chứng từ hồ sơ xuất nhập khẩu
           </h4>
           <p className="text-[11px] text-gray-500 m-0">
             {isWebOrder 
-              ? 'Khách hàng tải lên trực tiếp qua liên kết web. Điều phối viên kiểm tra và phê duyệt tính hợp lệ trước khi xếp chuyến.' 
-              : 'Tải lên và kiểm duyệt tính hợp lệ của từng loại chứng từ trước khi xếp chuyến.'}
+              ? 'Khách hàng tải lên trực tiếp qua liên kết web. Điều phối viên kiểm tra và phê duyệt tính hợp lệ trước khi chuyển sang hợp đồng.' 
+              : 'Tải lên và kiểm duyệt tính hợp lệ của từng loại chứng từ trước khi chuyển sang hợp đồng.'}
           </p>
         </div>
+        {!isLocked && handleApproveAllDocs && (
+          <Tooltip
+            title={
+              hasRejectedDocs
+                ? 'Đang có chứng từ bị từ chối, không thể duyệt tất cả'
+                : unuploadedDocs.length > 0
+                  ? `Còn ${unuploadedDocs.length} chứng từ chưa tải tệp lên`
+                  : allDocsApproved
+                    ? 'Tất cả chứng từ đã được duyệt hợp lệ'
+                    : 'Duyệt tất cả chứng từ đã tải tệp lên'
+            }
+          >
+            <Button
+              size="small"
+              type="primary"
+              icon={<CheckCircle2 size={14} />}
+              loading={approvingAllDocs}
+              disabled={
+                hasRejectedDocs ||
+                unuploadedDocs.length > 0 ||
+                allDocsApproved ||
+                pendingApproveCount === 0
+              }
+              onClick={handleApproveAllDocs}
+              className={
+                hasRejectedDocs || unuploadedDocs.length > 0 || allDocsApproved || pendingApproveCount === 0
+                  ? 'text-xs font-semibold'
+                  : 'bg-emerald-600 hover:bg-emerald-700 border-none text-xs font-semibold'
+              }
+            >
+              {allDocsApproved
+                ? 'Đã duyệt tất cả chứng từ'
+                : `Duyệt tất cả chứng từ${pendingApproveCount > 0 ? ` (${pendingApproveCount})` : ''}`}
+            </Button>
+          </Tooltip>
+        )}
       </div>
 
       {/* Thông tin đơn Web nếu có */}
@@ -285,7 +330,7 @@ export default function OrderDocumentsTab({
           }
           description={
             <span className="text-xs text-red-800">
-              Hệ thống đã gửi email yêu cầu khách hàng tải lại tệp mới. Bạn không thể bấm &ldquo;Duyệt chứng từ &amp; Chuyển sang đính kèm Hợp đồng PDF&rdquo; cho đến khi khách hàng tải lại tệp hợp lệ và được nhấn <b>Duyệt</b>.
+              Hệ thống đã gửi email yêu cầu khách hàng tải lại tệp mới. Bạn không thể bấm &ldquo;Chuyển sang hợp đồng&rdquo; cho đến khi khách hàng tải lại tệp hợp lệ và tất cả chứng từ được nhấn <b>Duyệt</b>.
             </span>
           }
         />

@@ -435,6 +435,21 @@ export const orderApi = {
     }
   },
 
+  // 15b. Điều phối viên: Duyệt nhanh 1 hoặc nhiều chứng từ theo key (nhẹ, chống race condition)
+  approveOrderDocumentKeys: async (orderId, docKeys = []) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/${orderId}/documents`, {
+        method: 'POST',
+        body: JSON.stringify({ approve_doc_keys: docKeys })
+      });
+      invalidateOrdersCache();
+      return data;
+    } catch (error) {
+      console.error('orderApi.approveOrderDocumentKeys Error:', error);
+      throw error;
+    }
+  },
+
   // 17. Tách đơn hàng lớn sang nhiều xe nhỏ
   splitOrder: async (orderId, splitData) => {
     try {
