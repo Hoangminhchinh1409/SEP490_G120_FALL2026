@@ -510,11 +510,36 @@ export default function OrderConfirmationView() {
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
               <span className="text-[11px] text-slate-500 block">Trọng lượng thực</span>
-              <span className="text-sm font-bold text-slate-800">{order.actual_weight_kg || 0} kg</span>
+              <span className="text-sm font-bold text-slate-800">
+                {(() => {
+                  const w =
+                    Number(order.actual_weight_kg) ||
+                    Number(order.weight) ||
+                    Number(order.order_cargos?.[0]?.actual_weight_kg) ||
+                    (Array.isArray(order.items)
+                      ? order.items.reduce(
+                          (s, it) => s + (Number(it.weight) || 0) * Math.max(1, Number(it.package_count) || 1),
+                          0
+                        )
+                      : 0);
+                  return `${w.toLocaleString('vi-VN')} kg`;
+                })()}
+              </span>
             </div>
             <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-150">
               <span className="text-[11px] text-indigo-700 block font-semibold">Tải trọng tính cước</span>
-              <span className="text-sm font-extrabold text-indigo-700 font-mono">{order.chargeable_weight_kg || 0} kg</span>
+              <span className="text-sm font-extrabold text-indigo-700 font-mono">
+                {(() => {
+                  const cw =
+                    Number(order.chargeable_weight_kg) ||
+                    Number(order.chargeable_weight) ||
+                    Number(order.order_cargos?.[0]?.chargeable_weight_kg) ||
+                    Number(order.actual_weight_kg) ||
+                    Number(order.weight) ||
+                    0;
+                  return `${cw.toLocaleString('vi-VN')} kg`;
+                })()}
+              </span>
             </div>
           </div>
 

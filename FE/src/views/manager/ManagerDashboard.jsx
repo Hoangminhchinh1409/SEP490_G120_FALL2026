@@ -143,7 +143,7 @@ export default function ManagerDashboard() {
         });
       }
     } catch (error) {
-      console.error('Lỗi khi tải dữ liệu dashboard:', error);
+      console.warn('Lỗi khi tải dữ liệu dashboard:', error);
       const errMsg = error?.message || 'Không thể tải số liệu hiệu suất từ máy chủ.';
       setLoadError(errMsg);
       message.error(errMsg);

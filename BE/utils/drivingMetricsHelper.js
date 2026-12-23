@@ -169,8 +169,88 @@ const computeTripDistancesA8 = (trackPoints = [], stops = []) => {
   };
 };
 
+/**
+ * Công thức A7-GPS: Tính thời gian lái xe liên tục & tổng thời gian lái từ chuỗi tọa độ trip_track_points.
+ * - Khi khoảng nghỉ giữa 2 lần phát GPS >= 15 phút (hoặc từ lần phát cuối đến hiện tại >= 15 phút),
+ *   đồng hồ lái liên tục reset về 0 theo quy định BR-34 / ATGT (4 giờ liên tục, nghỉ tối thiểu 15 phút).
+ * - Cộng thêm thời gian trôi live (tối đa 5 phút) từ điểm GPS cuối nếu tài xế vẫn đang phát sóng.
+ */
+const computeContinuousDrivingFromGps = (trackPoints = [], now = new Date()) => {
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const REST_RESET_MS = 15 * 60 * 1000;
+  const LIVE_TAIL_CAP_MS = 5 * 60 * 1000;
+
+  const sorted = [...(trackPoints || [])]
+    .map((pt) => ({
+      lat: Number(pt.latitude),
+      lng: Number(pt.longitude),
+      ts: new Date(pt.recorded_time || pt.created_at).getTime(),
+    }))
+    .filter(
+      (pt) =>
+        Number.isFinite(pt.lat) &&
+        Number.isFinite(pt.lng) &&
+        Number.isFinite(pt.ts) &&
+        pt.ts <= safeNowMs + 60 * 1000
+    )
+    .sort((a, b) => a.ts - b.ts);
+
+  if (sorted.length === 0) {
+    return {
+      continuousMinutes: 0,
+      continuousHours: 0,
+      totalMinutes: 0,
+      totalHours: 0,
+      exceededLimit: false,
+      resetCount: 0,
+      pointCount: 0,
+    };
+  }
+
+  let continuousMs = 0;
+  let totalMs = 0;
+  let resetCount = 0;
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const dtMs = sorted[i].ts - sorted[i - 1].ts;
+    if (dtMs <= 0) continue;
+    if (dtMs >= REST_RESET_MS) {
+      continuousMs = 0;
+      resetCount += 1;
+    } else {
+      continuousMs += dtMs;
+      totalMs += dtMs;
+    }
+  }
+
+  const lastTs = sorted[sorted.length - 1].ts;
+  const sinceLastMs = Math.max(0, safeNowMs - lastTs);
+  if (sinceLastMs >= REST_RESET_MS) {
+    continuousMs = 0;
+  } else if (sinceLastMs > 0) {
+    const tailMs = Math.min(sinceLastMs, LIVE_TAIL_CAP_MS);
+    continuousMs += tailMs;
+    totalMs += tailMs;
+  }
+
+  const continuousMinutes = Math.max(0, Math.round(continuousMs / 60000));
+  const totalMinutes = Math.max(continuousMinutes, Math.round(totalMs / 60000));
+
+  return {
+    continuousMinutes,
+    continuousHours: Math.round((continuousMinutes / 60) * 10) / 10,
+    totalMinutes,
+    totalHours: Math.round((totalMinutes / 60) * 10) / 10,
+    exceededLimit: continuousMinutes >= 240,
+    resetCount,
+    pointCount: sorted.length,
+  };
+};
+
 module.exports = {
   calculateHaversineKm,
   computeContinuousDrivingA7,
+  computeContinuousDrivingFromGps,
   computeTripDistancesA8,
 };

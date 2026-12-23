@@ -3,6 +3,7 @@ const leaveModel = require("../models/leaveModel");
 const prisma = require("../config/prisma");
 const { getOrCreateLocation } = require("./orderHelperService");
 const { formatTrip } = require("./trip/tripFormatter");
+const liveGpsStore = require("./trip/liveGpsStore");
 const { onModelWrite } = require("../utils/dbWriteEvents");
 
 const TRIPS_CACHE_TTL_MS = 30000;
@@ -28,17 +29,39 @@ onModelWrite(({ model }) => {
   if (TRIP_LIST_SOURCE_MODELS.has(model)) invalidateTripsCache();
 });
 
+const overlayLiveGpsOnTrips = (trips = []) =>
+  (trips || []).map((t) => {
+    const st = String(t?.status || "").toUpperCase();
+    if (st === "COMPLETED" || st === "CANCELLED") return t;
+    const live = liveGpsStore.getLiveGps({ tripId: t.raw_id, truckId: t.truck_id });
+    if (!live) {
+      return {
+        ...t,
+        gps_live: liveGpsStore.isGpsTimestampLive(t.last_gps_at),
+      };
+    }
+    return {
+      ...t,
+      current_coords: { lat: live.lat, lng: live.lng },
+      last_gps_at: live.timestamp || t.last_gps_at,
+      gps_live: liveGpsStore.isGpsTimestampLive(live.timestamp || t.last_gps_at),
+      speed_kmh: live.speed_kmh ?? t.speed_kmh ?? null,
+      heading: live.heading ?? t.heading ?? null,
+      gps_signal_lost: false,
+    };
+  });
+
 const getAllTrips = async () => {
   const now = Date.now();
   if (tripsListCache.data && tripsListCache.expiresAt > now) {
-    return tripsListCache.data;
+    return overlayLiveGpsOnTrips(tripsListCache.data);
   }
   const trips = await tripModel.findAllTrips();
   const formatted = (trips || []).map((t) => formatTrip(t));
   if (Date.now() >= tripsCacheDisabledUntil) {
     tripsListCache = { data: formatted, expiresAt: Date.now() + TRIPS_CACHE_TTL_MS };
   }
-  return formatted;
+  return overlayLiveGpsOnTrips(formatted);
 };
 
 const validateSingleDriverEligibility = async ({
@@ -677,12 +700,14 @@ const createTrip = async (payload, userId = 1) => {
     err.statusCode = 400;
     throw err;
   }
-  // BR-15 / MSG43: Chuyến vượt 8 giờ (480 phút) gợi ý mềm bố trí 2 tài xế (không chặn)
-  if (parsedDuration > 480 && !secondaryDriverId) {
-    planningWarnings.push({
-      code: "MSG43",
-      message: `Thời gian chạy dự kiến ${(parsedDuration / 60).toFixed(1)} giờ – đề xuất bố trí 2 tài xế.`,
-    });
+  // BR-15 / MSG43 / BUG-SYS-13: Chuyến nội bộ từ 8 giờ (480 phút) trở lên bắt buộc bố trí 2 tài xế
+  if (allocation_type !== "VENDOR" && parsedDuration >= 480 && !secondaryDriverId) {
+    const err = new Error(
+      `Thời gian chạy dự kiến ${(parsedDuration / 60).toFixed(1)} giờ (>= 8 giờ) bắt buộc bố trí tối thiểu 2 tài xế theo quy định ATGT.`,
+    );
+    err.statusCode = 400;
+    err.code = "MSG43";
+    throw err;
   }
 
   // Hàm phân giải ETA của từng điểm dừng theo dữ liệu Dispatcher duyệt

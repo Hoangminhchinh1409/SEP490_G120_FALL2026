@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Select, Spin, Popconfirm, Tooltip } from 'antd';
-import FleetMaintenanceModal from './FleetMaintenanceModal';
-import { StatCard, Pill, ExpiryLine, MissingHint, SearchBox, FilterChips, EmptyState } from './FleetUi';
+import { Pill, ExpiryLine, MissingHint, SearchBox, FilterChips, EmptyState } from './FleetUi';
 import {
   getExpiryInfo,
   isAlertLevel,
@@ -12,7 +11,6 @@ import {
   fmtNumber,
   getTruckMissingFields,
   LICENSE_CLASS_LABEL,
-  WARN_DAYS,
   getMaintenanceMeta,
   isMaintenanceDue,
   formatDowntime
@@ -51,10 +49,9 @@ export default function FleetTrucksTab({
   handleOpenEditTruck,
   handleQuickStatusChange,
   handleDeleteTruck,
-  onMaintenanceSaved,
+  onOpenMaintenance,
   isReadOnly = false
 }) {
-  const [maintTruck, setMaintTruck] = useState(null);
   const enriched = useMemo(() => trucks.map(enrichTruck), [trucks]);
 
   const counts = useMemo(() => {
@@ -90,24 +87,13 @@ export default function FleetTrucksTab({
       .sort((a, b) => a._severity - b._severity || String(a.plate_number).localeCompare(String(b.plate_number)));
   }, [enriched, searchText, selectedTruckStatus]);
 
-  const toggle = (val) => setSelectedTruckStatus(selectedTruckStatus === val ? 'ALL' : val);
   const hasFilter = Boolean(searchText) || selectedTruckStatus !== 'ALL';
 
   return (
     <div className="space-y-4">
-      {/* Số liệu tổng quan */}
-      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
-        <StatCard icon="local_shipping" label="Tổng số xe" value={counts.ALL} hint={`${counts.INACTIVE} xe ngưng hoạt động`} tone="slate" active={selectedTruckStatus === 'ALL'} onClick={() => setSelectedTruckStatus('ALL')} />
-        <StatCard icon="check_circle" label="Sẵn sàng nhận chuyến" value={counts.AVAILABLE} hint="Có thể điều phối ngay" tone="emerald" active={selectedTruckStatus === 'AVAILABLE'} onClick={() => toggle('AVAILABLE')} />
-        <StatCard icon="route" label="Đang chạy chuyến" value={counts.ON_TRIP} hint={counts.ALL ? `${Math.round((counts.ON_TRIP / counts.ALL) * 100)}% đội xe đang hoạt động` : '—'} tone="blue" active={selectedTruckStatus === 'ON_TRIP'} onClick={() => toggle('ON_TRIP')} />
-        <StatCard icon="build" label="Đang nằm xưởng" value={counts.MAINTENANCE} hint="Không nhận chuyến" tone="amber" active={selectedTruckStatus === 'MAINTENANCE'} onClick={() => toggle('MAINTENANCE')} />
-        <StatCard icon="gpp_maybe" label="Giấy tờ cần xử lý" value={counts.DOC_ALERT} hint={counts.EXPIRED ? `${counts.EXPIRED} xe đã quá hạn` : `Hết hạn trong ${WARN_DAYS} ngày tới`} tone={counts.EXPIRED ? 'red' : 'amber'} active={selectedTruckStatus === 'DOC_ALERT'} onClick={() => toggle('DOC_ALERT')} />
-        <StatCard icon="speed" label="Đến kỳ bảo dưỡng" value={counts.MAINT_DUE} hint={counts.MAINT_OVERDUE ? `${counts.MAINT_OVERDUE} xe đã quá kỳ` : 'Theo số km đã chạy'} tone={counts.MAINT_OVERDUE ? 'red' : 'amber'} active={selectedTruckStatus === 'MAINT_DUE'} onClick={() => toggle('MAINT_DUE')} />
-      </div>
-
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Thanh lọc */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 border-b border-slate-100">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
           <SearchBox value={searchText} onChange={setSearchText} placeholder="Tìm biển số, dòng xe, mã GPS..." />
           <FilterChips
             value={selectedTruckStatus}
@@ -130,20 +116,20 @@ export default function FleetTrucksTab({
           <EmptyState
             icon="local_shipping"
             title={trucks.length === 0 ? 'Chưa có xe nào trong đội xe' : 'Không có xe phù hợp'}
-            hint={trucks.length === 0 ? 'Bấm "Thêm xe mới" để khai báo chiếc xe đầu tiên.' : 'Thử đổi từ khóa hoặc bộ lọc trạng thái.'}
+            hint={trucks.length === 0 ? 'Bấm "Thêm xe" để khai báo chiếc xe đầu tiên.' : 'Thử đổi từ khóa hoặc bộ lọc trạng thái.'}
             onReset={hasFilter ? () => { setSearchText(''); setSelectedTruckStatus('ALL'); } : undefined}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-700">
-              <thead className="bg-slate-50/70 text-slate-500 text-[11px] uppercase tracking-wider">
+          <div className="max-h-[70vh] overflow-auto">
+            <table className="w-full text-left text-sm leading-6 text-slate-700">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 text-[11px] leading-4 uppercase tracking-[0.08em] shadow-[inset_0_-1px_0_#f1f5f9]">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">Xe</th>
-                  <th className="py-3 px-4 font-semibold">Năng lực chở</th>
-                  <th className="py-3 px-4 font-semibold min-w-[220px]">Giấy tờ xe</th>
-                  <th className="py-3 px-4 font-semibold min-w-[200px]">Bảo dưỡng</th>
-                  <th className="py-3 px-4 font-semibold">Trạng thái</th>
-                  <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
+                  <th className="py-3 px-3.5 font-semibold">Xe</th>
+                  <th className="py-3 px-3.5 font-semibold">Năng lực chở</th>
+                  <th className="py-3 px-3.5 font-semibold">Giấy tờ xe</th>
+                  <th className="py-3 px-3.5 font-semibold">Bảo dưỡng</th>
+                  <th className="py-3 px-3.5 font-semibold w-[170px]">Trạng thái</th>
+                  <th className="py-3 px-3.5 font-semibold text-right w-[120px]">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -155,7 +141,7 @@ export default function FleetTrucksTab({
                     onEdit={handleOpenEditTruck}
                     onStatusChange={handleQuickStatusChange}
                     onDeactivate={handleDeleteTruck}
-                    onMaintenance={setMaintTruck}
+                    onMaintenance={onOpenMaintenance}
                   />
                 ))}
               </tbody>
@@ -164,22 +150,11 @@ export default function FleetTrucksTab({
         )}
 
         {!loading && filtered.length > 0 && (
-          <div className="px-4 py-2.5 border-t border-slate-100 text-xs text-slate-400">
+          <div className="px-5 py-3 border-t border-slate-100 text-xs leading-5 text-slate-500">
             Hiển thị {filtered.length}/{trucks.length} xe · Xe có giấy tờ hoặc bảo dưỡng cần xử lý được xếp lên đầu.
           </div>
         )}
       </div>
-
-      {maintTruck && (
-        <FleetMaintenanceModal
-          key={maintTruck.id}
-          open
-          truck={maintTruck}
-          isReadOnly={isReadOnly}
-          onClose={() => setMaintTruck(null)}
-          onSaved={onMaintenanceSaved}
-        />
-      )}
     </div>
   );
 }
@@ -194,22 +169,22 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
   return (
     <tr className={`hover:bg-slate-50/80 transition-colors align-top ${rowTint}`}>
       {/* Xe */}
-      <td className="py-3.5 px-4">
+      <td className="py-4 px-3.5">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[20px]">local_shipping</span>
           </div>
           <div className="min-w-0">
             <div className="font-mono font-bold text-slate-900 tracking-wide whitespace-nowrap">{truck.plate_number}</div>
-            <div className="text-xs text-slate-500">{truck.model || <span className="italic text-slate-400">Chưa có dòng xe</span>}</div>
+            <div className="text-xs leading-5 text-slate-500 truncate max-w-[140px]" title={truck.model || undefined}>{truck.model || <span className="italic text-slate-400">Chưa có dòng xe</span>}</div>
             <div className="mt-1 flex items-center gap-2 flex-wrap">
               {truck.gps_device_id ? (
-                <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-500 font-mono">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs leading-5 text-slate-500 font-mono">
                   <span className="material-symbols-outlined text-[13px] text-emerald-600">satellite_alt</span>
                   {truck.gps_device_id}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs leading-5 text-slate-400">
                   <span className="material-symbols-outlined text-[13px]">location_off</span>
                   Chưa gắn GPS
                 </span>
@@ -221,7 +196,7 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
       </td>
 
       {/* Năng lực chở */}
-      <td className="py-3.5 px-4">
+      <td className="py-4 px-3.5">
         {payload != null ? (
           <div className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
             {fmtNumber(payload / 1000, 1)} tấn
@@ -230,42 +205,43 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
         ) : (
           <div className="text-xs italic text-slate-400">Chưa có tải trọng</div>
         )}
-        <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-          {box ? (
-            <>Thùng {fmtNumber(box.l)} × {fmtNumber(box.w)} × {fmtNumber(box.h)} cm · <b className="font-semibold text-slate-700">{fmtNumber(box.volume, 1)} m³</b></>
-          ) : (
-            <span className="italic text-slate-400">Chưa có kích thước thùng</span>
-          )}
-        </div>
+        {box ? (
+          <div className="mt-1 text-xs leading-5 text-slate-500 tabular-nums whitespace-nowrap">
+            <div>Thùng {fmtNumber(box.l)}×{fmtNumber(box.w)}×{fmtNumber(box.h)} cm</div>
+            <div>Thể tích <b className="font-semibold text-slate-700">{fmtNumber(box.volume, 1)} m³</b></div>
+          </div>
+        ) : (
+          <div className="mt-1 text-xs leading-5 italic text-slate-400">Chưa có kích thước thùng</div>
+        )}
         <div className="mt-1.5">
           {truck.required_license_class ? (
             <Tooltip title={LICENSE_CLASS_LABEL[truck.required_license_class]}>
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs leading-5 text-slate-600">
                 <span className="material-symbols-outlined text-[14px] text-slate-400">badge</span>
                 Cần bằng hạng <b>{truck.required_license_class}</b>
               </span>
             </Tooltip>
           ) : (
-            <span className="text-[11px] italic text-slate-400">Chưa đặt hạng bằng yêu cầu</span>
+            <span className="text-xs leading-5 italic text-slate-400">Chưa đặt hạng bằng yêu cầu</span>
           )}
         </div>
       </td>
 
       {/* Giấy tờ xe */}
-      <td className="py-3.5 px-4">
-        <div className="space-y-2 max-w-[260px]">
+      <td className="py-4 px-3.5">
+        <div className="space-y-3 max-w-[260px]">
           <ExpiryLine label="Đăng kiểm" date={truck.inspection_expiry} />
           <ExpiryLine label="Bảo hiểm trách nhiệm" date={truck.insurance_expiry} />
         </div>
       </td>
 
       {/* Bảo dưỡng */}
-      <td className="py-3.5 px-4">
+      <td className="py-4 px-3.5">
         <MaintenanceCell truck={truck} />
       </td>
 
       {/* Trạng thái */}
-      <td className="py-3.5 px-4">
+      <td className="py-4 px-3.5">
         {truck._status === 'ON_TRIP' || isReadOnly ? (
           <Tooltip title={truck._status === 'ON_TRIP' ? 'Trạng thái do hệ thống tự cập nhật khi xe nhận và kết thúc chuyến.' : undefined}>
             <span><Pill tone={status.tone} dot>{status.label}</Pill></span>
@@ -274,7 +250,8 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
           <Select
             value={truck._status}
             size="small"
-            className="w-44"
+            className="w-[140px]"
+            popupMatchSelectWidth={false}
             onChange={(val) => onStatusChange(truck.id, val)}
             options={[
               {
@@ -285,18 +262,18 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
               { value: 'MAINTENANCE', label: 'Bảo dưỡng / Sửa chữa' },
               { value: 'INACTIVE', label: 'Ngưng hoạt động' }
             ]}
-            labelRender={() => <Pill tone={status.tone} dot>{status.label}</Pill>}
+            labelRender={() => <Pill tone={status.tone} dot>{truck._status === 'MAINTENANCE' ? 'Bảo dưỡng' : status.label}</Pill>}
             variant="borderless"
           />
         )}
         {inspectionExpired && truck._status !== 'ON_TRIP' && (
-          <div className="mt-1.5 text-[11px] text-red-600 flex items-center gap-1">
+          <div className="mt-2 text-xs leading-5 text-red-600 flex items-center gap-1">
             <span className="material-symbols-outlined text-[13px]">lock</span>
             Không thể điều phối đến khi gia hạn đăng kiểm
           </div>
         )}
         {inspectionExpired && truck._status === 'ON_TRIP' && (
-          <div className="mt-1.5 text-[11px] text-red-600 flex items-center gap-1">
+          <div className="mt-2 text-xs leading-5 text-red-600 flex items-center gap-1">
             <span className="material-symbols-outlined text-[13px]">warning</span>
             Đang chạy khi đăng kiểm đã hết hạn
           </div>
@@ -304,13 +281,13 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
       </td>
 
       {/* Thao tác */}
-      <td className="py-3.5 px-4 text-right">
+      <td className="py-4 px-3.5 text-right">
         <div className="inline-flex items-center gap-1">
           <Tooltip title={isReadOnly ? 'Xem bảo dưỡng' : 'Bảo dưỡng và số km'}>
             <button
               type="button"
               onClick={() => onMaintenance(truck)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer"
+              className="p-1 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[19px]">build</span>
             </button>
@@ -319,7 +296,7 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
             <button
               type="button"
               onClick={() => onEdit(truck)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+              className="p-1 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[19px]">{isReadOnly ? 'visibility' : 'edit'}</span>
             </button>
@@ -327,7 +304,7 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
           {!isReadOnly && truck._status !== 'INACTIVE' && (
             truck._status === 'ON_TRIP' ? (
               <Tooltip title="Xe đang chạy chuyến, không thể ngưng hoạt động">
-                <span className="p-1.5 text-slate-300 cursor-not-allowed inline-flex">
+                <span className="p-1 text-slate-300 cursor-not-allowed inline-flex">
                   <span className="material-symbols-outlined text-[19px]">block</span>
                 </span>
               </Tooltip>
@@ -341,7 +318,7 @@ function TruckRow({ truck, isReadOnly, onEdit, onStatusChange, onDeactivate, onM
                 onConfirm={() => onDeactivate(truck.id)}
               >
                 <Tooltip title="Ngưng hoạt động">
-                  <button type="button" className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer">
+                  <button type="button" className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer">
                     <span className="material-symbols-outlined text-[19px]">block</span>
                   </button>
                 </Tooltip>
@@ -362,7 +339,7 @@ function MaintenanceCell({ truck }) {
   const barTone = { red: 'bg-red-500', orange: 'bg-orange-500', emerald: 'bg-emerald-500' }[meta.tone] || 'bg-slate-300';
 
   return (
-    <div className="max-w-[220px]">
+    <div className="w-[176px]">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-800 tabular-nums whitespace-nowrap">
           {truck.current_odometer_km != null ? `${fmtNumber(truck.current_odometer_km)} km` : 'Số km: —'}
@@ -371,22 +348,22 @@ function MaintenanceCell({ truck }) {
       </div>
       {hasPlan ? (
         <>
-          <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+          <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div className={`h-full rounded-full ${barTone}`} style={{ width: `${used}%` }} />
           </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          <div className="mt-1 text-xs leading-5 text-slate-500 tabular-nums">
             {truck.km_until_maintenance > 0
               ? `Còn ${fmtNumber(truck.km_until_maintenance)} km đến kỳ ${fmtNumber(truck.next_maintenance_km)} km`
               : `Quá kỳ ${fmtNumber(Math.abs(truck.km_until_maintenance))} km`}
           </div>
         </>
       ) : (
-        <div className="mt-1 text-[11px] text-slate-400">
+        <div className="mt-1 text-xs leading-5 text-slate-400">
           {truck.maintenance_status === 'NO_HISTORY' ? 'Chưa ghi nhận lần bảo dưỡng nào' : 'Nhập số km để theo dõi kỳ bảo dưỡng'}
         </div>
       )}
       {truck._status === 'MAINTENANCE' && truck.downtime_hours != null && (
-        <div className="mt-1 text-[11px] font-semibold text-amber-700 flex items-center gap-1">
+        <div className="mt-1 text-xs leading-5 font-semibold text-amber-700 flex items-center gap-1">
           <span className="material-symbols-outlined text-[13px]">schedule</span>
           Nằm xưởng {formatDowntime(truck.downtime_hours)}
         </div>

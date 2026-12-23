@@ -77,11 +77,11 @@ const createIncident = async ({
 
 const updateOrderRefusal = async (orderId, { reason, photoUrl, changedBy = null }) => {
   const bigOrderId = toBigInt(orderId);
-  // BR-22: Khách từ chối tại điểm giao -> giữ đơn IN_TRANSIT cho tới khi hoàn kho ALS (DELIVERED_EXCEPTION)
+  // Khách chưa nhận được hàng tại kho khách -> chuyển DELIVERY_WAITING, xe & tài xế chờ tại kho khách tới khi giao xong
   const updated = await prisma.orders.update({
     where: { id: bigOrderId },
     data: {
-      status: "IN_TRANSIT",
+      status: "DELIVERY_WAITING",
       is_closed: false,
       refusal_reason: reason,
       refusal_photo: photoUrl,
@@ -101,7 +101,7 @@ const updateOrderRefusal = async (orderId, { reason, photoUrl, changedBy = null 
     await prisma.order_status_history.create({
       data: {
         order_id: bigOrderId,
-        status: "IN_TRANSIT",
+        status: "DELIVERY_WAITING",
         changed_by: toBigInt(changedBy),
       },
     });

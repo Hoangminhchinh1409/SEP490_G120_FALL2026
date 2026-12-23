@@ -20,12 +20,12 @@ export default function HomeHeaderSection({
             onClick={(e) => scrollToSection(e, null)}
           >
             <img
-              src="/logo-icon.png"
+              src="/logo-icon.webp"
               alt="Logo NEXLOG"
               className="w-9 h-9 object-contain"
             />
             <img
-              src="/logo-text.png"
+              src="/logo-text.webp"
               alt="NEXLOG"
               className="h-7 w-auto object-contain"
             />

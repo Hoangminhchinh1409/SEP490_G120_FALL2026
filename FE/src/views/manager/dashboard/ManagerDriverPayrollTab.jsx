@@ -38,7 +38,9 @@ const moneyParser = (v) => (v ? v.replace(/[^\d-]/g, '') : '');
 /** Một dòng chính sách: biểu tượng + nhãn + giá trị. */
 const PolicyItem = ({ icon, label, value }) => (
   <div className="flex items-center gap-3 rounded-xl bg-surface-container-low px-3 py-2.5 min-w-0">
-    <span className="material-symbols-outlined text-[18px] text-primary w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">{icon}</span>
+    <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+      <span className="material-symbols-outlined text-[18px] leading-none">{icon}</span>
+    </div>
     <div className="min-w-0">
       <div className="text-[11px] text-on-surface-variant truncate">{label}</div>
       <div className="text-sm font-bold text-on-surface tabular-nums truncate">{value}</div>

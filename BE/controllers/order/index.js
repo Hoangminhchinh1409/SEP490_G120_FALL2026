@@ -48,6 +48,7 @@ const {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
@@ -57,6 +58,7 @@ const {
 } = require('./orderWorkflowController');
 
 const {
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse
 } = require('./orderExtraFeeWarehouseController');
@@ -98,12 +100,14 @@ module.exports = {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
   recordDispatcherExtraFee,
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse
 };

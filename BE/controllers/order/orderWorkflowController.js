@@ -12,6 +12,7 @@ const {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
 } = require("./workflow/orderLifecycleController");
 
@@ -37,6 +38,7 @@ module.exports = {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
   splitOrder,
   normalizeVendorTargetStatus,

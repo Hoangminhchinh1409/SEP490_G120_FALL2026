@@ -14,6 +14,7 @@ import { ConsultationRouteSection, getLocalTodayYmd } from './consultation/Consu
 import {
   ConsultationReceiverSection,
   ConsultationCargoSection,
+  ConsultationVehicleRecommendationCard,
   PUBLIC_FORM_MAX_ACTUAL_WEIGHT_KG,
   MSG52_TEXT
 } from './consultation/ConsultationSections';
@@ -21,7 +22,8 @@ import {
   validateCargoItems,
   clearCargoFieldError,
   clampPackageCount,
-  getItemUnit
+  getItemUnit,
+  hasMeaningfulLetters,
 } from './consultation/cargoValidation';
 // Không đặt maxLength trên các ô này: trình duyệt sẽ cắt chuỗi dán vào trước khi kịp lọc
 import { normalizePhoneInput, normalizeTaxCode } from './consultation/inputNormalizers';
@@ -582,7 +584,13 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
                 name="customer_name"
                 rules={[
                   { required: true, whitespace: true, message: 'Vui lòng nhập tên' },
-                  { max: 255, message: 'Tên tối đa 255 ký tự' }
+                  { max: 255, message: 'Tên tối đa 255 ký tự' },
+                  {
+                    validator: (_, val) =>
+                      !val || hasMeaningfulLetters(val)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('Tên khách hàng / công ty cần có ít nhất 2 chữ cái'))
+                  }
                 ]}
                 className="mb-0"
               >
@@ -682,6 +690,14 @@ const ConsultationBookingModal = ({ open, onCancel, onSuccess }) => {
               handleRemoveCargoItem={handleRemoveCargoItem}
               handleUpdateCargoItem={handleUpdateCargoItem}
               cargoErrors={cargoErrors}
+            />
+
+            {/* Khuyến nghị chọn loại xe đặt ngay dưới phần hàng hóa để khách dễ tương tác */}
+            <ConsultationVehicleRecommendationCard
+              totals={totals}
+              vehicleRecommendation={vehicleRecommendation}
+              watchedValues={watchedValues}
+              form={form}
             />
 
             {/* Ghi chú thêm */}

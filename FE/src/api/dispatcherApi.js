@@ -178,9 +178,10 @@ export const dispatcherApi = {
   },
 
   // --- 4. Trips & Planning ---
-  getTrips: async ({ throwOnError = false } = {}) => {
+  getTrips: async ({ throwOnError = false, scope = '' } = {}) => {
     try {
-      const data = await fetchWithAuth('/dispatcher/trips');
+      const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+      const data = await fetchWithAuth(`/dispatcher/trips${qs}`);
       return data.trips || [];
     } catch (error) {
       console.warn('dispatcherApi.getTrips warn:', error?.message);

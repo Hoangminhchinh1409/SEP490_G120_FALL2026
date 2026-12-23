@@ -46,7 +46,8 @@ export default function SettingsPage() {
           phone_clock_limit_minutes: settingsMap.phone_clock_limit_minutes || 5,
           job_driver_check_interval_seconds: settingsMap.job_driver_check_interval_seconds || 30,
           job_sla_interval_seconds: settingsMap.job_sla_interval_seconds || 60,
-          job_claim_autoclose_days: settingsMap.job_claim_autoclose_days || 7
+          job_claim_autoclose_days: settingsMap.job_claim_autoclose_days || 7,
+          expiry_warning_days: settingsMap.expiry_warning_days || 30
         };
         form.setFieldsValue(initialVals);
         setInitialSettings(initialVals);
@@ -296,6 +297,14 @@ export default function SettingsPage() {
             extra="Sau số ngày này kể từ khi chi trả nếu khách không phản hồi, hệ thống tự động đóng hồ sơ bồi thường (mặc định 7 ngày)."
           >
             <InputNumber min={1} max={90} className="w-36 h-10 rounded-lg" />
+          </Form.Item>
+
+          <Form.Item
+            name="expiry_warning_days"
+            label="Cảnh báo trước khi giấy tờ hết hạn (ngày)"
+            extra="Hệ thống báo cho Quản lý trước số ngày này khi đăng kiểm, bảo hiểm xe hoặc giấy phép lái xe sắp hết hạn (mặc định 30 ngày)."
+          >
+            <InputNumber min={1} max={180} className="w-36 h-10 rounded-lg" />
           </Form.Item>
         </div>
 

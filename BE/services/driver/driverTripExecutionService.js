@@ -10,6 +10,10 @@ const {
   validatePhoneTime,
   getMyProfile,
 } = require("./driverHelper");
+const {
+  calculateAfterHoursWaiting,
+  resolveContractWaitingRate,
+} = require("../../utils/waitingFeeCalculator");
 
 const TRIP_UNLOCK_BEFORE_HOURS = 4;
 
@@ -113,14 +117,15 @@ const acceptTrip = async (
   }
   await driverModel.updateDriverProfileStatus(profile.id, "On Trip");
 
-  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang IN_TRANSIT (Đang vận chuyển)
+  // Cập nhật trạng thái các đơn hàng thuộc chuyến xe sang ACCEPTED (Tài xế đã nhận chuyến, chưa bốc hàng)
+  // Chỉ chuyển sang IN_TRANSIT khi tài xế bấm "Left" tại điểm lấy hàng cuối (BR-14 / BUG-SYS-41)
   const orderIds = (trip.stops || []).map((s) => s.order_id).filter(Boolean);
   const uniqueOrderIds = [...new Set(orderIds)];
   if (uniqueOrderIds.length > 0) {
     await driverModel.updateOrdersStatus(
       uniqueOrderIds,
-      "IN_TRANSIT",
-      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code} — Bắt đầu vận chuyển`,
+      "ACCEPTED",
+      `Tài xế đã xác nhận nhận chuyến xe ${trip.trip_code}`,
       userId,
     );
   }
@@ -878,10 +883,23 @@ const recordStopEvent = async (
     }
     if (stopOrderStatus === "CUSTOMS_HOLD" && normalizedEventType === "Loading Started") {
       const error = new Error(
-        "Đơn hàng đang tạm giữ do chưa thông quan (CUSTOMS_HOLD). Vui lòng chờ Điều phối viên xác nhận thông quan hoàn tất trước khi bốc hàng.",
+        "Đơn hàng đang chờ thông quan tại điểm lấy hàng (CUSTOMS_HOLD). Vui lòng chờ Điều phối viên xác nhận thông quan hoàn tất trước khi bốc hàng.",
       );
       error.statusCode = 409;
       throw error;
+    }
+    // Nếu đơn đang chờ giao tại kho khách (DELIVERY_WAITING) và tài xế bấm Bắt đầu dỡ hàng -> tự chuyển về IN_TRANSIT
+    if (
+      stopOrderStatus === "DELIVERY_WAITING" &&
+      normalizedEventType === "Loading Started" &&
+      isDropoffStop(stop)
+    ) {
+      await driverModel.updateOrdersStatus(
+        [stop.order_id],
+        "IN_TRANSIT",
+        `Khách đã sẵn sàng nhận hàng tại kho khách — tài xế bắt đầu dỡ hàng (điểm dừng #${stop.sequence})`,
+        userId,
+      );
     }
   }
   let eventPayload = {
@@ -926,12 +944,14 @@ const recordStopEvent = async (
   }
 
   let waitingMinutes = 0;
+  let billableWaitingMinutes = 0;
   let suggestedWaitingFee = 0;
-  let freeWaitingMinutes = 60;
+  let waitingRatePerHour = 150000;
+  let waitingCutoff17hIso = null;
+  let isOvernightWaiting = false;
 
-  // Xử lý chuỗi 4 sự kiện chuẩn (Report 4 & Workflow Specification)
+  // Xử lý chuỗi 4 sự kiện chuẩn (Miễn phí chờ đến 17:00 cùng ngày, sau 17:00 gợi ý phí chờ theo hợp đồng)
   if (normalizedEventType === "Loading Started") {
-    // 1. Tính thời gian chờ (Waiting time: từ lúc Arrived đến lúc Loading Started)
     let arrivalTime = stop.actual_arrival;
     if (!arrivalTime) {
       const arrEvent = await prisma.trip_events.findFirst({
@@ -948,30 +968,26 @@ const recordStopEvent = async (
     }
 
     if (arrivalTime) {
-      const arrTs = new Date(arrivalTime).getTime();
-      const startTs = new Date(recordedTime).getTime();
-      waitingMinutes = Math.max(0, Math.round((startTs - arrTs) / 60000));
-
-      // Lấy thời gian chờ miễn phí từ system_settings
-      const waitSetting = await prisma.system_settings.findUnique({
-        where: { key: "waiting_too_long_minutes" },
-        select: { value: true },
+      const rateInfo = await resolveContractWaitingRate(prisma, stop.order_id);
+      waitingRatePerHour = rateInfo.ratePerHour;
+      const calc = calculateAfterHoursWaiting({
+        arrivalTime,
+        endTime: recordedTime,
+        ratePerHour: waitingRatePerHour,
       });
-
-      if (waitSetting && !isNaN(Number(waitSetting.value))) {
-        freeWaitingMinutes = Number(waitSetting.value);
-      }
-
-      // BR-30: Nếu thời gian chờ vượt định mức hợp đồng/hệ thống -> Gợi ý phí chờ
-      if (waitingMinutes > freeWaitingMinutes) {
-        const excessMinutes = waitingMinutes - freeWaitingMinutes;
-        suggestedWaitingFee = Math.ceil(excessMinutes / 30) * 100000; // 100k mỗi block 30p
-      }
+      waitingMinutes = calc.total_waiting_minutes;
+      billableWaitingMinutes = calc.billable_minutes;
+      suggestedWaitingFee = calc.suggested_waiting_fee;
+      waitingCutoff17hIso = calc.cutoff_17h_iso;
+      isOvernightWaiting = calc.is_overnight;
     }
 
     eventPayload.waiting_minutes = waitingMinutes;
-    eventPayload.free_waiting_minutes = freeWaitingMinutes;
+    eventPayload.billable_waiting_minutes = billableWaitingMinutes;
+    eventPayload.waiting_rate_per_hour = waitingRatePerHour;
+    eventPayload.cutoff_17h_iso = waitingCutoff17hIso;
     eventPayload.suggested_waiting_fee = suggestedWaitingFee;
+    eventPayload.is_overnight = isOvernightWaiting;
 
     await driverModel.updateTripStop(stopId, { status: "Loading Started" });
   } else if (normalizedEventType === "Loading Done") {
@@ -1056,8 +1072,11 @@ const recordStopEvent = async (
     message: `Đã ghi nhận sự kiện ${normalizedEventType}`,
     timeFlagged,
     waitingMinutes,
+    billableWaitingMinutes,
     suggestedWaitingFee,
-    freeWaitingMinutes,
+    waitingRatePerHour,
+    waitingCutoff17hIso,
+    isOvernightWaiting,
     event,
   };
 };

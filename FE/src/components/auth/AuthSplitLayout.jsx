@@ -26,10 +26,10 @@ export default function AuthSplitLayout({ children }) {
             <div className="relative z-10">
               <div className="inline-flex items-center gap-3 bg-white px-4 py-2.5 rounded-2xl shadow-lg border border-white/50 backdrop-blur-md mb-8">
                 <div className="w-10 h-10 flex items-center justify-center shrink-0">
-                  <img src="/logo-icon.png" alt="NEXLOG Logo" className="w-full h-full object-contain" />
+                  <img src="/logo-icon.webp" alt="NEXLOG Logo" className="w-full h-full object-contain" />
                 </div>
                 <div className="flex flex-col justify-center">
-                  <img src="/logo-text.png" alt="NEXLOG" className="h-6 w-auto object-contain object-left" />
+                  <img src="/logo-text.webp" alt="NEXLOG" className="h-6 w-auto object-contain object-left" />
                   <span className="text-[9px] text-slate-400 font-bold tracking-widest uppercase leading-none mt-0.5">
                     LOGISTICS OS
                   </span>

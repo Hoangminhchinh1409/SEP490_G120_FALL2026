@@ -1,6 +1,8 @@
 "use client";
-import React, { useRef } from 'react';
-import { Input, Select, InputNumber, Space, Alert, Spin } from 'antd';
+import React, { useRef, useState } from 'react';
+import { Input, Select, InputNumber, Space, Alert, Spin, message as antdMessage } from 'antd';
+import { managerApi } from '../../../api/managerApi';
+import { uploadApi } from '../../../api/uploadApi';
 
 export default function IncidentCompensationForm({
   currentData,
@@ -38,10 +40,67 @@ export default function IncidentCompensationForm({
   handleHandlingMethodChange,
   handleApproveCompensation,
   onOpenRejectModal,
-  onOpenRequestInfoModal
+  onOpenRequestInfoModal,
+  onPaymentRecorded
 }) {
   const isFormLocked = isFormLockedProp !== undefined ? isFormLockedProp : (!isPending || isReadOnly);
   const surveyFileInputRef = useRef(null);
+  const paymentProofInputRef = useRef(null);
+  const [txCodeInput, setTxCodeInput] = useState('');
+  const [payDateInput, setPayDateInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payProofUrl, setPayProofUrl] = useState('');
+  const [payNoteInput, setPayNoteInput] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const [recordedPaymentLocal, setRecordedPaymentLocal] = useState(null);
+
+  const handleUploadPaymentProof = async (file) => {
+    if (!file) return;
+    setUploadingProof(true);
+    try {
+      const uploaded = await uploadApi.uploadFileDirect(file, 'nexlog/claims/payments', {
+        requireAuthCookie: true
+      });
+      setPayProofUrl(uploaded.url);
+      antdMessage.success('Đã tải biên lai chuyển khoản thành công!');
+    } catch (err) {
+      antdMessage.error(err?.message || 'Không thể tải biên lai chuyển khoản');
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
+  const handleRecordPayment = async () => {
+    const cleanTx = txCodeInput.trim();
+    if (!cleanTx) {
+      antdMessage.warning('Vui lòng nhập mã giao dịch chuyển khoản.');
+      return;
+    }
+    const targetId = currentData?.raw_id || currentData?.id;
+    if (!targetId) return;
+    setRecordingPayment(true);
+    try {
+      await managerApi.closeIncidentCase(targetId, {
+        transaction_code: cleanTx,
+        payment_date: payDateInput || undefined,
+        payment_proof_url: payProofUrl.trim() || undefined,
+        close_note: payNoteInput.trim() || undefined
+      });
+      setRecordedPaymentLocal({
+        transaction_code: cleanTx,
+        payment_date: payDateInput,
+        payment_proof_url: payProofUrl.trim() || null
+      });
+      antdMessage.success('Đã ghi nhận thanh toán bồi thường và gửi email thông báo cho khách hàng!');
+      if (typeof onPaymentRecorded === 'function') {
+        onPaymentRecorded();
+      }
+    } catch (err) {
+      antdMessage.error(err?.message || 'Không thể ghi nhận thanh toán bồi thường');
+    } finally {
+      setRecordingPayment(false);
+    }
+  };
   const resolvedSurveyFileUrl = currentData?.survey_report_file_url || surveyReportFileUrl || '';
   const formatVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} đ`;
   const hasApprovedAmount = compensationAmount !== null && compensationAmount !== undefined && compensationAmount !== '';
@@ -479,7 +538,7 @@ export default function IncidentCompensationForm({
                       </a>
                     </p>
                   )}
-                  <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 1234'}</b></p>
+                  <p>• Hotline hỗ trợ khiếu nại: <b className="font-mono text-primary font-bold">{currentData.contact_hotline || '1900 3133'}</b></p>
                 </div>
               }
               className="rounded-xl p-3 border border-red-200"
@@ -513,18 +572,113 @@ export default function IncidentCompensationForm({
                 </div>
               </div>
 
-              {(currentData.transaction_code || currentData.payment_proof_url) && (
+              {(currentData.transaction_code || currentData.payment_proof_url || recordedPaymentLocal) && (
                 <div className="p-3 bg-cyan-50/70 rounded-xl border border-cyan-200 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-bold text-cyan-950">Chứng từ thanh toán: </span>
-                    <span className="font-mono">{currentData.transaction_code || '—'}</span>
-                    {currentData.payment_date && <span> · Ngày: <b>{currentData.payment_date}</b></span>}
+                    <span className="font-mono">
+                      {currentData.transaction_code || recordedPaymentLocal?.transaction_code || '—'}
+                    </span>
+                    {(currentData.payment_date || recordedPaymentLocal?.payment_date) && (
+                      <span> · Ngày: <b>{currentData.payment_date || recordedPaymentLocal?.payment_date}</b></span>
+                    )}
                   </div>
-                  {currentData.payment_proof_url && (
-                    <a href={currentData.payment_proof_url} target="_blank" rel="noopener noreferrer" className="text-cyan-800 font-bold underline">
+                  {(currentData.payment_proof_url || recordedPaymentLocal?.payment_proof_url) && (
+                    <a
+                      href={currentData.payment_proof_url || recordedPaymentLocal?.payment_proof_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-cyan-800 font-bold underline"
+                    >
                       Xem biên lai chuyển khoản
                     </a>
                   )}
+                </div>
+              )}
+
+              {/* BUG-UI-13: Form ghi nhận thanh toán bồi thường khi đã duyệt (APPROVED) & chưa chi trả */}
+              {isApproved && !isPaid && !isReadOnly && !recordedPaymentLocal && (
+                <div className="p-3.5 bg-blue-50/60 rounded-xl border border-blue-200 space-y-2.5">
+                  <div className="text-xs font-bold text-blue-950 uppercase tracking-wider">
+                    Ghi nhận thanh toán bồi thường (Chuyển khoản cho khách hàng)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                        Mã giao dịch chuyển khoản <span className="text-red-500">*</span>
+                      </label>
+                      <Input
+                        value={txCodeInput}
+                        onChange={(e) => setTxCodeInput(e.target.value)}
+                        placeholder="VD: FT26121400123456"
+                        className="text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                        Ngày chuyển khoản
+                      </label>
+                      <Input
+                        type="date"
+                        value={payDateInput}
+                        onChange={(e) => setPayDateInput(e.target.value)}
+                        className="text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                      Biên lai / Ủy nhiệm chi (ảnh hoặc PDF)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={paymentProofInputRef}
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUploadPaymentProof(f);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingProof}
+                        onClick={() => paymentProofInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold text-xs hover:bg-blue-50 disabled:opacity-50"
+                      >
+                        {uploadingProof ? 'Đang tải lên...' : 'Tải biên lai lên'}
+                      </button>
+                      <Input
+                        value={payProofUrl}
+                        onChange={(e) => setPayProofUrl(e.target.value)}
+                        placeholder="Hoặc dán link chứng từ chuyển khoản (https://...)"
+                        className="flex-1 min-w-[200px] text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                      Ghi chú chi trả (tùy chọn)
+                    </label>
+                    <Input
+                      value={payNoteInput}
+                      onChange={(e) => setPayNoteInput(e.target.value)}
+                      placeholder="VD: Đã chuyển khoản đủ qua tài khoản công ty"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={recordingPayment || uploadingProof}
+                      onClick={handleRecordPayment}
+                      className="px-4 py-2 rounded-lg bg-blue-700 text-white font-bold text-xs hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      {recordingPayment ? 'Đang ghi nhận...' : 'Xác nhận đã chi trả bồi thường'}
+                    </button>
+                  </div>
                 </div>
               )}
 

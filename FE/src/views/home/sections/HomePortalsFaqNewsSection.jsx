@@ -126,7 +126,7 @@ export default function HomePortalsFaqNewsSection({ blogs, blogsLoading }) {
                     <img
                       alt={article.title || "Tin tức NEXLOG"}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      src={article.image || "/nexlog-banner.png"}
+                      src={article.image || "/nexlog-banner.webp"}
                     />
                     <div className="absolute top-space-sm left-space-sm px-space-sm py-1 rounded bg-primary text-on-primary font-data-mono text-label-sm font-bold">
                       {article.publishDate || "Vừa cập nhật"}

@@ -1,4 +1,4 @@
-const { nodemailer, escapeHtml, getTransporter, getSystemEmail, getFromAddress } = require('./emailTransporter');
+const { escapeHtml, getTransporter, getSystemEmail, getFromAddress } = require('./emailTransporter');
 
 const sendOrderPriceConfirmationEmail = async ({
   customerEmail,
@@ -165,11 +165,7 @@ const sendOrderPriceConfirmationEmail = async ({
       html: htmlContent
     });
     console.log('[EmailService] Order confirmation email sent:', info.messageId);
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    if (previewUrl) {
-      console.log('[EmailService] Ethereal Preview URL:', previewUrl);
-    }
-    return { success: true, messageId: info.messageId, previewUrl: previewUrl || null };
+    return { success: true, messageId: info.messageId };
   } catch (error) {
     console.error('[EmailService] Error sending confirmation email:', error);
     return { success: false, error: error.message };
@@ -337,14 +333,9 @@ const sendContractSigningEmail = async ({
       html: htmlContent
     });
     console.log('[EmailService] Contract signing email sent:', info.messageId);
-    const previewUrl = nodemailer.getTestMessageUrl ? nodemailer.getTestMessageUrl(info) : null;
-    if (previewUrl) {
-      console.log('[EmailService] Ethereal Preview URL:', previewUrl);
-    }
     return {
       success: true,
-      messageId: info.messageId,
-      previewUrl: previewUrl || null
+      messageId: info.messageId
     };
   } catch (error) {
     console.error('[EmailService] Error sending contract signing email:', error);
@@ -379,6 +370,13 @@ const sendPasswordResetEmail = async ({
   });
 
   if (info.messageId && info.messageId.startsWith('mock-')) {
+    // Chỉ ở máy dev (NODE_ENV=development): in link ra console server để thử luồng quên mật khẩu
+    // khi chưa có SMTP. Không bao giờ in ở production/test vì link chứa token đặt lại mật khẩu.
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'development') {
+      console.warn(
+        `[EmailService] (dev) Chưa cấu hình SMTP — link đặt lại mật khẩu cho ${email}: ${resetUrl}`
+      );
+    }
     throw new Error('Password reset email was not delivered because SMTP is not configured');
   }
 

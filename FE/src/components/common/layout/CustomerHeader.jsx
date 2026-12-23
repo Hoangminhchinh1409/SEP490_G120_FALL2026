@@ -15,8 +15,8 @@ export default function CustomerHeader({ title = "Theo dõi đơn hàng", maxWid
       <div className={`mx-auto flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 ${maxWidthClass}`}>
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="NEXLOG - Trang chủ">
-            <img src="/logo-icon.png" alt="" className="h-8 w-8 object-contain" />
-            <img src="/logo-text.png" alt="NEXLOG" className="hidden h-6 w-auto object-contain sm:block" />
+            <img src="/logo-icon.webp" alt="" className="h-8 w-8 object-contain" />
+            <img src="/logo-text.webp" alt="NEXLOG" className="hidden h-6 w-auto object-contain sm:block" />
           </Link>
           {title && (
             <>

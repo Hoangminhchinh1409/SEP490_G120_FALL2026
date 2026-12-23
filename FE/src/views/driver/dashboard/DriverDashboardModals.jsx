@@ -621,38 +621,38 @@ export default function DriverDashboardModals({
         );
       })()}
 
-      {/* MODAL 3: KHÁCH KHÔNG NHẬN HÀNG */}
+      {/* MODAL 3: KHÁCH CHƯA NHẬN ĐƯỢC HÀNG — LƯU XE CHỜ TẠI KHO KHÁCH */}
       <Modal
         centered
         open={refusalModalOpen}
         onCancel={() => setRefusalModalOpen(false)}
-        title={<span className={`font-bold flex items-center gap-1.5 ${redTitleCls}`}><Ban size={18}/> Khách không nhận hàng</span>}
+        title={<span className={`font-bold flex items-center gap-1.5 text-amber-700`}><Ban size={18}/> Khách chưa nhận được hàng</span>}
         styles={modalStyles}
-        okText="Gửi báo cáo từ chối"
+        okText="Xác nhận lưu xe chờ tại kho khách"
         cancelText="Đóng"
         confirmLoading={actionLoading}
-        okButtonProps={{ danger: true, type: "primary", className: "!rounded-xl !font-bold !text-white" }}
+        okButtonProps={{ className: "!bg-amber-600 hover:!bg-amber-500 !border-none !rounded-xl !font-bold !text-white" }}
         cancelButtonProps={{ className: "!rounded-xl !bg-white !text-slate-700 !border-slate-300" }}
         onOk={handleSubmitRefusal}
       >
         <div className={`space-y-3 py-2 text-xs ${labelCls}`}>
           <p className={`${mutedCls}`}>
-            Ghi nhận khách từ chối nhận hàng tại điểm giao. Đơn hàng sẽ gửi cảnh báo để Điều phối viên điều xe về Kho ALS.
+            Ghi nhận khách chưa thể nhận hàng ngay. <b>Xe sẽ để lại chờ tại kho của khách</b> cho đến khi khách nhận hàng xong; miễn phí chờ đến 17:00, sau 17:00 tính phí chờ theo hợp đồng và phụ cấp tài xế nghỉ gần đó cho khách.
           </p>
 
           <div>
-            <label className={`font-bold ${labelCls} block mb-1`}>Lý do từ chối (*) (Bắt buộc)</label>
+            <label className={`font-bold ${labelCls} block mb-1`}>Lý do khách chưa nhận hàng (*) (Bắt buộc)</label>
             <Input 
               value={refusalReason} 
               onChange={(e) => setRefusalReason(e.target.value)} 
-              placeholder="VD: Hàng móp méo, khách không nhận; chờ quá 60 phút..." 
+              placeholder="VD: Kho khách hết giờ nhận hàng, thủ kho đi vắng, hẹn sáng mai dỡ hàng..." 
               className="py-1.5"
               style={{ backgroundColor: "#ffffff", color: "#0f172a", borderColor: "#cbd5e1" }}
             />
           </div>
 
           <div>
-            <label className={`font-bold ${labelCls} block mb-1`}>Ảnh hiện trường hàng hóa (*) (Bắt buộc)</label>
+            <label className={`font-bold ${labelCls} block mb-1`}>Ảnh hiện trường xe/hàng tại kho khách (*) (Bắt buộc)</label>
             <Upload
               {...buildPhotoUploadProps({
                 value: refusalCargoPhoto,

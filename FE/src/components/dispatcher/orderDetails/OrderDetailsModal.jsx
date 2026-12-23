@@ -118,8 +118,10 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
     documents,
     setDocuments,
     hasRejectedDocs,
+    allDocsApproved,
     isDocsApprovedStage,
     confirmingDocs,
+    approvingAllDocs,
     rejectDocModalOpen,
     setRejectDocModalOpen,
     rejectingDocKey,
@@ -139,6 +141,7 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
     handleFileChange,
     handleContractFileChange,
     handleApproveDoc,
+    handleApproveAllDocs,
     handleRejectDoc,
     handleConfirmRejectDoc,
     handleAddCustomDoc,
@@ -148,7 +151,8 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
   } = useOrderDocumentActions({
     order,
     onUpdateOrder,
-    currentAgreedPrice
+    currentAgreedPrice,
+    onMovedToContract: () => setActiveTab('3')
   });
 
   // State Phụ phí phát sinh (sync theo prop không dùng setState trong useEffect)
@@ -552,6 +556,8 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
           handleAddCustomDoc={handleAddCustomDoc}
           handleDeleteCustomDoc={handleDeleteCustomDoc}
           handleApproveDoc={handleApproveDoc}
+          handleApproveAllDocs={handleApproveAllDocs}
+          approvingAllDocs={approvingAllDocs}
           handleRejectDoc={handleRejectDoc}
           triggerUploadDoc={triggerUploadDoc}
           handleConfirmAllDocuments={handleConfirmAllDocuments}
@@ -607,10 +613,14 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
       )
     });
 
-    if (['CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE', 'DELIVERED_EXCEPTION'].includes(order.status)) {
+    if (['CUSTOMS_HOLD', 'DELIVERY_WAITING'].includes(order.status)) {
       tabItems.push({
         key: '6',
-        label: <span className="font-semibold text-xs">Thông quan / Lưu kho &amp; Giao lại</span>,
+        label: (
+          <span className="font-semibold text-xs">
+            {order.status === 'DELIVERY_WAITING' ? 'Chờ giao tại kho khách' : 'Chờ thông quan & Phụ phí'}
+          </span>
+        ),
         children: (
           <OrderHoldAndRedeliveryTab
             order={order}
@@ -666,6 +676,7 @@ function OrderDetailsModalContent({ open, order, onCancel, onUpdateOrder, readOn
             isDocsApprovedStage={isDocsApprovedStage}
             confirmingDocs={confirmingDocs}
             hasRejectedDocs={hasRejectedDocs}
+            allDocsApproved={allDocsApproved}
             handleConfirmAllDocuments={handleConfirmAllDocuments}
             contractUploaded={contractUploaded}
             uploadingContract={uploadingContract}

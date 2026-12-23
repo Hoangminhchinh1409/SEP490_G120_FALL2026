@@ -62,18 +62,20 @@ const updateOdometerSettings = async (truckId, { odometerKm, intervalKm }) => {
 
 /**
  * Ghi nhận một lần bảo dưỡng: ODO lúc bảo dưỡng trở thành mốc mới cho cả ODO và kỳ kế tiếp.
+ * keepOdometer = true (nhập bù lần bảo dưỡng cũ) thì giữ nguyên số ODO và thời điểm nhập hiện có.
  * returnToService = true thì đưa xe từ MAINTENANCE về AVAILABLE trong cùng giao dịch.
  */
-const recordMaintenance = async (truckId, { odometerKm, performedAt, returnToService }) => {
+const recordMaintenance = async (truckId, { odometerKm, performedAt, returnToService, keepOdometer = false }) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
       `UPDATE trucks SET
-         last_maintenance_km = $2,
+         last_maintenance_km = $2::int,
          last_maintenance_at = $3::date,
-         odometer_km = $2,
+         odometer_km = CASE WHEN $5::boolean THEN odometer_km ELSE $2::int END,
          odometer_recorded_at = CASE
+           WHEN $5::boolean THEN odometer_recorded_at
            WHEN $3::date >= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date THEN NOW()
            ELSE ($3::date + INTERVAL '1 day' - INTERVAL '1 second') AT TIME ZONE 'Asia/Ho_Chi_Minh'
          END,
@@ -81,7 +83,7 @@ const recordMaintenance = async (truckId, { odometerKm, performedAt, returnToSer
          updated_at = NOW()
        WHERE id = $1 AND deleted_at IS NULL
        RETURNING id, status`,
-      [truckId, odometerKm, performedAt, Boolean(returnToService)]
+      [truckId, odometerKm, performedAt, Boolean(returnToService), Boolean(keepOdometer)]
     );
     await client.query('COMMIT');
     return rows[0] || null;

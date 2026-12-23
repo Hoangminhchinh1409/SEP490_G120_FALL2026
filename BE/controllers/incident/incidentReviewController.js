@@ -189,12 +189,21 @@ const decideIncidentCompensation = async (req, res) => {
       });
     }
 
-    // Chặn sớm số tiền không hợp lệ để không tạo claim rỗng (claimService cũng kiểm tra lại)
+    // Chặn sớm đầu vào không hợp lệ để không tạo claim rỗng (claimService cũng kiểm tra lại)
     if (isApprove) {
       const hasAmount = approved_amount !== undefined && approved_amount !== null && String(approved_amount).trim() !== '';
       const amountNum = hasAmount ? Number(approved_amount) : NaN;
       if (!hasAmount || !Number.isFinite(amountNum) || amountNum <= 0) {
         return res.status(400).json({ message: 'Số tiền phê duyệt bồi thường phải lớn hơn 0 VNĐ.' });
+      }
+    } else if (normalizedAction === 'REJECT') {
+      const cleanReason = String(rejection_reason || comment || resolution_note || '').trim();
+      if (!cleanReason) {
+        return res.status(400).json({ message: 'Bắt buộc nhập lý do chi tiết khi từ chối bồi thường.' });
+      }
+      const cleanClause = String(contract_clause_ref || '').trim();
+      if (!cleanClause) {
+        return res.status(400).json({ message: 'Bắt buộc viện dẫn điều khoản hợp đồng áp dụng khi từ chối bồi thường.' });
       }
     }
 
@@ -329,7 +338,7 @@ const decideIncidentCompensation = async (req, res) => {
     const msg = isNeedInfo
       ? `Đã chuyển hồ sơ ${claim.claim_code} sang trạng thái Cần bổ sung thông tin.`
       : isApprove
-        ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${emailResult?.sent ? ` và gửi email tới ${emailResult.customer_email}` : ''} — Đang chờ khách hàng xác nhận đã nhận tiền.`
+        ? `Đã phê duyệt bồi thường ${Number(claim.approved_amount || 0).toLocaleString('vi-VN')} đ${emailResult?.sent ? ` và gửi email tới ${emailResult.customer_email}` : ''} — Chờ Điều phối viên gọi khách, sau đó ghi nhận chuyển khoản.`
         : `Đã từ chối bồi thường${emailResult?.sent ? ` và gửi email thông báo tới ${emailResult.customer_email}` : ''} — Hồ sơ đã được đóng (kết thúc xử lý).`;
 
     return res.json({

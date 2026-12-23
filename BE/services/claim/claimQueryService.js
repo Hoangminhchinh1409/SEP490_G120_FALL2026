@@ -13,6 +13,8 @@ const {
   normalizeClaimType,
   parseJsonStringArray,
   getClaimWindowDays,
+  parseRequestedAmount,
+  assertGuestEvidencePhotos,
   uploadEvidencePhotos,
   notifyManagers,
   notifyDispatchers,
@@ -63,12 +65,7 @@ const createDispatcherClaim = async (payload = {}, userId = 1) => {
     throw createHttpError('Vui lòng nhập lý do / mô tả thiệt hại để tạo yêu cầu bồi thường.', 400);
   }
 
-  const amountNum = payload.amount !== undefined && payload.amount !== null && payload.amount !== ''
-    ? Number(payload.amount)
-    : 0;
-  if (!Number.isFinite(amountNum) || amountNum < 0) {
-    throw createHttpError('Số tiền yêu cầu bồi thường không hợp lệ (>= 0).', 400);
-  }
+  const amountNum = parseRequestedAmount(payload.amount);
 
   const claimType = normalizeClaimType(payload.claim_type);
 
@@ -407,12 +404,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
     throw createHttpError('Vui lòng nhập số điện thoại liên hệ hợp lệ (10 chữ số, bắt đầu bằng 0).', 400);
   }
 
-  const amountNum = payload.amount !== undefined && payload.amount !== null && payload.amount !== ''
-    ? Number(payload.amount)
-    : 0;
-  if (!Number.isFinite(amountNum) || amountNum < 0) {
-    throw createHttpError('Số tiền yêu cầu bồi thường không hợp lệ (>= 0).', 400);
-  }
+  const amountNum = parseRequestedAmount(payload.amount);
 
   const claimType = normalizeClaimType(payload.claim_type);
   const rawPhotos = payload.evidence_photos || payload.photos;
@@ -421,6 +413,7 @@ const createGuestClaimByToken = async (token, payload = {}) => {
   if (claimType === 'Damage' && photoCount === 0) {
     throw createHttpError('Khiếu nại hàng hư hỏng cần ít nhất 1 ảnh minh chứng.', 400);
   }
+  assertGuestEvidencePhotos(rawPhotos);
   const uploadedUrls = await uploadEvidencePhotos(rawPhotos);
   const submittedByName = payload.submitted_by_name
     ? String(payload.submitted_by_name).trim().slice(0, 150)
@@ -562,7 +555,10 @@ const supplementGuestClaimByToken = async (token, claimIdParam, payload = {}) =>
   if (rawPhotos.length > GUEST_CLAIM_RULES.maxPhotosPerSubmit) {
     throw createHttpError(`Mỗi lần bổ sung tối đa ${GUEST_CLAIM_RULES.maxPhotosPerSubmit} ảnh.`, 400);
   }
-  const existingPhotos = parseEvidencePhotos(claim);
+  assertGuestEvidencePhotos(rawPhotos);
+  // Đếm theo số ảnh đã lưu thật, không gộp ảnh trùng (gộp trước khi đếm sẽ lách được giới hạn)
+  const storedPhotos = parseJsonStringArray(claim.evidence_photos);
+  const existingPhotos = storedPhotos.length > 0 ? storedPhotos : parseEvidencePhotos(claim);
   if (existingPhotos.length + rawPhotos.length > GUEST_CLAIM_RULES.maxPhotosTotal) {
     throw createHttpError(
       `Hồ sơ đã có ${existingPhotos.length} ảnh; tổng số ảnh tối đa ${GUEST_CLAIM_RULES.maxPhotosTotal}.`,
@@ -696,11 +692,133 @@ const getClaimById = async (id) => {
  * Lưu trạng thái APPROVED hoặc REJECTED (KHÔNG đóng ngay - chờ Dispatcher gọi khách)
  */
 
+/**
+ * BUG-SYS-50: Điều phối viên đính kèm bổ sung hồ sơ/chứng từ cho khiếu nại khi Quản lý yêu cầu thêm thông tin (NEED_INFO / PENDING).
+ */
+const supplementDispatcherClaim = async (claimIdParam, payload = {}, actorId = null) => {
+  const numId = parseClaimIdParam(claimIdParam);
+  const claim = await prisma.compensation_claims.findUnique({
+    where: { id: BigInt(numId) },
+    include: {
+      orders: { select: { id: true, order_code: true } }
+    }
+  });
+  if (!claim) {
+    throw createHttpError('Không tìm thấy yêu cầu bồi thường.', 404);
+  }
+  const statusUpper = String(claim.status || '').toUpperCase();
+  if (!SUPPLEMENTABLE_STATUSES.includes(statusUpper)) {
+    throw createHttpError('Chỉ được bổ sung hồ sơ cho khiếu nại đang chờ thẩm định (PENDING / NEED_INFO).', 400);
+  }
+
+  const note = String(payload.note || payload.comment || payload.description || '').trim();
+  const rawDocs = [
+    ...(Array.isArray(payload.documents) ? payload.documents : []),
+    ...(Array.isArray(payload.attachments) ? payload.attachments : []),
+    ...(Array.isArray(payload.evidence_photos) ? payload.evidence_photos : []),
+    ...(Array.isArray(payload.photos) ? payload.photos : []),
+    ...(payload.file_url ? [payload.file_url] : []),
+    ...(payload.url ? [payload.url] : [])
+  ]
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        return String(item.url || item.file_url || item.file_link || '').trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+
+  if (rawDocs.length === 0 && !note) {
+    throw createHttpError('Vui lòng đính kèm ít nhất 1 chứng từ/tệp hoặc nhập nội dung bổ sung.', 400);
+  }
+
+  const uploadedUrls = [];
+  for (const item of rawDocs.slice(0, 10)) {
+    if (item.startsWith('data:')) {
+      const url = await cloudinaryService.uploadDataUriIfNeeded(item, 'nexlog/claims/supplements');
+      if (url) uploadedUrls.push(url);
+    } else if (/^https?:\/\//i.test(item)) {
+      uploadedUrls.push(item);
+    }
+  }
+
+  if (uploadedUrls.length === 0 && !note) {
+    throw createHttpError('Đường dẫn chứng từ không hợp lệ (chỉ nhận https:// hoặc data URI).', 400);
+  }
+
+  const existingPhotos = Array.isArray(claim.evidence_photos) ? claim.evidence_photos : [];
+  const mergedPhotos = [...new Set([...existingPhotos, ...uploadedUrls])];
+  const now = new Date();
+  const wasNeedInfo = statusUpper === 'NEED_INFO';
+  const supplementLine = `[Điều phối bổ sung hồ sơ${uploadedUrls.length ? ` (${uploadedUrls.length} tệp)` : ''}]: ${note || 'Đã đính kèm bổ sung chứng từ theo yêu cầu Quản lý.'}`;
+
+  await prisma.compensation_claims.update({
+    where: { id: claim.id },
+    data: {
+      evidence_photos: mergedPhotos,
+      ...(mergedPhotos[0] && !claim.evidence ? { evidence: mergedPhotos[0] } : {}),
+      reason: `${String(claim.reason || '').trim()}\n\n${supplementLine}`.trim(),
+      status: wasNeedInfo ? 'PENDING' : claim.status,
+      updated_at: now
+    }
+  });
+
+  if (wasNeedInfo && claim.incident_id) {
+    await prisma.incidents
+      .update({
+        where: { id: claim.incident_id },
+        data: { status: 'Escalated', updated_at: now }
+      })
+      .catch(() => {});
+  }
+
+  try {
+    const managers = await prisma.users.findMany({
+      where: { role_id: 2n, status: { in: ['ACTIVE', 'Active'] } },
+      select: { id: true }
+    });
+    if (managers && managers.length > 0) {
+      const clmCode = `CLM-${String(claim.id).padStart(4, '0')}`;
+      await prisma.notifications.createMany({
+        data: managers.map((m) => ({
+          user_account_id: m.id,
+          target_type: 'CLAIM',
+          target_id: claim.id,
+          message: `[${clmCode}] Điều phối viên đã bổ sung hồ sơ/chứng từ cho yêu cầu bồi thường${claim.orders?.order_code ? ` đơn ${claim.orders.order_code}` : ''}.`,
+          created_time: now
+        }))
+      });
+    }
+    if (actorId) {
+      await prisma.activity_logs
+        .create({
+          data: {
+            actor_id: BigInt(actorId),
+            actor_type: 'DISPATCHER',
+            action: 'SUPPLEMENT_CLAIM_DOCUMENTS',
+            target_type: 'CLAIM',
+            target_id: claim.id,
+            changes: { added_files: uploadedUrls.length, status_transition: wasNeedInfo ? 'NEED_INFO -> PENDING' : statusUpper },
+            reason: note.slice(0, 255) || 'Bổ sung chứng từ bồi thường',
+            created_time: now
+          }
+        })
+        .catch(() => {});
+    }
+  } catch (nErr) {
+    console.warn('[claimService] supplementDispatcherClaim notify warning:', nErr.message);
+  }
+
+  return getClaimById(claim.id);
+};
+
 module.exports = {
   createDispatcherClaim,
   getOrderClaimsForTracking,
   createGuestClaimByToken,
   supplementGuestClaimByToken,
+  supplementDispatcherClaim,
   getAllClaimsForPortal,
   getClaimById
 };

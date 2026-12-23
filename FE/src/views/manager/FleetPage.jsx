@@ -7,14 +7,21 @@ import { useAuth } from '../../providers/AuthProvider';
 import ReadOnlyBanner from '../../components/common/feedback/ReadOnlyBanner';
 import FleetTrucksTab from './fleet/FleetTrucksTab';
 import FleetDriversTab from './fleet/FleetDriversTab';
+import FleetOverview from './fleet/FleetOverview';
+import FleetMaintenanceModal from './fleet/FleetMaintenanceModal';
 import { FleetTruckModal, FleetDriverModal } from './fleet/FleetModals';
 import { getExpiryInfo, getTruckStatusMeta } from './fleet/fleetUtils';
+
+const LIST_TITLE = { TRUCKS: 'Đội xe tải', DRIVERS: 'Hồ sơ tài xế' };
 
 export default function FleetPage({ readOnly = false }) {
   const { user } = useAuth();
   const isReadOnly = readOnly || (Number(user?.role_id) !== 1 && Number(user?.role_id) !== 2);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('TRUCKS'); // 'TRUCKS' | 'DRIVERS'
+  // Mở trang là màn tổng quan; danh sách chỉ hiện khi người dùng bấm vào
+  const [view, setView] = useState({ mode: 'OVERVIEW', kind: 'TRUCKS' });
+  const [driverFilter, setDriverFilter] = useState('ALL');
+  const [maintTruck, setMaintTruck] = useState(null);
 
   // Data states
   const [trucks, setTrucks] = useState([]);
@@ -257,64 +264,116 @@ export default function FleetPage({ readOnly = false }) {
     { key: 'DRIVERS', label: 'Hồ sơ tài xế', icon: 'badge', count: drivers.length, alert: expiredLicenseDrivers }
   ];
 
+  const isList = view.mode === 'LIST';
+
+  const openList = (kind, filter = 'ALL') => {
+    if (kind === 'TRUCKS') setSelectedTruckStatus(filter);
+    else setDriverFilter(filter);
+    setSearchText('');
+    setView({ mode: 'LIST', kind });
+  };
+
+  const openItem = (item) => {
+    if (item.action === 'MAINTENANCE') setMaintTruck(item.record);
+    else if (item.kind === 'TRUCK') handleOpenEditTruck(item.record);
+    else handleOpenEditDriver(item.record);
+  };
+
+  const primaryBtn =
+    'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold shadow-sm hover:bg-slate-800 active:scale-95 transition-all cursor-pointer';
+  const secondaryBtn =
+    'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:border-slate-300 hover:bg-slate-50 active:scale-95 transition-all cursor-pointer';
+
   return (
     <div className="flex flex-col w-full space-y-5">
       {isReadOnly && <ReadOnlyBanner moduleName="Quản lý Đội xe &amp; Tài xế (Chế độ xem chéo)" />}
 
       {/* Tiêu đề trang */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Đội xe &amp; Tài xế</h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-3xl">
-            Quản lý thông tin xe tải, giấy tờ, bảo dưỡng định kỳ theo số km và giấy phép lái xe của tài xế.
-            Hệ thống cảnh báo khi giấy tờ sắp hết hạn trong 30 ngày hoặc xe sắp đến kỳ bảo dưỡng.
-          </p>
-        </div>
-        {!isReadOnly && (
-          <button
-            type="button"
-            onClick={activeTab === 'TRUCKS' ? handleOpenCreateTruck : handleOpenCreateDriver}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold shadow-sm hover:bg-slate-800 active:scale-95 transition-all cursor-pointer self-start lg:self-auto"
-          >
-            <span className="material-symbols-outlined text-[18px]">{activeTab === 'TRUCKS' ? 'add' : 'person_add'}</span>
-            {activeTab === 'TRUCKS' ? 'Thêm xe mới' : 'Thêm tài xế'}
-          </button>
+        {isList ? (
+          <div>
+            <nav className="flex items-center gap-1.5 text-sm text-slate-500">
+              <button
+                type="button"
+                onClick={() => setView((v) => ({ ...v, mode: 'OVERVIEW' }))}
+                className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-blue-600 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                Tổng quan
+              </button>
+              <span className="text-slate-300">/</span>
+              <span className="text-slate-400">{LIST_TITLE[view.kind]}</span>
+            </nav>
+            <h1 className="mt-1 text-2xl font-bold text-slate-900 tracking-tight">{LIST_TITLE[view.kind]}</h1>
+          </div>
+        ) : (
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Đội xe &amp; Tài xế</h1>
+            <p className="mt-1.5 text-sm leading-6 text-slate-500 max-w-3xl">
+              Tình hình xe tải và tài xế, kèm những giấy tờ, lịch bảo dưỡng cần xử lý. Bấm vào số liệu để xem danh sách chi tiết.
+            </p>
+          </div>
         )}
-      </div>
 
-      {/* Chuyển tab */}
-      <div className="inline-flex p-1 rounded-xl bg-slate-100 self-start">
-        {tabs.map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`relative flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
-                active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[19px]">{tab.icon}</span>
-              {tab.label}
-              <span className={`px-1.5 py-px rounded-md text-xs tabular-nums ${active ? 'bg-slate-100 text-slate-600' : 'bg-slate-200/70 text-slate-500'}`}>
-                {tab.count}
-              </span>
-              {tab.alert > 0 && (
-                <span
-                  title={tab.key === 'TRUCKS' ? `${tab.alert} xe có giấy tờ quá hạn` : `${tab.alert} tài xế có GPLX quá hạn`}
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center"
-                >
-                  {tab.alert}
-                </span>
-              )}
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {isList && (
+            <div className="inline-flex p-1 rounded-xl bg-slate-100">
+              {tabs.map((tab) => {
+                const active = view.kind === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setView({ mode: 'LIST', kind: tab.key })}
+                    className={`relative flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                      active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">{tab.icon}</span>
+                    {tab.label}
+                    <span className={`px-1.5 py-px rounded-md text-xs tabular-nums ${active ? 'bg-slate-100 text-slate-600' : 'bg-slate-200/70 text-slate-500'}`}>
+                      {tab.count}
+                    </span>
+                    {tab.alert > 0 && (
+                      <span
+                        title={tab.key === 'TRUCKS' ? `${tab.alert} xe có giấy tờ quá hạn` : `${tab.alert} tài xế có GPLX quá hạn`}
+                        className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center"
+                      >
+                        {tab.alert}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {!isReadOnly && (!isList || view.kind === 'TRUCKS') && (
+            <button type="button" onClick={handleOpenCreateTruck} className={isList ? primaryBtn : secondaryBtn}>
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              Thêm xe
             </button>
-          );
-        })}
+          )}
+          {!isReadOnly && (!isList || view.kind === 'DRIVERS') && (
+            <button type="button" onClick={handleOpenCreateDriver} className={primaryBtn}>
+              <span className="material-symbols-outlined text-[18px]">person_add</span>
+              Thêm tài xế
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* TAB 1: QUẢN LÝ ĐỘI XE TẢI */}
-      {activeTab === 'TRUCKS' && (
+      {!isList && (
+        <FleetOverview
+          trucks={trucks}
+          drivers={drivers}
+          loading={loading}
+          onOpenList={openList}
+          onOpenItem={openItem}
+        />
+      )}
+
+      {isList && view.kind === 'TRUCKS' && (
         <FleetTrucksTab
           trucks={trucks}
           loading={loading}
@@ -325,18 +384,31 @@ export default function FleetPage({ readOnly = false }) {
           handleOpenEditTruck={handleOpenEditTruck}
           handleQuickStatusChange={handleQuickStatusChange}
           handleDeleteTruck={handleDeleteTruck}
-          onMaintenanceSaved={fetchFleetData}
+          onOpenMaintenance={setMaintTruck}
           isReadOnly={isReadOnly}
         />
       )}
 
-      {/* TAB 2: HỒ SƠ TÀI XẾ */}
-      {activeTab === 'DRIVERS' && (
+      {isList && view.kind === 'DRIVERS' && (
         <FleetDriversTab
           drivers={drivers}
           loading={loading}
+          filter={driverFilter}
+          setFilter={setDriverFilter}
           handleOpenEditDriver={handleOpenEditDriver}
           isReadOnly={isReadOnly}
+        />
+      )}
+
+      {/* BẢO DƯỠNG XE (mở từ danh sách hoặc từ "Cần xử lý ngay") */}
+      {maintTruck && (
+        <FleetMaintenanceModal
+          key={maintTruck.id}
+          open
+          truck={maintTruck}
+          isReadOnly={isReadOnly}
+          onClose={() => setMaintTruck(null)}
+          onSaved={fetchFleetData}
         />
       )}
 

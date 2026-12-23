@@ -16,6 +16,7 @@ const router = express.Router();
 
 // Public trip details / e-waybill endpoint (không yêu cầu đăng nhập)
 router.get("/trips/public/:code", tripController.getPublicTrip);
+router.get("/trips/public/:code/documents/:docId", tripController.getPublicTripDocument);
 
 router.use("/auth", authRoutes);
 router.use("/orders", orderRoutes);

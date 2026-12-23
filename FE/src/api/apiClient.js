@@ -1,8 +1,13 @@
 import { API_URL } from "./apiConfig";
 
-function createResponseError(message, status) {
+function createResponseError(message, status, data = null) {
     const error = new Error(message);
     error.status = status;
+    if (data && typeof data === "object") {
+        if (data.code) error.code = data.code;
+        if (data.details) error.details = data.details;
+        error.data = data;
+    }
     return error;
 }
 
@@ -50,7 +55,8 @@ async function parseJsonResponse(response) {
         }
         throw createResponseError(
             data.message || "Something went wrong",
-            response.status
+            response.status,
+            data
         );
     }
 

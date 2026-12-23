@@ -27,7 +27,7 @@ describe('units shown to the customer', () => {
   });
 
   it('shows the unit in the per-unit weight error', () => {
-    const errs = validateCargoItem({ id: 1, cargo_name: 'Hàng A', cargo_type: 'GENERAL', package_unit: 'Bao', weight: 5000 });
+    const errs = validateCargoItem({ id: 1, cargo_name: 'Hàng A', cargo_type: 'GENERAL', package_unit: 'Bao', weight: 30001 }); // tối đa 30.000 kg/đơn vị
     assert.match(errs.weight, /kg\/bao/);
   });
 });
@@ -47,7 +47,8 @@ describe('validateCargoItem', () => {
   it('caps huge quantities and unit weight, and only accepts listed units', () => {
     assert.match(validateCargoItem({ ...valid, package_count: 999999999 }).package_count, /Tối đa 10\.000/);
     assert.equal(validateCargoItem({ ...valid, package_count: 10000 }).package_count, undefined);
-    assert.ok(validateCargoItem({ ...valid, weight: 4001 }).weight);
+    assert.ok(validateCargoItem({ ...valid, weight: 30001 }).weight);
+    assert.equal(validateCargoItem({ ...valid, weight: 30000 }).weight, undefined);
     assert.ok(validateCargoItem({ ...valid, package_unit: 'Tấn' }).package_unit);
     assert.equal(validateCargoItem({ ...valid, package_unit: 'Thùng' }).package_unit, undefined);
   });
@@ -78,7 +79,22 @@ describe('validateCargoItem', () => {
   it('bounds the declared value', () => {
     assert.ok(validateCargoItem({ ...valid, declared_value: -1 }).declared_value);
     assert.ok(validateCargoItem({ ...valid, declared_value: 1e13 }).declared_value);
-    assert.equal(validateCargoItem({ ...valid, declared_value: 0 }).declared_value, undefined);
+    // Tối thiểu 100.000 đ (hoặc để trống), khớp máy chủ
+    assert.ok(validateCargoItem({ ...valid, declared_value: 0 }).declared_value);
+    assert.ok(validateCargoItem({ ...valid, declared_value: 50000 }).declared_value);
+    assert.equal(validateCargoItem({ ...valid, declared_value: 100000 }).declared_value, undefined);
+    assert.equal(validateCargoItem({ ...valid, declared_value: '' }).declared_value, undefined);
+  });
+
+  it('limits each dimension like the truck body and blocks dangerous goods without accents', () => {
+    const box = (l, w, h) => validateCargoItem({ ...valid, length_cm: l, width_cm: w, height_cm: h }).dimensions;
+    assert.equal(box(1200, 245, 260), undefined);
+    assert.ok(box(100, 246, 100));
+    assert.ok(box(100, 100, 261));
+    assert.ok(box(0.01, 50, 50));
+    assert.match(validateCargoItem({ ...valid, cargo_name: 'thuoc no cong nghiep' }).cargo_name, /hàng nguy hiểm/);
+    assert.match(validateCargoItem({ ...valid, cargo_name: 'Xăng A95 đóng phuy' }).cargo_name, /hàng nguy hiểm/);
+    assert.equal(validateCargoItem({ ...valid, cargo_name: 'Đậu đỏ' }).cargo_name, undefined);
   });
 });
 

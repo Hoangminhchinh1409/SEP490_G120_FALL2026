@@ -112,11 +112,17 @@ const getOrderDocumentsBundle = async (req, res) => {
 
 const createContract = async (req, res) => {
   try {
-    const newContract = await customerService.createContract(req.body);
+    const newContract = req.user?.id
+      ? await customerService.createContract(req.body, req.user.id)
+      : await customerService.createContract(req.body);
     return res.status(201).json({ message: 'Tạo hợp đồng thành công', contract: newContract });
   } catch (err) {
     console.error('createContract error:', err);
-    return res.status(err.statusCode || 400).json({ message: err.message || 'Lỗi tạo hợp đồng', error: err.message });
+    const status = err.statusCode || 500;
+    if (status >= 500) {
+      return res.status(500).json({ message: 'Internal Server Error' });
+    }
+    return res.status(status).json({ message: err.message || 'Lỗi tạo hợp đồng' });
   }
 };
 
@@ -386,23 +392,31 @@ const getContracts = async (req, res) => {
       orderBy: { id: 'desc' }
     });
 
-    const formatted = serializePrisma(contracts || []).map((c, idx) => ({
-      id: toNum(c.id),
-      contract_number: c.contract_number,
-      contract_type: c.contract_type || (c.vendor_id ? 'VENDOR' : 'CUSTOMER'),
-      partner_name: c.vendors?.company_name || c.customers?.company_name || 'Khách hàng / Đối tác',
-      partner_type: c.vendor_id ? 'VENDOR' : 'CUSTOMER',
-      liability_cap: c.liability_cap ? Number(c.liability_cap) : 0,
-      free_waiting_minutes: c.free_waiting_time || 60,
-      waiting_fee_per_hour: c.waiting_fee_rate ? Number(c.waiting_fee_rate) : 0,
-      terms: c.terms_and_responsibilities,
-      pricing_conditions: c.pricing_conditions,
-      compensation_rules: c.compensation_terms,
-      attachment_link: c.attachment_link,
-      valid_from: formatDateOnly(contracts[idx].valid_from),
-      valid_to: formatDateOnly(contracts[idx].valid_to),
-      status: c.status || 'ACTIVE'
-    }));
+    const formatted = serializePrisma(contracts || []).map((c, idx) => {
+      const rawType = String(c.contract_type || '').trim().toUpperCase();
+      const contractType =
+        rawType === 'VENDOR' || rawType === 'CUSTOMER'
+          ? rawType
+          : (c.vendor_id ? 'VENDOR' : 'CUSTOMER');
+
+      return {
+        id: toNum(c.id),
+        contract_number: c.contract_number,
+        contract_type: contractType,
+        partner_name: c.vendors?.company_name || c.customers?.company_name || 'Khách hàng / Đối tác',
+        partner_type: c.vendor_id ? 'VENDOR' : 'CUSTOMER',
+        liability_cap: c.liability_cap ? Number(c.liability_cap) : 0,
+        free_waiting_minutes: c.free_waiting_time || 60,
+        waiting_fee_per_hour: c.waiting_fee_rate ? Number(c.waiting_fee_rate) : 0,
+        terms: c.terms_and_responsibilities,
+        pricing_conditions: c.pricing_conditions,
+        compensation_rules: c.compensation_terms,
+        attachment_link: c.attachment_link,
+        valid_from: formatDateOnly(contracts[idx].valid_from),
+        valid_to: formatDateOnly(contracts[idx].valid_to),
+        status: c.status || 'ACTIVE'
+      };
+    });
 
     return res.json({
       contracts: formatted,

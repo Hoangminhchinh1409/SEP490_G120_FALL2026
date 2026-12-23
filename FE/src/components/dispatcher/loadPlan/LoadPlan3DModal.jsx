@@ -306,7 +306,24 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
 
       for (const it of remainingItems) {
         if (it.package_count <= 0) continue;
+        const isBulkItem =
+          String(it.cargo_type || primaryOrder.cargo_type || '').trim().toUpperCase() === 'BULK';
         const unitW = Math.max(0.01, Number(it.unit_weight || 0));
+
+        if (isBulkItem && it.package_count === 1) {
+          const availCap = Math.max(0, maxPayload - accWeight);
+          const takeW = vIdx === totalVehicleCount - 1 ? unitW : Math.min(unitW, availCap);
+          const deferW = Math.max(0, Math.round((unitW - takeW) * 100) / 100);
+          if (takeW > 0) {
+            candidateItems.push({ ...it, package_count: 1, weight: takeW, unit_weight: takeW });
+            accWeight += takeW;
+          }
+          if (deferW > 0) {
+            weightDeferredItems.push({ ...it, package_count: 1, weight: deferW, unit_weight: deferW });
+          }
+          continue;
+        }
+
         const maxByWeight = Math.floor((maxPayload - accWeight) / unitW);
         const takeCount =
           vIdx === totalVehicleCount - 1
@@ -1011,7 +1028,7 @@ export default function LoadPlan3DModal({ open, trip, onClose }) {
             {bulkCargos.length > 0 && (
               <div className="p-3 bg-amber-50/70 border border-amber-300 rounded text-xs text-gray-800">
                 <div className="font-bold text-amber-900 mb-0.5">
-                  Hàng rời không xếp 3D (không có kích thước):
+                  Hàng rời đổ xá phủ kín lòng thùng xe:
                 </div>
                 {bulkCargos.map((item) => (
                   <div key={item.id} className="text-gray-700">

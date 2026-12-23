@@ -8,12 +8,14 @@ const {
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
   splitOrder,
   redirectOrderToAlsWarehouse,
   updateVendorOrderStatus,
   handleVendorStatusWebhook,
   recordDispatcherExtraFee,
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse,
   getOrderByToken,
@@ -40,11 +42,11 @@ const locationController = require('../controllers/location/locationController')
 const { requireAuth, requireRole } = require('../middlewares/authMiddleware');
 const requireDispatcherOrAdmin = [requireAuth, requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1])];
 
-// 1. Lấy danh sách đơn hàng (Điều phối viên, Quản trị viên, và Quản lý có quyền xem chéo)
+// 1. Lấy danh sách đơn hàng (Điều phối viên, và Quản lý có quyền xem chéo; Admin không có quyền xem đơn theo Permission Matrix)
 router.get(
   '/',
   requireAuth,
-  requireRole(['DISPATCHER', 3, 'ADMINISTRATOR', 1, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
+  requireRole(['DISPATCHER', 3, 'MANAGER', 2], ['ORDER_MANAGE', 'TRIP_PLAN', 'TRIP_MONITOR']),
   getAllOrders
 );
 
@@ -166,7 +168,8 @@ router.patch('/:id/confirm', ...requireDispatcherOrAdmin, confirmOrder);
 // 11. Gán xe & lập chuyến (chuyển sang ASSIGNED)
 router.post('/:id/assign', ...requireDispatcherOrAdmin, assignTrip);
 
-// 12. Hủy đơn hàng (chuyển sang CANCELLED)
+// 12. Hủy đơn hàng (chuyển sang CANCELLED) & gợi ý phí hủy (BUG-SYS-51)
+router.get('/:id/cancellation-fee-suggestion', ...requireDispatcherOrAdmin, getCancellationFeeSuggestion);
 router.post('/:id/cancel', ...requireDispatcherOrAdmin, cancelOrder);
 
 // 13b. Tách đơn hàng lớn thành nhiều đơn con cho các xe nhỏ
@@ -178,10 +181,13 @@ router.post('/:id/close', ...requireDispatcherOrAdmin, closeOrder);
 // 14. Điều tài xế chở hàng bị từ chối về Kho ALS & Đóng đơn ngoại lệ (Chỉ Điều phối viên / Quản trị)
 router.post('/:id/redirect-warehouse', ...requireDispatcherOrAdmin, redirectOrderToAlsWarehouse);
 
-// 15. Chuyển đơn sang Tắc thông quan / Lưu kho chờ chứng từ (+ tùy chọn rút xe về, phí chờ/lưu kho + gửi Gmail)
+// 15. Lấy gợi ý phí chờ xe sau 17:00 theo hợp đồng khách hàng
+router.get('/:id/waiting-fee-estimate', ...requireDispatcherOrAdmin, getWaitingFeeEstimate);
+
+// 15b. Chuyển đơn sang Chờ thông quan (xe & tài xế chờ tại điểm lấy hàng)
 router.post('/:id/customs-hold', ...requireDispatcherOrAdmin, putOrderOnCustomsHold);
 
-// 16. Xác nhận thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới + gửi Gmail phụ phí)
+// 16. Xử lý tiếp tục đơn từ Chờ thông quan / Chờ giao tại kho khách hoặc ghi nhận phụ phí chờ & phụ cấp tài xế
 router.post('/:id/resume-from-hold', ...requireDispatcherOrAdmin, resumeOrderFromHoldOrWarehouse);
 
 // 15. Điều phối viên cập nhật trạng thái đơn giao Vendor thủ công (BF-02 / BF-03)

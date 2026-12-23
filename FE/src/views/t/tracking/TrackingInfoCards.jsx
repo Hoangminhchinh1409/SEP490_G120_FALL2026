@@ -1,6 +1,7 @@
 "use client";
 import React from 'react';
 import { MapPin, Flag, Handshake, ShieldCheck, Phone, MessageCircle, Route } from 'lucide-react';
+import RouteMapPicker from '../../../components/common/maps/RouteMapPicker';
 
 const CardShell = ({ Icon, iconCls, title, children }) => (
   <section className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -43,6 +44,16 @@ export default function TrackingInfoCards({ order }) {
               </div>
             </li>
           </ol>
+
+          <div className="pt-1">
+            <RouteMapPicker
+              pickupAddress={order.pickup}
+              deliveryAddress={order.dropoff}
+              pickupCoords={order.pickupCoords}
+              deliveryCoords={order.deliveryCoords}
+              height={240}
+            />
+          </div>
 
           {order.isVendor && (
             <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

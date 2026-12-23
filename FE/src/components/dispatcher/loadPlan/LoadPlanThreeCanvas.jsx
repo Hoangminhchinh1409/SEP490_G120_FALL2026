@@ -438,17 +438,106 @@ export function LoadPlanThreeCanvas({
         mesh = new THREE.Mesh(cylGeo, cylMat);
         edgeGeo = new THREE.EdgesGeometry(cylGeo, 30);
       } else if (shapeType === 'BULK_MOUND') {
-        // Hàng rời / hàng xao: hình dạng khối đống (Cone hoặc Dodecahedron bo góc)
-        const radius = Math.min(b.dx, b.dy) / 2;
-        const moundGeo = new THREE.ConeGeometry(radius, b.dz, 16);
-        const moundMat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(isSelected ? '#f97316' : '#78716c'),
-          roughness: 0.9,
-          metalness: 0.05
+        // Hàng rời / hàng xá phủ kín lòng thùng xe: lấp đầy mặt sàn & 4 vách thùng, mặt trên gợn sóng hạt rời rõ nét, màu vàng hổ phách tương phản cao
+        const tH = Number(truck?.height_cm) || 205;
+        const innerDx = Math.max(20, b.dx - 6);
+        const innerDy = Math.max(20, b.dy - 6);
+        const moundGeo = new THREE.BoxGeometry(innerDx, b.dz, innerDy, 24, 4, 12);
+        const posAttr = moundGeo.attributes.position;
+        const halfH = b.dz / 2;
+        const maxCrown = Math.min(12, Math.max(3, tH - b.dz - 2));
+
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          const vx = posAttr.getX(vi);
+          const vy = posAttr.getY(vi);
+          const vz = posAttr.getZ(vi);
+          if (vy > halfH - 0.5) {
+            const nx = vx / (innerDx / 2);
+            const nz = vz / (innerDy / 2);
+            const edgeFade = Math.max(0, (1 - nx * nx * 0.8) * (1 - nz * nz * 0.8));
+            const ripple =
+              Math.sin(nx * Math.PI * 4) * Math.cos(nz * Math.PI * 3) * 2.8 +
+              Math.cos((nx + nz) * Math.PI * 5) * 1.5;
+            const deltaY = edgeFade * (maxCrown * 0.7 + ripple);
+            posAttr.setY(vi, halfH + Math.max(-3, Math.min(maxCrown, deltaY)));
+          }
+        }
+        posAttr.needsUpdate = true;
+        moundGeo.computeVertexNormals();
+
+        const createBulkSurfaceCanvas = (withLabel) => {
+          const c = document.createElement('canvas');
+          c.width = 512;
+          c.height = 512;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = isSelected ? '#ea580c' : '#d97706';
+          ctx.fillRect(0, 0, 512, 512);
+
+          // Hạt rời đậm/sáng đan xen nổi khối rõ nét trên nền thùng xe sáng
+          for (let gi = 0; gi < 1800; gi++) {
+            const gx = ((gi * 137) % 500) + 6;
+            const gy = ((gi * 293 + Math.floor(gi / 7) * 31) % 500) + 6;
+            const gr = (gi % 4) + 2;
+            ctx.fillStyle =
+              gi % 3 === 0
+                ? 'rgba(120, 53, 15, 0.45)'
+                : gi % 3 === 1
+                  ? 'rgba(254, 240, 138, 0.42)'
+                  : 'rgba(180, 83, 9, 0.38)';
+            ctx.beginPath();
+            ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 14;
+          ctx.strokeRect(7, 7, 498, 498);
+
+          if (withLabel) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.fillRect(56, 198, 400, 116);
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(56, 198, 400, 116);
+
+            ctx.fillStyle = '#fde68a';
+            ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('HÀNG RỜI NGUYÊN THÙNG', 256, 236);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 23px system-ui, -apple-system, sans-serif';
+            ctx.fillText(`${b.weight || ''} · Phủ kín lòng thùng`, 256, 278);
+          }
+
+          const tex = new THREE.CanvasTexture(c);
+          tex.anisotropy = 16;
+          return tex;
+        };
+
+        const bulkTopTex = createBulkSurfaceCanvas(true);
+        const bulkSideTex = createBulkSurfaceCanvas(false);
+
+        const bulkSideMat = new THREE.MeshStandardMaterial({
+          map: bulkSideTex,
+          roughness: 0.75,
+          metalness: 0.08
+        });
+        const bulkTopMat = new THREE.MeshStandardMaterial({
+          map: bulkTopTex,
+          roughness: 0.7,
+          metalness: 0.08
         });
 
-        mesh = new THREE.Mesh(moundGeo, moundMat);
-        edgeGeo = new THREE.EdgesGeometry(moundGeo, 25);
+        mesh = new THREE.Mesh(moundGeo, [
+          bulkSideMat,
+          bulkSideMat,
+          bulkTopMat,
+          bulkSideMat,
+          bulkSideMat,
+          bulkSideMat
+        ]);
+        edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(innerDx, b.dz, innerDy));
       } else {
         // Hàng thùng / Pallet hình chữ nhật tiêu chuẩn (BOX)
         const geo = new THREE.BoxGeometry(b.dx, b.dz, b.dy);

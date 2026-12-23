@@ -29,7 +29,8 @@ export const orderApi = {
       return cached.orders;
     }
 
-    if (inFlightOrdersRequests.has(cacheKey)) {
+    // force = cần dữ liệu mới sau khi vừa ghi: không dùng lại request đã bắt đầu trước đó (có thể là bản cũ).
+    if (!force && inFlightOrdersRequests.has(cacheKey)) {
       return inFlightOrdersRequests.get(cacheKey);
     }
 
@@ -47,7 +48,9 @@ export const orderApi = {
         }
         throw error;
       } finally {
-        inFlightOrdersRequests.delete(cacheKey);
+        if (inFlightOrdersRequests.get(cacheKey) === requestPromise) {
+          inFlightOrdersRequests.delete(cacheKey);
+        }
       }
     })();
 
@@ -140,6 +143,11 @@ export const orderApi = {
     }
   },
 
+  // 7a. Gợi ý phí hủy đơn từ BE (BUG-SYS-51)
+  getCancellationFeeSuggestion: async (orderId) => {
+    return fetchWithoutAuth(`/orders/${orderId}/cancellation-fee-suggestion`);
+  },
+
   // 7. Hủy đơn hàng (chuyển sang CANCELLED)
   cancelOrder: async (orderId, { cancellation_reason, cancellation_fee }) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/cancel`, {
@@ -179,7 +187,13 @@ export const orderApi = {
     return data;
   },
 
-  // 8b.1 Chuyển đơn sang Tắc thông quan / Lưu kho chờ bổ sung chứng từ (+ tùy chọn rút xe về & ghi nhận phụ phí)
+  // 8b.0 Lấy gợi ý phí chờ xe sau 17:00 theo hợp đồng khách hàng
+  getWaitingFeeEstimate: async (orderId) => {
+    const data = await fetchWithoutAuth(`/orders/${orderId}/waiting-fee-estimate`);
+    return data;
+  },
+
+  // 8b.1 Chuyển đơn sang Chờ thông quan (xe & tài xế chờ tại điểm lấy hàng)
   putOrderOnCustomsHold: async (orderId, payload = {}) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/customs-hold`, {
       method: 'POST',
@@ -188,7 +202,7 @@ export const orderApi = {
     return data;
   },
 
-  // 8b.2 Tiếp tục đơn sau khi thông quan xong hoặc Lên chuyến giao lại từ Kho ALS (xe mới, tài xế mới, chì mới)
+  // 8b.2 Tiếp tục đơn từ Chờ thông quan / Chờ giao tại kho khách hoặc ghi nhận phụ phí chờ & phụ cấp tài xế
   resumeOrderFromHold: async (orderId, payload = {}) => {
     const data = await fetchWithoutAuth(`/orders/${orderId}/resume-from-hold`, {
       method: 'POST',
@@ -413,9 +427,25 @@ export const orderApi = {
         method: 'POST',
         body: JSON.stringify(payload)
       });
+      invalidateOrdersCache();
       return data;
     } catch (error) {
       console.error('orderApi.uploadOrderDocuments Error:', error);
+      throw error;
+    }
+  },
+
+  // 15b. Điều phối viên: Duyệt nhanh 1 hoặc nhiều chứng từ theo key (nhẹ, chống race condition)
+  approveOrderDocumentKeys: async (orderId, docKeys = []) => {
+    try {
+      const data = await fetchWithoutAuth(`/orders/${orderId}/documents`, {
+        method: 'POST',
+        body: JSON.stringify({ approve_doc_keys: docKeys })
+      });
+      invalidateOrdersCache();
+      return data;
+    } catch (error) {
+      console.error('orderApi.approveOrderDocumentKeys Error:', error);
       throw error;
     }
   },

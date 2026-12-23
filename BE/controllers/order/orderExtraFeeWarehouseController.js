@@ -1,485 +1,129 @@
 const prisma = require('../../config/prisma');
-const { serializePrisma, formatDateOnly } = require('../../utils/prismaHelper');
-const { saveOrderMeta } = require('../../services/orderHelperService');
+const { saveOrderMeta, parseOrderMeta, recordOrderStatusHistory } = require('../../services/orderHelperService');
+const { parseOptionalFeeAmount } = require('../../utils/extraFeeRules');
+const {
+  calculateAfterHoursWaiting,
+  resolveContractWaitingRate
+} = require('../../utils/waitingFeeCalculator');
 
 const buildOrderWhere = (idParam) => {
   const clean = String(idParam || '').trim();
   return /^\d+$/.test(clean) ? { id: BigInt(clean) } : { order_code: clean };
 };
 
-const serializeOrderRow = (row) => {
-  if (!row) return null;
-  const serialized = serializePrisma(row);
-  if (row.requested_pickup_date) {
-    serialized.requested_pickup_date = formatDateOnly(row.requested_pickup_date);
-  }
-  return serialized;
+const statusKey = (status) =>
+  String(status || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
+
+const HOLD_BLOCKED_STATUSES = [
+  'DRAFT',
+  'PENDING',
+  'QUOTED',
+  'CANCELLED',
+  'CLOSED',
+  'DELIVERED',
+  'COMPLETED'
+];
+
+// Các mode hợp lệ khi xử lý đơn đang chờ thông quan hoặc chờ giao tại kho khách
+const RESUME_ALLOWED = {
+  CUSTOMS_CLEARED: ['CUSTOMS_HOLD', 'STORED_IN_WAREHOUSE'],
+  DELIVERY_READY: ['DELIVERY_WAITING'],
+  RECORD_WAITING_FEES: ['CUSTOMS_HOLD', 'DELIVERY_WAITING']
 };
 
-// 10. ĐIỀU TÀI XẾ CHỞ HÀNG BỊ TỪ CHỐI VỀ KHO ALS
-const redirectOrderToAlsWarehouse = async (req, res) => {
+const HOLD_REASON_MAX_LENGTH = 500;
+const STATE_CHANGED = 'ORDER_STATE_CHANGED';
+
+/**
+ * GET /api/orders/:id/waiting-fee-estimate
+ * Gợi ý phí chờ xe sau 17:00 cùng ngày (giờ VN) theo đơn giá trong hợp đồng khách hàng.
+ */
+const getWaitingFeeEstimate = async (req, res) => {
   try {
     const { id } = req.params;
-    const {
-      location_id,
-      warehouse_name,
-      close_immediately = false,
-      note = ''
-    } = req.body || {};
-
     const currentOrder = await prisma.orders.findFirst({
-      where: buildOrderWhere(id)
+      where: buildOrderWhere(id),
+      include: {
+        trip_stops: {
+          orderBy: { sequence: 'asc' }
+        }
+      }
     });
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
 
-    // 1. Tìm hoặc tạo kho lưu giữ bất kỳ (kho ALS hoặc địa chỉ kho do khách hàng chủ động cung cấp)
-    const customWhInput = String(req.body?.warehouse_address || warehouse_name || '').trim();
-    let targetLoc = null;
-    if (location_id && !isNaN(Number(location_id))) {
-      targetLoc = await prisma.locations.findUnique({
-        where: { id: BigInt(Number(location_id)) }
-      });
-    }
-    if (!targetLoc && customWhInput) {
-      targetLoc = await prisma.locations.findFirst({
-        where: {
-          OR: [
-            { name: { contains: customWhInput, mode: 'insensitive' } },
-            { address: { contains: customWhInput, mode: 'insensitive' } }
-          ]
-        }
-      });
-      if (!targetLoc) {
-        targetLoc = await prisma.locations.create({
-          data: {
-            name: String(warehouse_name || customWhInput).slice(0, 150),
-            address: customWhInput.slice(0, 255),
-            customer_id: currentOrder.customer_id || null
-          }
-        });
-      }
-    }
-    if (!targetLoc) {
-      targetLoc = await prisma.locations.findFirst({
-        where: { customer_id: null },
-        orderBy: { id: 'asc' }
-      });
-    }
+    const curKey = statusKey(currentOrder.status);
+    const meta = parseOrderMeta(currentOrder);
+    const stops = currentOrder.trip_stops || [];
 
-    const resolvedLocId = targetLoc ? targetLoc.id : 1n;
-    const resolvedWarehouseName =
-      (warehouse_name && String(warehouse_name).trim()) ||
-      targetLoc?.name ||
-      targetLoc?.address ||
-      'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)';
-    const resolvedWarehouseAddress =
-      targetLoc?.address || resolvedWarehouseName;
+    const isPickup = (s) =>
+      ['PICKUP', 'ORIGIN', 'LẤY HÀNG'].includes(String(s.stop_type || '').trim().toUpperCase());
 
-    const nowDate = new Date();
-    const nowIso = nowDate.toISOString();
-    const actorId = Number(req.user?.id || 3);
-
-    // 2. Tìm chuyến xe đang gắn với đơn hàng này
-    const orderStops = await prisma.trip_stops.findMany({
-      where: { order_id: currentOrder.id },
-      orderBy: { sequence: 'desc' }
-    });
-    const activeTripId = orderStops[0]?.trip_id || null;
-
-    let createdReturnStop = null;
-    let tripCompleted = false;
-
-    if (close_immediately) {
-      // Trường hợp xác nhận hàng đã hạ tại kho ALS (hoặc đơn Xuất khẩu đã ở sẵn tại kho ALS) -> Đóng đơn & giải phóng chuyến ngay
-      await prisma.orders.update({
-        where: { id: currentOrder.id },
-        data: {
-          status: 'DELIVERED_EXCEPTION',
-          is_closed: true,
-          warehouse_name: resolvedWarehouseName,
-          updated_at: nowDate
-        }
-      });
-
-      if (activeTripId) {
-        await prisma.trip_stops.updateMany({
-          where: { trip_id: activeTripId, order_id: currentOrder.id },
-          data: { status: 'Done' }
-        });
-        const remainingStops = await prisma.trip_stops.count({
-          where: { trip_id: activeTripId, status: { not: 'Done' } }
-        });
-        if (remainingStops === 0) {
-          tripCompleted = true;
-          await prisma.trips.update({
-            where: { id: activeTripId },
-            data: { status: 'Completed', updated_at: nowDate }
-          });
-          const tTrucks = await prisma.trip_trucks.findMany({
-            where: { trip_id: activeTripId, released_time: null },
-            select: { truck_id: true }
-          });
-          const truckIds = tTrucks.map((t) => t.truck_id).filter(Boolean);
-          if (truckIds.length > 0) {
-            await prisma.trucks.updateMany({
-              where: { id: { in: truckIds } },
-              data: { status: 'Available', updated_at: nowDate }
-            });
-          }
-          const tDrivers = await prisma.trip_drivers.findMany({
-            where: { trip_id: activeTripId, released_time: null },
-            select: { driver_id: true }
-          });
-          const driverIds = tDrivers.map((d) => d.driver_id).filter(Boolean);
-          if (driverIds.length > 0) {
-            await prisma.driver_profiles.updateMany({
-              where: { id: { in: driverIds } },
-              data: { status: 'Active', last_trip_ended_at: nowDate, updated_at: nowDate }
-            });
-          }
-        }
-      }
+    let targetStop = null;
+    if (curKey === 'CUSTOMS_HOLD') {
+      targetStop = stops.find((s) => isPickup(s) && s.actual_arrival) || stops.find((s) => isPickup(s));
+    } else if (curKey === 'DELIVERY_WAITING') {
+      targetStop = stops.find((s) => !isPickup(s) && s.actual_arrival) || stops.find((s) => !isPickup(s));
     } else {
-      // Thêm 1 điểm dừng mới (Return to ALS Warehouse) vào cuối chuyến xe để tài xế chở hàng về kho ALS
-      await prisma.orders.update({
-        where: { id: currentOrder.id },
-        data: {
-          status: 'DELIVERED_EXCEPTION',
-          is_closed: false,
-          warehouse_name: resolvedWarehouseName,
-          updated_at: nowDate
-        }
+      targetStop = stops.find((s) => s.actual_arrival) || stops[0] || null;
+    }
+
+    let arrivalTime = targetStop?.actual_arrival || null;
+    if (!arrivalTime && targetStop?.id) {
+      const arrEvent = await prisma.trip_events.findFirst({
+        where: { trip_stop_id: targetStop.id, event_type: 'Arrived' },
+        select: { phone_time: true, created_at: true },
+        orderBy: { created_at: 'desc' }
       });
-
-      if (activeTripId) {
-        const allTripStops = await prisma.trip_stops.findMany({
-          where: { trip_id: activeTripId },
-          orderBy: { sequence: 'asc' }
-        });
-
-        // Đánh dấu các điểm giao hàng cũ của đơn này đã Done để tài xế chuyển sang điểm dừng Kho ALS mới
-        await prisma.trip_stops.updateMany({
-          where: {
-            trip_id: activeTripId,
-            order_id: currentOrder.id,
-            stop_type: { not: 'Return' }
-          },
-          data: { status: 'Done' }
-        });
-
-        const existingReturnStop = allTripStops.find(
-          (s) =>
-            s.order_id === currentOrder.id &&
-            String(s.stop_type || '').toUpperCase() === 'RETURN'
-        );
-
-        if (existingReturnStop) {
-          const updStop = await prisma.trip_stops.update({
-            where: { id: existingReturnStop.id },
-            data: {
-              location_id: resolvedLocId,
-              status: existingReturnStop.status === 'Done' ? 'Pending' : existingReturnStop.status
-            }
-          });
-          createdReturnStop = serializePrisma(updStop);
-        } else {
-          const maxSeq = allTripStops.reduce(
-            (max, s) => Math.max(max, Number(s.sequence) || 0),
-            0
-          );
-          const newStop = await prisma.trip_stops.create({
-            data: {
-              trip_id: activeTripId,
-              order_id: currentOrder.id,
-              sequence: maxSeq + 1,
-              stop_type: 'Return',
-              location_id: resolvedLocId,
-              planned_arrival: new Date(Date.now() + 30 * 60000),
-              status: 'Pending'
-            }
-          });
-          createdReturnStop = serializePrisma(newStop);
-        }
-
-        // Đảm bảo chuyến xe đang ở trạng thái In Progress
-        await prisma.trips.update({
-          where: { id: activeTripId },
-          data: { status: 'In Progress', updated_at: nowDate }
-        });
-
-        // Gửi thông báo cho tài xế trên chuyến xe
-        try {
-          const driverModel = require('../../models/driverModel');
-          const tripDrivers = await prisma.trip_drivers.findMany({
-            where: { trip_id: activeTripId, released_time: null },
-            include: { driver_profiles: true }
-          });
-          for (const td of tripDrivers) {
-            const driverUserId = td.driver_profiles?.user_account_id;
-            if (driverUserId) {
-              await driverModel.createSystemNotification({
-                userAccountId: Number(driverUserId),
-                targetType: 'TRIP',
-                targetId: Number(activeTripId),
-                message: `Điều phối viên đã điều chuyến chở hàng hoàn đơn ${currentOrder.order_code} về ${resolvedWarehouseName}. Hãy di chuyển tới kho ALS để hạ hàng!`
-              });
-            }
-          }
-        } catch (notifErr) {
-          console.warn('redirectOrderToAlsWarehouse notify driver warning:', notifErr.message);
-        }
+      if (arrEvent) {
+        arrivalTime = arrEvent.phone_time || arrEvent.created_at;
       }
     }
-
-    // Lưu ghi chú & metadata
-    try {
-      await prisma.order_notes.create({
-        data: {
-          order_id: currentOrder.id,
-          content: close_immediately
-            ? `[XÁC NHẬN LƯU KHO ALS & ĐÓNG ĐƠN] Hàng ngoại lệ đã được lưu giữ tại ${resolvedWarehouseName}. ${note ? `Ghi chú: ${note}` : ''}`
-            : `[ĐIỀU VỀ KHO ALS] Đã thêm điểm dừng điều tài xế chở hàng bị từ chối về ${resolvedWarehouseName} (${resolvedWarehouseAddress}). ${note ? `Ghi chú: ${note}` : ''}`,
-          created_by: BigInt(actorId)
-        }
-      });
-    } catch (nErr) {
-      console.warn('redirectOrderToAlsWarehouse order_notes warning:', nErr.message);
+    if (!arrivalTime) {
+      arrivalTime =
+        curKey === 'DELIVERY_WAITING'
+          ? meta.delivery_waiting_at || null
+          : meta.customs_hold_at || null;
     }
 
-    await saveOrderMeta(Number(currentOrder.id), {
-      warehouse_name: resolvedWarehouseName,
-      redirected_to_warehouse: true,
-      redirected_at: nowIso,
-      ...(close_immediately ? { closed_at: nowIso } : {})
-    }, actorId);
-
-    const freshRow = await prisma.orders.findUnique({ where: { id: currentOrder.id } });
-    const updatedOrder = serializeOrderRow(freshRow);
+    const rateInfo = await resolveContractWaitingRate(prisma, currentOrder.id);
+    const calc = calculateAfterHoursWaiting({
+      arrivalTime,
+      endTime: new Date(),
+      ratePerHour: rateInfo.ratePerHour
+    });
 
     return res.json({
       success: true,
-      message: close_immediately
-        ? `Đã xác nhận hạ hàng lưu giữ tại ${resolvedWarehouseName} và đóng đơn ${currentOrder.order_code} thành công!`
-        : `Đã điều tài xế chở hàng đơn ${currentOrder.order_code} về ${resolvedWarehouseName}. Điểm dừng mới đã được thêm vào lộ trình tài xế!`,
-      order: {
-        ...updatedOrder,
-        status: close_immediately ? 'CLOSED' : 'DELIVERED_EXCEPTION',
-        raw_status: 'DELIVERED_EXCEPTION',
-        is_closed: Boolean(close_immediately),
-        warehouse_name: resolvedWarehouseName,
-        redirected_to_warehouse: true
-      },
-      return_stop: createdReturnStop,
-      trip_completed: tripCompleted
-    });
-  } catch (err) {
-    console.error('redirectOrderToAlsWarehouse Exception:', err);
-    return res.status(500).json({ message: 'Lỗi khi điều hướng đơn hàng về kho ALS', error: err.message });
-  }
-};
-
-
-// 10. LẤY DANH SÁCH PHỤ PHÍ TÀI XẾ ĐỀ XUẤT CHO DISPATCHER (BUG-ITD-07)
-const getExtraFeesForDispatcher = async (req, res) => {
-  try {
-    const { status } = req.query || {};
-    const whereClause = {};
-    if (status) {
-      whereClause.status = String(status);
-    }
-
-    const fees = await prisma.extra_fees.findMany({
-      where: whereClause,
-      include: {
-        orders: {
-          select: {
-            id: true,
-            order_code: true,
-            customers: { select: { company_name: true } }
-          }
-        },
-        trips: {
-          select: {
-            id: true,
-            trip_code: true
-          }
-        },
-        users_extra_fees_recorded_byTousers: {
-          select: {
-            id: true,
-            full_name: true,
-            username: true
-          }
-        }
-      },
-      orderBy: { created_at: 'desc' }
-    });
-
-    const formatted = (fees || []).map((f) => ({
-      id: Number(f.id),
-      order_id: f.order_id ? Number(f.order_id) : null,
-      order_code: f.orders?.order_code || null,
-      customer_name: f.orders?.customers?.company_name || null,
-      trip_id: f.trip_id ? Number(f.trip_id) : null,
-      trip_code: f.trips?.trip_code || null,
-      fee_type: f.fee_type,
-      amount: Number(f.amount || 0),
-      reason: f.reason || '',
-      photo_url: f.photo_url || null,
-      status: f.status || 'Proposed',
-      source: f.source || 'Driver',
-      recorded_by: f.recorded_by ? Number(f.recorded_by) : null,
-      driver_name: f.users_extra_fees_recorded_byTousers?.full_name || f.users_extra_fees_recorded_byTousers?.username || null,
-      created_at: f.created_at ? new Date(f.created_at).toISOString() : null
-    }));
-
-    return res.json({ extra_fees: formatted });
-  } catch (err) {
-    console.error('getExtraFeesForDispatcher Exception:', err);
-    return res.status(500).json({ message: 'Lỗi khi tải danh sách phụ phí', error: err.message });
-  }
-};
-
-// 11. DISPATCHER XÁC NHẬN HOẶC TỪ CHỐI PHỤ PHÍ ĐỀ XUẤT (BUG-ITD-07)
-const reviewExtraFee = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const feeIdStr = String(id || '').trim();
-    if (!/^\d+$/.test(feeIdStr)) {
-      return res.status(400).json({ message: 'Mã phụ phí không hợp lệ' });
-    }
-    const feeId = BigInt(feeIdStr);
-
-    const { action, status: requestedStatus, note } = req.body || {};
-    const decisionRaw = String(action || requestedStatus || '').trim().toUpperCase();
-    let targetStatus = null;
-    if (['CONFIRM', 'CONFIRMED', 'APPROVE', 'APPROVED'].includes(decisionRaw)) {
-      targetStatus = 'CONFIRMED';
-    } else if (['REJECT', 'REJECTED', 'DENY'].includes(decisionRaw)) {
-      targetStatus = 'REJECTED';
-    } else {
-      return res.status(400).json({ message: 'Hành động duyệt phụ phí không hợp lệ (CONFIRM hoặc REJECT)' });
-    }
-
-    const existing = await prisma.extra_fees.findUnique({ where: { id: feeId } });
-    if (!existing) {
-      return res.status(404).json({ message: 'Không tìm thấy khoản phụ phí cần duyệt' });
-    }
-
-    const actorId = BigInt(Number(req.user?.id || 22));
-    const updated = await prisma.extra_fees.update({
-      where: { id: feeId },
-      data: {
-        status: targetStatus,
-        confirmed_by: actorId,
-        confirmed_time: new Date(),
-        ...(targetStatus === 'REJECTED' && note && String(note).trim()
-          ? { reject_reason: String(note).trim() }
-          : {}),
-        ...(note && String(note).trim()
-          ? { reason: `${existing.reason || ''} [Điều phối ghi chú: ${String(note).trim()}]`.trim() }
-          : {})
-      }
-    });
-
-    // Nếu xác nhận phụ phí -> tự động gửi email thông báo cho khách hàng
-    let emailSent = false;
-    if (targetStatus === 'CONFIRMED' && updated.order_id) {
-      try {
-        const { sendExtraFeeNotificationEmail } = require('../../services/emailService');
-        const { parseOrderMeta } = require('../../services/orderHelperService');
-        const orderRow = await prisma.orders.findUnique({
-          where: { id: updated.order_id },
-          include: { customers: true, order_notes: true, extra_fees: true }
-        });
-        if (orderRow) {
-          const meta = parseOrderMeta(orderRow);
-          const customerEmail = meta.customer_email || orderRow.customers?.email || meta.accounting_email || null;
-          const totalConfirmedExtras = (orderRow.extra_fees || [])
-            .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
-            .reduce((s, f) => s + Number(f.amount || 0), 0);
-          if (customerEmail) {
-            const mailRes = await sendExtraFeeNotificationEmail({
-              customerEmail,
-              customerName: orderRow.customers?.company_name || orderRow.receiver_name || 'Quý khách',
-              orderCode: orderRow.order_code,
-              fees: [{
-                fee_type: updated.fee_type,
-                label: updated.fee_type,
-                amount: Number(updated.amount || 0),
-                reason: updated.reason || 'Phụ phí phát sinh thực tế'
-              }],
-              baseAgreedPrice: Number(orderRow.agreed_price || 0),
-              totalExtraFees: totalConfirmedExtras,
-              note: note ? String(note).trim() : ''
-            });
-            emailSent = Boolean(mailRes?.success);
-          }
-        }
-      } catch (mailErr) {
-        console.warn('reviewExtraFee email warning:', mailErr.message);
-      }
-    }
-
-    // Thông báo cho tài xế đề xuất phụ phí khi Điều phối viên duyệt / từ chối
-    if (existing.recorded_by && existing.recorded_by !== actorId) {
-      try {
-        const amountText = Number(updated.amount || 0).toLocaleString('vi-VN');
-        const reasonNote = note && String(note).trim() ? ` Lý do: ${String(note).trim()}` : '';
-        await prisma.notifications.create({
-          data: {
-            user_account_id: existing.recorded_by,
-            target_type: 'EXTRA_FEE',
-            target_id: updated.trip_id || updated.id,
-            message:
-              targetStatus === 'CONFIRMED'
-                ? `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã được Điều phối viên duyệt.`
-                : `Đề xuất phụ phí (${updated.fee_type} - ${amountText} VNĐ) của bạn đã bị từ chối.${reasonNote}`,
-            created_time: new Date()
-          }
-        });
-      } catch (notifyErr) {
-        console.warn('reviewExtraFee driver notification warning:', notifyErr.message);
-      }
-    }
-
-    return res.json({
-      message: targetStatus === 'CONFIRMED'
-        ? (emailSent
-            ? 'Đã xác nhận khoản phụ phí, cộng vào đơn hàng và gửi email thông báo tới khách hàng!'
-            : 'Đã xác nhận khoản phụ phí và cộng vào tổng phụ phí đơn hàng!')
-        : 'Đã từ chối khoản phụ phí đề xuất.',
-      email_sent: emailSent,
-      extra_fee: {
-        id: Number(updated.id),
-        order_id: updated.order_id ? Number(updated.order_id) : null,
-        trip_id: updated.trip_id ? Number(updated.trip_id) : null,
-        fee_type: updated.fee_type,
-        amount: Number(updated.amount || 0),
-        reason: updated.reason,
-        photo_url: updated.photo_url,
-        status: updated.status
+      estimate: {
+        ...calc,
+        contract_number: rateInfo.contractNumber,
+        rate_source: rateInfo.source,
+        order_status: curKey,
+        stop_type: targetStop?.stop_type || null
       }
     });
   } catch (err) {
-    console.error('reviewExtraFee Exception:', err);
-    return res.status(500).json({ message: 'Lỗi khi xử lý duyệt phụ phí', error: err.message });
+    console.error('getWaitingFeeEstimate Exception:', err);
+    return res.status(500).json({ message: 'Lỗi khi tính gợi ý phí chờ xe', error: err.message });
   }
 };
 
-// 12. TẮC THÔNG QUAN / LƯU KHO CHỜ BỔ SUNG CHỨNG TỪ (Tùy chọn rút xe về & ghi nhận phí chờ / phí lưu kho + gửi Gmail khách)
+/**
+ * POST /api/orders/:id/customs-hold
+ * Chuyển đơn sang Chờ thông quan (CUSTOMS_HOLD) — xe & tài xế tiếp tục chờ tại điểm lấy hàng cho đến khi lấy được hàng.
+ */
 const putOrderOnCustomsHold = async (req, res) => {
   try {
     const { id } = req.params;
     const {
-      reason = 'Chứng từ thông quan chưa hợp lệ, chờ khách hàng bổ sung cho đội Ops',
-      stored_in_warehouse = false,
-      warehouse_name = '',
-      return_driver = false,
+      reason,
       waiting_fee = 0,
-      storage_fee = 0
+      driver_allowance_fee = 0
     } = req.body || {};
 
     const currentOrder = await prisma.orders.findFirst({
@@ -489,12 +133,31 @@ const putOrderOnCustomsHold = async (req, res) => {
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
+    if (currentOrder.is_closed || HOLD_BLOCKED_STATUSES.includes(statusKey(currentOrder.status))) {
+      return res.status(400).json({
+        message: `Đơn hàng đang ở trạng thái ${currentOrder.status}${currentOrder.is_closed ? ' (đã đóng)' : ''}, không thể chuyển sang chờ thông quan.`
+      });
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      return res.status(400).json({ message: 'Vui lòng nhập lý do chờ thông quan.' });
+    }
+    if (reason.trim().length > HOLD_REASON_MAX_LENGTH) {
+      return res.status(400).json({ message: `Lý do tối đa ${HOLD_REASON_MAX_LENGTH} ký tự.` });
+    }
+
+    let parsedWaiting;
+    let parsedAllowance;
+    try {
+      parsedWaiting = parseOptionalFeeAmount(waiting_fee, 'Phí chờ xe sau 17h');
+      parsedAllowance = parseOptionalFeeAmount(driver_allowance_fee, 'Phụ cấp tài xế chờ');
+    } catch (feeErr) {
+      return res.status(400).json({ message: feeErr.message });
+    }
+    const cleanReason = reason.trim();
 
     const nowDate = new Date();
     const nowIso = nowDate.toISOString();
     const actorId = BigInt(Number(req.user?.id || 3));
-    const targetStatus = stored_in_warehouse ? 'STORED_IN_WAREHOUSE' : 'CUSTOMS_HOLD';
-    const resolvedWarehouse = String(warehouse_name || currentOrder.warehouse_name || 'Kho lưu giữ ALS Nội Bài').trim();
 
     const orderStops = await prisma.trip_stops.findMany({
       where: { order_id: currentOrder.id },
@@ -503,64 +166,26 @@ const putOrderOnCustomsHold = async (req, res) => {
     const activeTripId = orderStops[0]?.trip_id || null;
 
     const addedFees = [];
-    const parsedWaiting = Math.round(Number(waiting_fee || 0));
-    const parsedStorage = Math.round(Number(storage_fee || 0));
 
     await prisma.$transaction(async (tx) => {
-      await tx.orders.update({
-        where: { id: currentOrder.id },
+      const moved = await tx.orders.updateMany({
+        where: { id: currentOrder.id, status: currentOrder.status },
         data: {
-          status: targetStatus,
+          status: 'CUSTOMS_HOLD',
           document_status: 'Pending Documents',
-          ...(stored_in_warehouse ? { warehouse_name: resolvedWarehouse } : {}),
           updated_at: nowDate
         }
       });
-
-      // Nếu tài xế chờ quá lâu -> cho phép rút xe về bãi để giải phóng xe & tài xế, tránh kẹt đội xe
-      if (return_driver && activeTripId) {
-        const otherActiveStops = await tx.trip_stops.count({
-          where: {
-            trip_id: activeTripId,
-            order_id: { not: currentOrder.id },
-            orders: { status: { notIn: ['CANCELLED', 'Cancelled', 'CLOSED', 'Closed'] } }
-          }
-        });
-        if (otherActiveStops === 0) {
-          await tx.trips.updateMany({
-            where: { id: activeTripId },
-            data: { status: 'Cancelled', updated_at: nowDate }
-          });
-          const tTrucks = await tx.trip_trucks.findMany({
-            where: { trip_id: activeTripId, released_time: null },
-            select: { truck_id: true }
-          });
-          const truckIds = tTrucks.map((t) => t.truck_id).filter(Boolean);
-          if (truckIds.length > 0) {
-            await tx.trucks.updateMany({
-              where: { id: { in: truckIds }, deleted_at: null },
-              data: { status: 'AVAILABLE', updated_at: nowDate }
-            });
-          }
-          await tx.trip_trucks.updateMany({
-            where: { trip_id: activeTripId, released_time: null },
-            data: { released_time: nowDate }
-          });
-          await tx.trip_drivers.updateMany({
-            where: { trip_id: activeTripId, released_time: null },
-            data: { released_time: nowDate }
-          });
-        }
-      }
+      if (moved.count === 0) throw Object.assign(new Error(STATE_CHANGED), { code: STATE_CHANGED });
 
       if (parsedWaiting > 0) {
         await tx.extra_fees.create({
           data: {
             order_id: currentOrder.id,
             trip_id: activeTripId,
-            fee_type: 'Waiting',
+            fee_type: 'WAITING',
             amount: BigInt(parsedWaiting),
-            reason: `Phí chờ xe do trục trặc thông quan: ${String(reason).slice(0, 180)}`,
+            reason: `[Phí chờ xe sau 17:00 - Chờ thông quan] ${cleanReason}`.slice(0, 255),
             source: 'Dispatcher',
             status: 'Confirmed',
             recorded_by: actorId,
@@ -568,17 +193,22 @@ const putOrderOnCustomsHold = async (req, res) => {
             confirmed_time: nowDate
           }
         });
-        addedFees.push({ fee_type: 'Waiting', label: 'Phí chờ xe / chờ thông quan', amount: parsedWaiting, reason });
+        addedFees.push({
+          fee_type: 'WAITING',
+          label: 'Phí chờ xe ngoài giờ (sau 17:00)',
+          amount: parsedWaiting,
+          reason: cleanReason
+        });
       }
 
-      if (parsedStorage > 0) {
+      if (parsedAllowance > 0) {
         await tx.extra_fees.create({
           data: {
             order_id: currentOrder.id,
             trip_id: activeTripId,
-            fee_type: 'Storage',
-            amount: BigInt(parsedStorage),
-            reason: `Phí lưu kho tạm (${resolvedWarehouse}): ${String(reason).slice(0, 160)}`,
+            fee_type: 'SURCHARGE',
+            amount: BigInt(parsedAllowance),
+            reason: `[Phụ cấp tài xế chờ thông quan] ${cleanReason}`.slice(0, 255),
             source: 'Dispatcher',
             status: 'Confirmed',
             recorded_by: actorId,
@@ -586,41 +216,50 @@ const putOrderOnCustomsHold = async (req, res) => {
             confirmed_time: nowDate
           }
         });
-        addedFees.push({ fee_type: 'Storage', label: `Phí lưu kho (${resolvedWarehouse})`, amount: parsedStorage, reason });
+        addedFees.push({
+          fee_type: 'SURCHARGE',
+          label: 'Phụ cấp tài xế chờ thông quan',
+          amount: parsedAllowance,
+          reason: cleanReason
+        });
       }
 
       await tx.order_notes.create({
         data: {
           order_id: currentOrder.id,
-          content: `[${stored_in_warehouse ? 'LƯU KHO CHỜ THÔNG QUAN' : 'TẮC THÔNG QUAN'}] ${reason}${return_driver ? ' | Đã cho tài xế rút xe về bãi giải phóng phương tiện.' : ''}`,
+          content: `[CHỜ THÔNG QUAN TẠI ĐIỂM LẤY] ${cleanReason} | Xe & tài xế chờ tại điểm lấy hàng đến khi lấy được hàng (miễn phí chờ đến 17:00).`.slice(0, 480),
           created_by: actorId
         }
       });
     });
 
-    const { parseOrderMeta } = require('../../services/orderHelperService');
+    await recordOrderStatusHistory(currentOrder.id, 'CUSTOMS_HOLD', Number(actorId)).catch(() => {});
+
     const meta = parseOrderMeta(currentOrder);
     const token = (currentOrder.tracking_token || currentOrder.order_code || '').trim();
     const frontendBase = String(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
     const reuploadUrl = `${frontendBase}/customer/order-documents/${token}`;
 
-    await saveOrderMeta(Number(currentOrder.id), {
-      customs_hold_reason: reason,
-      customs_hold_at: nowIso,
-      stored_in_warehouse: Boolean(stored_in_warehouse),
-      driver_returned_from_hold: Boolean(return_driver),
-      warehouse_name: stored_in_warehouse ? resolvedWarehouse : (meta.warehouse_name || null)
-    }, Number(actorId));
+    await saveOrderMeta(
+      Number(currentOrder.id),
+      {
+        customs_hold_reason: cleanReason,
+        customs_hold_at: nowIso
+      },
+      Number(actorId)
+    );
 
-    // Gửi Gmail thông báo phụ phí (nếu có phát sinh phí chờ / lưu kho)
     let emailSent = false;
     const customerEmail = meta.customer_email || currentOrder.customers?.email || meta.accounting_email || null;
     if (addedFees.length > 0 && customerEmail) {
       try {
         const { sendExtraFeeNotificationEmail } = require('../../services/emailService');
-        const allConfirmed = (currentOrder.extra_fees || [])
-          .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
-          .reduce((s, f) => s + Number(f.amount || 0), 0) + parsedWaiting + parsedStorage;
+        const allConfirmed =
+          (currentOrder.extra_fees || [])
+            .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
+            .reduce((s, f) => s + Number(f.amount || 0), 0) +
+          parsedWaiting +
+          parsedAllowance;
         const mailRes = await sendExtraFeeNotificationEmail({
           customerEmail,
           customerName: currentOrder.customers?.company_name || currentOrder.receiver_name || 'Quý khách',
@@ -628,7 +267,7 @@ const putOrderOnCustomsHold = async (req, res) => {
           fees: addedFees,
           baseAgreedPrice: Number(currentOrder.agreed_price || 0),
           totalExtraFees: allConfirmed,
-          note: `Đơn hàng tạm chuyển trạng thái ${stored_in_warehouse ? 'Lưu kho chờ thông quan' : 'Tắc thông quan'}. Vui lòng bổ sung chứng từ hợp lệ tại: ${reuploadUrl}`
+          note: `Xe và tài xế đang chờ tại điểm lấy hàng do hàng chưa được thông quan (miễn phí chờ đến 17:00 cùng ngày). Vui lòng bổ sung chứng từ hợp lệ tại: ${reuploadUrl}`
         });
         emailSent = Boolean(mailRes?.success);
       } catch (mailErr) {
@@ -636,39 +275,38 @@ const putOrderOnCustomsHold = async (req, res) => {
       }
     }
 
-    const zaloOpsMessage = `[NEXLOG OPS] Đơn #${currentOrder.order_code} (${currentOrder.customers?.company_name || 'Khách hàng'}) bị trục trặc thông quan: ${reason}. Link bộ chứng từ cập nhật từ khách: ${reuploadUrl}`;
+    const zaloOpsMessage = `[NEXLOG OPS] Đơn #${currentOrder.order_code} (${currentOrder.customers?.company_name || 'Khách hàng'}) đang chờ thông quan tại điểm lấy hàng: ${cleanReason}. Link bộ chứng từ: ${reuploadUrl}`;
 
     return res.json({
       success: true,
-      message: return_driver
-        ? `Đã chuyển đơn ${currentOrder.order_code} sang ${stored_in_warehouse ? 'Lưu kho chờ thông quan' : 'Tắc thông quan'} và rút xe về giải phóng phương tiện.`
-        : `Đã chuyển đơn ${currentOrder.order_code} sang ${stored_in_warehouse ? 'Lưu kho chờ thông quan' : 'Tắc thông quan'}.`,
-      status: targetStatus,
+      message: `Đã chuyển đơn ${currentOrder.order_code} sang Chờ thông quan. Xe & tài xế sẽ chờ tại điểm lấy hàng đến khi hoàn tất thông quan.`,
+      status: 'CUSTOMS_HOLD',
       email_sent: emailSent,
       reupload_url: reuploadUrl,
       zalo_ops_message: zaloOpsMessage,
       added_fees: addedFees
     });
   } catch (err) {
+    if (err?.code === STATE_CHANGED) {
+      return res.status(409).json({ message: 'Trạng thái đơn vừa thay đổi, vui lòng tải lại đơn hàng.' });
+    }
     console.error('putOrderOnCustomsHold Exception:', err);
-    return res.status(500).json({ message: 'Lỗi khi chuyển trạng thái tắc thông quan / lưu kho', error: err.message });
+    return res.status(500).json({ message: 'Lỗi khi chuyển trạng thái chờ thông quan', error: err.message });
   }
 };
 
-// 13. TIẾP TỤC ĐƠN TỪ TRẠNG THÁI TẮC THÔNG QUAN HOẶC LÊN CHUYẾN GIAO LẠI TỪ KHO ALS (XE MỚI, TÀI XẾ MỚI, CHÌ MỚI)
+/**
+ * POST /api/orders/:id/resume-from-hold
+ * Xử lý tiếp tục đơn từ Chờ thông quan (CUSTOMS_HOLD -> ACCEPTED) hoặc Chờ giao tại kho khách (DELIVERY_WAITING -> IN_TRANSIT),
+ * hoặc chỉ ghi nhận phụ phí chờ & phụ cấp tài xế trong lúc xe đang chờ (RECORD_WAITING_FEES).
+ */
 const resumeOrderFromHoldOrWarehouse = async (req, res) => {
   try {
     const { id } = req.params;
     const {
-      mode = 'REDELIVERY', // 'CUSTOMS_CLEARED' | 'REDELIVERY'
-      warehouse_location_id = null,
-      warehouse_name = '',
-      warehouse_address = '',
-      scheduled_redelivery_date = '',
+      mode = 'CUSTOMS_CLEARED', // 'CUSTOMS_CLEARED' | 'DELIVERY_READY' | 'RECORD_WAITING_FEES'
       waiting_fee = 0,
-      storage_fee = 0,
-      new_seal_fee = 0,
-      redelivery_fee = 0,
+      driver_allowance_fee = 0,
       note = ''
     } = req.body || {};
 
@@ -679,112 +317,161 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
     if (!currentOrder) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
+    if (!Object.prototype.hasOwnProperty.call(RESUME_ALLOWED, mode)) {
+      return res.status(400).json({
+        message: 'Phương án xử lý không hợp lệ (chỉ nhận CUSTOMS_CLEARED, DELIVERY_READY hoặc RECORD_WAITING_FEES).'
+      });
+    }
+    const currentKey = statusKey(currentOrder.status);
+    if (!RESUME_ALLOWED[mode].includes(currentKey)) {
+      return res.status(400).json({
+        message: `Đơn hàng đang ở trạng thái ${currentOrder.status}, không thể thực hiện thao tác ${mode}.`
+      });
+    }
 
-    const { parseOrderMeta } = require('../../services/orderHelperService');
+    let pWaiting;
+    let pAllowance;
+    try {
+      pWaiting = parseOptionalFeeAmount(waiting_fee, 'Phí chờ xe sau 17h');
+      pAllowance = parseOptionalFeeAmount(driver_allowance_fee, 'Phụ cấp tài xế');
+    } catch (feeErr) {
+      return res.status(400).json({ message: feeErr.message });
+    }
+
+    if (mode === 'RECORD_WAITING_FEES' && pWaiting <= 0 && pAllowance <= 0) {
+      return res.status(400).json({
+        message: 'Vui lòng nhập ít nhất 1 khoản phụ phí (Phí chờ xe sau 17h hoặc Phụ cấp tài xế) để ghi nhận.'
+      });
+    }
+
     const meta = parseOrderMeta(currentOrder);
     const nowDate = new Date();
     const nowIso = nowDate.toISOString();
     const actorId = BigInt(Number(req.user?.id || 3));
 
-    const addedFees = [];
-    const pWaiting = Math.round(Number(waiting_fee || 0));
-    const pStorage = Math.round(Number(storage_fee || 0));
-    const pSeal = Math.round(Number(new_seal_fee || 0));
-    const pRedelivery = Math.round(Number(redelivery_fee || 0));
+    const orderStops = await prisma.trip_stops.findMany({
+      where: { order_id: currentOrder.id },
+      orderBy: { sequence: 'desc' }
+    });
+    const activeTripId = orderStops[0]?.trip_id || null;
 
-    let nextStatus = 'READY_FOR_PLANNING';
-    let nextPickupLocId = currentOrder.pickup_location_id;
-
-    if (mode === 'CUSTOMS_CLEARED' && !meta.driver_returned_from_hold) {
-      // Tài xế vẫn đang chờ tại điểm lấy -> trả về ACCEPTED để tiếp tục bốc hàng & sang IN_TRANSIT
+    const isDeliveryContext = currentKey === 'DELIVERY_WAITING' || mode === 'DELIVERY_READY';
+    let nextStatus = currentOrder.status;
+    if (mode === 'CUSTOMS_CLEARED') {
       nextStatus = 'ACCEPTED';
-    } else if (mode === 'REDELIVERY') {
-      // Giao lại từ kho lưu giữ bất kỳ do khách chỉ định (kho ALS hoặc địa chỉ kho khách cung cấp)
-      let whLoc = null;
-      const customAddr = String(warehouse_address || warehouse_name || currentOrder.warehouse_name || '').trim();
-      if (warehouse_location_id && !isNaN(Number(warehouse_location_id))) {
-        whLoc = await prisma.locations.findUnique({ where: { id: BigInt(Number(warehouse_location_id)) } });
-      } else if (customAddr) {
-        whLoc = await prisma.locations.findFirst({
-          where: { OR: [{ name: { contains: customAddr, mode: 'insensitive' } }, { address: { contains: customAddr, mode: 'insensitive' } }] }
-        });
-        if (!whLoc) {
-          whLoc = await prisma.locations.create({
-            data: {
-              name: String(warehouse_name || customAddr).slice(0, 100),
-              address: customAddr.slice(0, 255),
-              type: 'CUSTOMER_SITE',
-              province: 'Hà Nội',
-              customer_id: currentOrder.customer_id || null
-            }
-          });
-        }
-      }
-      if (whLoc) nextPickupLocId = whLoc.id;
-      nextStatus = 'READY_FOR_PLANNING';
+    } else if (mode === 'DELIVERY_READY') {
+      nextStatus = 'IN_TRANSIT';
     }
 
+    const addedFees = [];
+    const cleanNote = String(note || '').trim();
+
     await prisma.$transaction(async (tx) => {
-      await tx.orders.update({
-        where: { id: currentOrder.id },
-        data: {
-          status: nextStatus,
-          document_status: 'APPROVED',
-          is_closed: false,
-          pickup_location_id: nextPickupLocId,
-          ready_for_planning_at: nextStatus === 'READY_FOR_PLANNING' ? nowDate : currentOrder.ready_for_planning_at,
-          updated_at: nowDate
-        }
-      });
-
-      const feeEntries = [
-        { amount: pWaiting, type: 'Waiting', label: 'Phí chờ xe', reason: note || 'Phí chờ xe tại điểm lấy/giao hàng' },
-        { amount: pStorage, type: 'Storage', label: 'Phí lưu kho ALS', reason: note || 'Phí lưu kho chờ giao lại / thông quan' },
-        { amount: pSeal, type: 'Seal', label: 'Phí kẹp niêm phong chì mới', reason: note || 'Cấp kẹp chì mới cho chuyến giao lại' },
-        { amount: pRedelivery, type: 'Redelivery', label: 'Phí điều xe & công tài xế giao lại', reason: note || 'Chi phí điều xe mới và tài xế giao lại từ kho ALS' }
-      ];
-
-      for (const fe of feeEntries) {
-        if (fe.amount > 0) {
-          await tx.extra_fees.create({
-            data: {
-              order_id: currentOrder.id,
-              fee_type: fe.type,
-              amount: BigInt(fe.amount),
-              reason: String(fe.reason).slice(0, 255),
-              source: 'Dispatcher',
-              status: 'Confirmed',
-              recorded_by: actorId,
-              confirmed_by: actorId,
-              confirmed_time: nowDate
-            }
-          });
-          addedFees.push(fe);
-        }
+      const updateData = {
+        updated_at: nowDate
+      };
+      if (mode === 'CUSTOMS_CLEARED') {
+        updateData.status = 'ACCEPTED';
+        updateData.document_status = 'APPROVED';
+        updateData.is_closed = false;
+      } else if (mode === 'DELIVERY_READY') {
+        updateData.status = 'IN_TRANSIT';
+        updateData.is_closed = false;
       }
+
+      const moved = await tx.orders.updateMany({
+        where: { id: currentOrder.id, status: currentOrder.status },
+        data: updateData
+      });
+      if (moved.count === 0) throw Object.assign(new Error(STATE_CHANGED), { code: STATE_CHANGED });
+
+      if (pWaiting > 0) {
+        const waitingLabel = isDeliveryContext
+          ? 'Phí chờ xe sau 17:00 tại kho khách'
+          : 'Phí chờ xe sau 17:00 (chờ thông quan)';
+        const waitingReason = cleanNote
+          ? `[${waitingLabel}] ${cleanNote}`
+          : waitingLabel;
+        await tx.extra_fees.create({
+          data: {
+            order_id: currentOrder.id,
+            trip_id: activeTripId,
+            fee_type: 'WAITING',
+            amount: BigInt(pWaiting),
+            reason: waitingReason.slice(0, 255),
+            source: 'Dispatcher',
+            status: 'Confirmed',
+            recorded_by: actorId,
+            confirmed_by: actorId,
+            confirmed_time: nowDate
+          }
+        });
+        addedFees.push({
+          fee_type: 'WAITING',
+          label: waitingLabel,
+          amount: pWaiting,
+          reason: waitingReason
+        });
+      }
+
+      if (pAllowance > 0) {
+        const allowanceLabel = isDeliveryContext
+          ? 'Phụ cấp tài xế nghỉ gần kho khách'
+          : 'Phụ cấp tài xế chờ thông quan';
+        const allowanceReason = cleanNote
+          ? `[${allowanceLabel}] ${cleanNote}`
+          : allowanceLabel;
+        await tx.extra_fees.create({
+          data: {
+            order_id: currentOrder.id,
+            trip_id: activeTripId,
+            fee_type: 'SURCHARGE',
+            amount: BigInt(pAllowance),
+            reason: allowanceReason.slice(0, 255),
+            source: 'Dispatcher',
+            status: 'Confirmed',
+            recorded_by: actorId,
+            confirmed_by: actorId,
+            confirmed_time: nowDate
+          }
+        });
+        addedFees.push({
+          fee_type: 'SURCHARGE',
+          label: allowanceLabel,
+          amount: pAllowance,
+          reason: allowanceReason
+        });
+      }
+
+      const noteContent =
+        mode === 'CUSTOMS_CLEARED'
+          ? `[THÔNG QUAN HOÀN TẤT] Mở khóa cho tài xế bốc hàng tại điểm lấy. ${cleanNote}`
+          : mode === 'DELIVERY_READY'
+            ? `[KHÁCH SẴN SÀNG NHẬN HÀNG] Báo tài xế tiến hành dỡ hàng tại kho khách. ${cleanNote}`
+            : `[GHI NHẬN PHỤ PHÍ CHỜ / PHỤ CẤP TÀI XẾ] ${cleanNote || 'Cập nhật phụ phí trong thời gian xe chờ.'}`;
 
       await tx.order_notes.create({
         data: {
           order_id: currentOrder.id,
-          content: mode === 'REDELIVERY'
-            ? `[LÊN CHUYẾN GIAO LẠI TỪ KHO ALS] Chuẩn bị điều xe mới, tài xế mới & kẹp chì mới${scheduled_redelivery_date ? ` (Lịch hẹn: ${scheduled_redelivery_date})` : ''}. ${note || ''}`
-            : `[THÔNG QUAN HOÀN TẤT] Chứng từ hợp lệ đã được cập nhật cho đội Ops. Đơn chuyển sang ${nextStatus} để tiếp tục bốc hàng & vận chuyển.`,
+          content: noteContent.slice(0, 480),
           created_by: actorId
         }
       });
     });
 
-    await saveOrderMeta(Number(currentOrder.id), {
-      resumed_at: nowIso,
-      resume_mode: mode,
-      scheduled_redelivery_date: scheduled_redelivery_date || null,
-      stored_in_warehouse: false,
-      redirected_to_warehouse: false,
-      driver_returned_from_hold: false
-    }, Number(actorId));
+    if (mode === 'CUSTOMS_CLEARED' || mode === 'DELIVERY_READY') {
+      await recordOrderStatusHistory(currentOrder.id, nextStatus, Number(actorId)).catch(() => {});
+      await saveOrderMeta(
+        Number(currentOrder.id),
+        {
+          resumed_at: nowIso,
+          resume_mode: mode,
+          ...(mode === 'DELIVERY_READY' ? { delivery_waiting_resolved_at: nowIso } : {})
+        },
+        Number(actorId)
+      );
 
-    // Nếu thông quan hoàn tất & tài xế vẫn đang đợi tại điểm lấy -> gửi thông báo mở khóa cho tài xế
-    if (mode === 'CUSTOMS_CLEARED' && !meta.driver_returned_from_hold) {
+      // Gửi thông báo cho tài xế đang chờ trên chuyến
       try {
         const driverModel = require('../../models/driverModel');
         const activeStops = await prisma.trip_stops.findMany({
@@ -797,6 +484,10 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
             where: { trip_id: { in: tripIds }, released_time: null },
             include: { driver_profiles: true }
           });
+          const driverMsg =
+            mode === 'CUSTOMS_CLEARED'
+              ? `[THÔNG QUAN HOÀN TẤT] Đơn ${currentOrder.order_code} đã hoàn tất thông quan. Bạn có thể bấm Bắt đầu bốc hàng để tiếp tục hành trình!`
+              : `[KHÁCH SẴN SÀNG NHẬN HÀNG] Đơn ${currentOrder.order_code}: Khách đã sẵn sàng nhận hàng tại kho. Bạn hãy tiến hành Bắt đầu dỡ hàng và hoàn tất giao hàng!`;
           for (const td of tripDrivers) {
             const driverUserId = td.driver_profiles?.user_account_id;
             if (driverUserId) {
@@ -804,7 +495,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
                 userAccountId: Number(driverUserId),
                 targetType: 'TRIP',
                 targetId: Number(tripIds[0]),
-                message: `[THÔNG QUAN HOÀN TẤT] Đơn ${currentOrder.order_code} đã hoàn tất thông quan. Bạn có thể bấm Bắt đầu bốc hàng để tiếp tục hành trình!`
+                message: driverMsg
               });
             }
           }
@@ -814,15 +505,24 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       }
     }
 
-    // Gửi Gmail xác nhận phụ phí cho khách hàng nếu có phát sinh
+    // Gửi Gmail thông báo phụ phí cho khách hàng nếu có phát sinh
     let emailSent = false;
     const customerEmail = meta.customer_email || currentOrder.customers?.email || meta.accounting_email || null;
     if (addedFees.length > 0 && customerEmail) {
       try {
         const { sendExtraFeeNotificationEmail } = require('../../services/emailService');
-        const totalConfirmed = (currentOrder.extra_fees || [])
-          .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
-          .reduce((s, f) => s + Number(f.amount || 0), 0) + pWaiting + pStorage + pSeal + pRedelivery;
+        const totalConfirmed =
+          (currentOrder.extra_fees || [])
+            .filter((f) => String(f.status || '').toUpperCase() === 'CONFIRMED')
+            .reduce((s, f) => s + Number(f.amount || 0), 0) +
+          pWaiting +
+          pAllowance;
+        const emailNote =
+          mode === 'CUSTOMS_CLEARED'
+            ? 'Hồ sơ thông quan đã hoàn tất, xe tiếp tục bốc hàng và vận chuyển.'
+            : mode === 'DELIVERY_READY'
+              ? 'Khách hàng đã sẵn sàng nhận hàng tại kho, tài xế tiến hành dỡ hàng và hoàn tất giao hàng.'
+              : 'Cập nhật phụ phí chờ xe ngoài giờ (sau 17:00) và phụ cấp tài xế phát sinh.';
         const mailRes = await sendExtraFeeNotificationEmail({
           customerEmail,
           customerName: currentOrder.customers?.company_name || currentOrder.receiver_name || 'Quý khách',
@@ -830,9 +530,7 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
           fees: addedFees,
           baseAgreedPrice: Number(currentOrder.agreed_price || 0),
           totalExtraFees: totalConfirmed,
-          note: mode === 'REDELIVERY'
-            ? `Đơn hàng đã được xếp lịch giao lại từ kho ALS${scheduled_redelivery_date ? ` vào ${scheduled_redelivery_date}` : ''} bằng xe mới, tài xế mới và số chì mới.`
-            : 'Hồ sơ thông quan đã hoàn tất, đơn hàng tiếp tục hành trình vận chuyển.'
+          note: cleanNote ? `${emailNote} Ghi chú: ${cleanNote}` : emailNote
         });
         emailSent = Boolean(mailRes?.success);
       } catch (mailErr) {
@@ -840,25 +538,31 @@ const resumeOrderFromHoldOrWarehouse = async (req, res) => {
       }
     }
 
+    const successMsg =
+      mode === 'CUSTOMS_CLEARED'
+        ? `Đã xác nhận thông quan hoàn tất — mở khóa tài xế bốc hàng cho đơn ${currentOrder.order_code}.`
+        : mode === 'DELIVERY_READY'
+          ? `Đã báo tài xế tiến hành dỡ hàng tại kho khách cho đơn ${currentOrder.order_code}.`
+          : `Đã ghi nhận phụ phí chờ / phụ cấp tài xế cho đơn ${currentOrder.order_code}${emailSent ? ' và gửi Gmail cho khách hàng' : ''}.`;
+
     return res.json({
       success: true,
-      message: mode === 'REDELIVERY'
-        ? `Đã mở lại đơn ${currentOrder.order_code} về Sẵn sàng xếp xe để điều xe mới, tài xế mới và kẹp chì mới từ kho ALS!`
-        : `Đã xác nhận thông quan hoàn tất — đơn ${currentOrder.order_code} đã chuyển sang ${nextStatus}.`,
+      message: successMsg,
       status: nextStatus,
       email_sent: emailSent,
       added_fees: addedFees
     });
   } catch (err) {
+    if (err?.code === STATE_CHANGED) {
+      return res.status(409).json({ message: 'Đơn hàng vừa được xử lý, vui lòng tải lại đơn hàng.' });
+    }
     console.error('resumeOrderFromHoldOrWarehouse Exception:', err);
-    return res.status(500).json({ message: 'Lỗi khi mở lại đơn hàng', error: err.message });
+    return res.status(500).json({ message: 'Lỗi khi xử lý đơn hàng đang chờ', error: err.message });
   }
 };
 
 module.exports = {
-  redirectOrderToAlsWarehouse,
-  getExtraFeesForDispatcher,
-  reviewExtraFee,
+  getWaitingFeeEstimate,
   putOrderOnCustomsHold,
   resumeOrderFromHoldOrWarehouse
 };

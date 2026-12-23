@@ -129,7 +129,7 @@ const DriverLayout = ({ children }) => {
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/logo-icon.png"
+              src="/logo-icon.webp"
               alt="NEXLOG"
               className="w-7 h-7 rounded-lg object-contain shrink-0"
             />

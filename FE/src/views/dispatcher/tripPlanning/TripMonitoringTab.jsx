@@ -98,6 +98,22 @@ export default function TripMonitoringTab({
                 <AlertTriangle size={10} /> Trễ hẹn
               </Tag>
             )}
+            {r.gps_signal_lost && r.status !== 'COMPLETED' && r.status !== 'CANCELLED' && (
+              <Tooltip
+                title={`Đang giữ vị trí cuối cùng lúc ${
+                  r.last_gps_at
+                    ? new Date(r.last_gps_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                    : '--:--'
+                } (xe có thể đang đi qua hầm hoặc vùng mất sóng)`}
+              >
+                <Tag color="default" className="text-[10px] m-0 px-1.5 py-0 flex items-center gap-1 border-amber-400 bg-amber-50 text-amber-800 font-semibold">
+                  <Clock size={10} /> Tạm mất sóng GPS
+                  {r.last_gps_at
+                    ? ` (${new Date(r.last_gps_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})`
+                    : ''}
+                </Tag>
+              </Tooltip>
+            )}
             <Tag
               color={
                 r.status === 'COMPLETED'
@@ -356,73 +372,57 @@ export default function TripMonitoringTab({
         window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
       }
     } catch (err) {
-      message.error(err.message || 'Không thể mở lại đơn từ trạng thái Tắc thông quan');
+      message.error(err.message || 'Không thể mở lại đơn từ trạng thái Chờ thông quan');
     } finally {
       setProcessingHoldOrderId(null);
     }
   };
 
-  const handleQuickReleaseDriverFromHold = async (co) => {
-    const targetOrderId = co.id || co.order_code;
-    try {
-      setProcessingHoldOrderId(targetOrderId);
-      const res = await orderApi.putOrderOnCustomsHold(targetOrderId, {
-        reason: 'Hàng chưa thông quan kịp — lưu kho tạm và rút xe/tài xế về bãi giải phóng phương tiện.',
-        stored_in_warehouse: true,
-        return_driver: true,
-        warehouse_name: 'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)'
-      });
-      message.success(res?.message || `Đã chuyển đơn ${co.order_code} sang Lưu kho tạm và rút xe về bãi!`);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
-      }
-    } catch (err) {
-      message.error(err.message || 'Không thể rút xe về bãi');
-    } finally {
-      setProcessingHoldOrderId(null);
-    }
-  };
-
-  const refusedOrdersOnTrips = [];
+  const deliveryWaitingOrdersOnTrips = [];
+  const seenDeliveryWaitCodes = new Set();
   trips.forEach((t) => {
-    if (Array.isArray(t.refused_orders)) {
-      t.refused_orders.forEach((ro) => {
-        if (!ro.is_closed) {
-          refusedOrdersOnTrips.push({
-            ...ro,
-            trip_id: t.id,
-            plate: t.plate,
-            driver_name: t.driver_name,
-            trip_record: t
-          });
-        }
-      });
-    }
+    const candidates = [
+      ...(Array.isArray(t.delivery_waiting_orders) ? t.delivery_waiting_orders : []),
+      ...(Array.isArray(t.orders_data)
+        ? t.orders_data.filter((o) => String(o?.status || '').trim().toUpperCase() === 'DELIVERY_WAITING')
+        : []),
+      ...(Array.isArray(t.stops)
+        ? t.stops
+            .map((s) => s?.order)
+            .filter((o) => String(o?.status || '').trim().toUpperCase() === 'DELIVERY_WAITING')
+        : [])
+    ];
+    candidates.forEach((wo) => {
+      const code = wo?.order_code || wo?.order_id || wo?.id;
+      if (code && !seenDeliveryWaitCodes.has(String(code))) {
+        seenDeliveryWaitCodes.add(String(code));
+        deliveryWaitingOrdersOnTrips.push({
+          ...wo,
+          id: wo.id || wo.order_id || code,
+          order_code: wo.order_code || code,
+          customer: wo.customer || t.customer || 'Khách hàng',
+          trip_id: t.id,
+          plate: t.plate,
+          driver_name: t.driver_name
+        });
+      }
+    });
   });
 
-  const handleQuickRedirectWarehouse = async (ro, closeImmediately = false) => {
-    const targetOrderId = ro.id || ro.order_code;
-    const targetWh =
-      selectedWarehouseByOrder[targetOrderId] ||
-      ro.warehouse_name ||
-      'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)';
+  const handleQuickDeliveryReady = async (wo) => {
+    const targetOrderId = wo.id || wo.order_code;
     try {
       setRedirectingOrderId(targetOrderId);
-      const res = await orderApi.redirectToAlsWarehouse(targetOrderId, {
-        warehouse_name: targetWh,
-        close_immediately: closeImmediately
+      const res = await orderApi.resumeOrderFromHold(targetOrderId, {
+        mode: 'DELIVERY_READY',
+        note: 'Điều phối viên xác nhận khách đã sẵn sàng nhận hàng tại kho khách.'
       });
-      message.success(
-        res?.message ||
-          (closeImmediately
-            ? `Đã xác nhận hạ hàng đơn ${ro.order_code} tại ${targetWh} và đóng đơn!`
-            : `Đã điều chuyến ${ro.trip_id} chở hàng đơn ${ro.order_code} về ${targetWh}!`)
-      );
+      message.success(res?.message || `Đã báo tài xế tiến hành dỡ hàng tại kho khách cho đơn ${wo.order_code}!`);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('nexlog_orders_updated'));
       }
     } catch (err) {
-      message.error(err.message || 'Không thể điều hướng đơn hàng về Kho ALS');
+      message.error(err.message || 'Không thể cập nhật trạng thái sẵn sàng giao hàng');
     } finally {
       setRedirectingOrderId(null);
     }
@@ -439,10 +439,10 @@ export default function TripMonitoringTab({
             </div>
             <div>
               <h4 className="font-bold text-amber-950 text-sm m-0">
-                Có {customsHoldOrdersOnTrips.length} đơn hàng đang Tắc thông quan tại điểm lấy hàng!
+                Có {customsHoldOrdersOnTrips.length} đơn hàng đang Chờ thông quan tại điểm lấy hàng!
               </h4>
               <p className="text-xs text-amber-800 mt-0.5 m-0">
-                Liên hệ khách hàng bổ sung chứng từ gửi đội Ops. Khi thông quan xong, bấm mở khóa cho tài xế bốc hàng; nếu không kịp, rút xe về bãi và chuyển lưu kho.
+                Xe và tài xế đang chờ tại điểm lấy hàng (miễn phí chờ đến 17:00; sau 17:00 tính phí chờ theo hợp đồng &amp; phụ cấp tài xế). Khi thông quan xong, mở khóa cho tài xế bốc hàng hoặc mở chi tiết đơn để nhập phụ phí.
               </p>
             </div>
           </div>
@@ -484,16 +484,6 @@ export default function TripMonitoringTab({
                       >
                         Thông quan xong — Mở khóa tài xế
                       </Button>
-                      <Button
-                        size="small"
-                        danger
-                        loading={processingHoldOrderId === targetKey}
-                        icon={<Warehouse size={13} />}
-                        onClick={() => handleQuickReleaseDriverFromHold(co)}
-                        className="font-bold text-xs"
-                      >
-                        Lưu kho &amp; Rút xe về bãi
-                      </Button>
                     </div>
                   )}
                 </div>
@@ -503,88 +493,59 @@ export default function TripMonitoringTab({
         </div>
       )}
 
-      {/* Banner Cảnh báo Khách không nhận hàng — Điều tài xế về Kho ALS */}
-      {refusedOrdersOnTrips.length > 0 && (
-        <div className="p-4 bg-gradient-to-r from-red-50 via-orange-50 to-amber-50 border-2 border-red-300 rounded-xl space-y-3 shadow-xs">
+      {/* Banner Cảnh báo Xe đang chờ giao tại kho khách (DELIVERY_WAITING) */}
+      {deliveryWaitingOrdersOnTrips.length > 0 && (
+        <div className="p-4 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 border-2 border-orange-300 rounded-xl space-y-3 shadow-xs">
           <div className="flex items-start gap-3">
-            <div className="p-2 bg-red-100 text-red-600 rounded-lg shrink-0 mt-0.5">
-              <Ban size={20} />
+            <div className="p-2 bg-orange-100 text-orange-700 rounded-lg shrink-0 mt-0.5">
+              <Clock size={20} />
             </div>
             <div>
-              <h4 className="font-bold text-red-950 text-sm m-0">
-                Có {refusedOrdersOnTrips.length} đơn hàng bị khách từ chối nhận tại điểm giao — Hãy điều tài xế về Kho ALS!
+              <h4 className="font-bold text-orange-950 text-sm m-0">
+                Có {deliveryWaitingOrdersOnTrips.length} đơn hàng đang lưu xe chờ giao tại kho khách!
               </h4>
-              <p className="text-xs text-red-800 mt-0.5 m-0">
-                Chọn Kho ALS để thêm điểm dừng hoàn hàng cho tài xế trên ứng dụng Tài xế, hoặc xác nhận đóng đơn sau khi hàng đã hạ xuống kho lưu giữ ALS.
+              <p className="text-xs text-orange-800 mt-0.5 m-0">
+                Xe đỗ lại kho khách chờ đến khi khách nhận hàng xong (miễn phí đến 17:00; sau 17:00 tính phí chờ theo hợp đồng &amp; phụ cấp tài xế nghỉ gần đó). Mở chi tiết đơn để nhập phụ phí chờ / phụ cấp tài xế.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
-            {refusedOrdersOnTrips.map((ro) => {
-              const targetKey = ro.id || ro.order_code;
-              const currentWh =
-                selectedWarehouseByOrder[targetKey] ||
-                ro.warehouse_name ||
-                'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)';
+            {deliveryWaitingOrdersOnTrips.map((wo) => {
+              const targetKey = wo.id || wo.order_code;
               return (
                 <div
-                  key={`${ro.trip_id}-${ro.order_code}`}
-                  className="bg-white rounded-xl border border-red-200 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  key={`${wo.trip_id}-${wo.order_code}`}
+                  className="bg-white rounded-xl border border-orange-200 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                 >
                   <div className="space-y-1 text-xs">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-bold text-red-700 text-sm">
-                        Đơn: {ro.order_code}
+                      <span className="font-mono font-bold text-orange-800 text-sm">
+                        Đơn: {wo.order_code}
                       </span>
                       <Tag color="purple" className="m-0 text-[10px]">
-                        Chuyến {ro.trip_id} ({ro.plate} • {ro.driver_name})
+                        Chuyến {wo.trip_id} ({wo.plate} • {wo.driver_name})
                       </Tag>
-                      {ro.has_return_stop ? (
-                        <Tag color="orange" className="m-0 text-[10px] font-bold">
-                          Đã điều về: {ro.warehouse_name || 'Kho ALS'} (Chờ tài xế hạ hàng)
-                        </Tag>
-                      ) : (
-                        <Tag color="error" className="m-0 text-[10px] font-bold">
-                          Chờ chỉ định Kho ALS
-                        </Tag>
-                      )}
+                      <Tag color="orange" className="m-0 text-[10px] font-bold">
+                        Chờ giao tại kho khách
+                      </Tag>
                     </div>
                     <div className="text-gray-700">
-                      Lý do khách từ chối: <b className="text-red-700">{ro.refusal_reason || 'Người nhận từ chối nhận hàng'}</b>
+                      Lý do: <b className="text-orange-800">{wo.refusal_reason || 'Khách chưa nhận được hàng — xe đang chờ tại kho khách'}</b>
                     </div>
                   </div>
 
                   {!isReadOnly && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <Select
-                        size="small"
-                        value={currentWh}
-                        onChange={(val) =>
-                          setSelectedWarehouseByOrder((prev) => ({
-                            ...prev,
-                            [targetKey]: val
-                          }))
-                        }
-                        className="w-64"
-                        options={[
-                          { value: 'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)', label: 'Nhà Ga Hàng Hóa ALS Nội Bài (ALSC)' },
-                          { value: 'Kho ALS Bắc Ninh (ALSB)', label: 'Kho ALS Bắc Ninh (ALSB)' },
-                          { value: 'Kho ALS Đông Hà Nội (ALSE)', label: 'Kho ALS Đông Hà Nội (ALSE)' },
-                          { value: 'Kho ALS Thái Nguyên (ALST)', label: 'Kho ALS Thái Nguyên (ALST)' },
-                          { value: 'Kho ALS Mỹ Đình (ICD Mỹ Đình)', label: 'Kho ALS Mỹ Đình (ICD Mỹ Đình)' },
-                          { value: 'Kho ALS Gia Lâm', label: 'Kho ALS Gia Lâm' }
-                        ]}
-                      />
                       <Button
                         size="small"
                         type="primary"
                         loading={redirectingOrderId === targetKey}
-                        icon={<Warehouse size={13} />}
-                        onClick={() => handleQuickRedirectWarehouse(ro, false)}
-                        className="bg-amber-600 hover:bg-amber-700 border-none font-bold text-xs"
+                        icon={<CheckCircle2 size={13} />}
+                        onClick={() => handleQuickDeliveryReady(wo)}
+                        className="bg-emerald-600 hover:bg-emerald-700 border-none font-bold text-xs"
                       >
-                        {ro.has_return_stop ? 'Đổi Kho ALS' : 'Điều về Kho ALS'}
+                        Khách sẵn sàng nhận — Báo tài xế dỡ hàng
                       </Button>
                     </div>
                   )}

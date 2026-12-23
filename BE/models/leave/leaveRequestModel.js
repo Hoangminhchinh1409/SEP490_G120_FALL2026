@@ -439,6 +439,25 @@ const markDriverShiftsOnDatesAsLeaveApproved = async (driverProfileId, dates = [
   return shiftIds.length;
 };
 
+const restoreDriverShiftsOnDatesOnRejection = async (driverProfileId, dates = []) => {
+  if (!driverProfileId || !dates || dates.length === 0) return 0;
+  const dateObjs = dates.map(toDateObj).filter(Boolean);
+  if (dateObjs.length === 0) return 0;
+
+  const res = await prisma.driver_shifts.updateMany({
+    where: {
+      driver_id: toBigInt(driverProfileId),
+      date: { in: dateObjs },
+      status: "LEAVE_REQUESTED",
+    },
+    data: {
+      status: "Approved",
+      updated_at: new Date(),
+    },
+  });
+  return res?.count || 0;
+};
+
 const releaseDriverFromTripsOnApproval = async (driverProfileId, tripIds = [], reason = "") => {
   if (!driverProfileId || !tripIds || tripIds.length === 0) return [];
 
@@ -521,6 +540,7 @@ module.exports = {
   getLeaveRequestById,
   updateLeaveRequestChanges,
   markDriverShiftsOnDatesAsLeaveApproved,
+  restoreDriverShiftsOnDatesOnRejection,
   releaseDriverFromTripsOnApproval,
   getActiveUsersByRoles,
   getUserDisplayName,

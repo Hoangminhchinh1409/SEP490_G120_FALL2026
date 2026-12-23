@@ -1,4 +1,6 @@
 const fleetService = require("../fleetService");
+const liveGpsStore = require("./liveGpsStore");
+const { parseOrderMeta } = require("../orderHelperService");
 
 /**
  * Tính toán trạng thái thực tế của tài xế và % tiến độ chuẩn xác của chuyến xe
@@ -394,7 +396,7 @@ const formatTrip = (trip) => {
   const cargoWeight =
     uniqueOrders.length > 0
       ? uniqueOrders.reduce((acc, o) => acc + (getOrderCargoSummary(o).weight || 0), 0)
-      : null;
+      : 0;
   const cargoPackages =
     uniqueOrders.length > 0
       ? uniqueOrders.reduce((acc, o) => acc + (getOrderCargoSummary(o).quantity || 0), 0)
@@ -406,21 +408,43 @@ const formatTrip = (trip) => {
   const dropoffLat = dropoffStop.location?.latitude ?? null;
   const dropoffLng = dropoffStop.location?.longitude ?? null;
   const ratio = Math.min(1, Math.max(0, progress / 100));
+  const isFinishedTrip = upperStatus === "COMPLETED" || upperStatus === "CANCELLED";
+  const liveTelemetry = !isFinishedTrip
+    ? liveGpsStore.getLiveGps({ tripId: trip.id, truckId: truckObj.id })
+    : null;
+
+  const rawLiveLat = liveTelemetry?.lat ?? (!isFinishedTrip ? truckObj.last_lat : null);
+  const rawLiveLng = liveTelemetry?.lng ?? (!isFinishedTrip ? truckObj.last_lng : null);
+  const parsedLiveLat = rawLiveLat !== null && rawLiveLat !== undefined ? Number(rawLiveLat) : null;
+  const parsedLiveLng = rawLiveLng !== null && rawLiveLng !== undefined ? Number(rawLiveLng) : null;
+
   const currentLat =
-    truckObj.last_lat ??
-    (pickupLat !== null && dropoffLat !== null
-      ? Number((pickupLat + (dropoffLat - pickupLat) * ratio).toFixed(6))
-      : null);
+    parsedLiveLat !== null && Number.isFinite(parsedLiveLat)
+      ? parsedLiveLat
+      : isFinishedTrip && dropoffLat !== null
+        ? Number(dropoffLat)
+        : pickupLat !== null && dropoffLat !== null
+          ? Number((Number(pickupLat) + (Number(dropoffLat) - Number(pickupLat)) * ratio).toFixed(6))
+          : null;
   const currentLng =
-    truckObj.last_lng ??
-    (pickupLng !== null && dropoffLng !== null
-      ? Number((pickupLng + (dropoffLng - pickupLng) * ratio).toFixed(6))
-      : null);
+    parsedLiveLng !== null && Number.isFinite(parsedLiveLng)
+      ? parsedLiveLng
+      : isFinishedTrip && dropoffLng !== null
+        ? Number(dropoffLng)
+        : pickupLng !== null && dropoffLng !== null
+          ? Number((Number(pickupLng) + (Number(dropoffLng) - Number(pickupLng)) * ratio).toFixed(6))
+          : null;
+
+  const resolvedLastGpsAt = !isFinishedTrip
+    ? liveTelemetry?.timestamp || truckObj.last_located_at || null
+    : null;
+  const isGpsLive = !isFinishedTrip && liveGpsStore.isGpsTimestampLive(resolvedLastGpsAt);
 
   return {
     id: trip.trip_code,
     raw_id: trip.id,
     trip_code: trip.trip_code,
+    truck_id: truckObj.id ?? null,
     plate: truckObj.plate_number || null,
     truck_model:
       truckObj.model ||
@@ -436,6 +460,15 @@ const formatTrip = (trip) => {
     previous_driver_name: latestReleasedAssign?.driver?.user?.full_name || null,
     leave_reason: latestReleasedAssign?.replacement_reason || null,
     planned_start_iso: trip.planned_start || null,
+    last_gps_at: resolvedLastGpsAt,
+    gps_live: isGpsLive,
+    speed_kmh: liveTelemetry?.speed_kmh ?? null,
+    heading: liveTelemetry?.heading ?? null,
+    gps_signal_lost: Boolean(
+      upperStatus === "IN_PROGRESS" &&
+        resolvedLastGpsAt &&
+        Date.now() - new Date(resolvedLastGpsAt).getTime() > 2 * 60 * 1000,
+    ),
     orders: orderCodes,
     orders_data: uniqueOrders.map((o) => {
       const hasReturnStop = sortedStops.some(
@@ -464,6 +497,51 @@ const formatTrip = (trip) => {
           dropoffStop.location?.address ||
           dropoffStop.location?.name ||
           null,
+        documents: (() => {
+          const meta = parseOrderMeta(o);
+          const metaDocs = Array.isArray(meta?.web_workflow?.documents) && meta.web_workflow.documents.length > 0
+            ? meta.web_workflow.documents
+            : Array.isArray(meta?.documents)
+              ? meta.documents
+              : [];
+          if (metaDocs.length > 0) {
+            return metaDocs.map((doc) => {
+              const link = doc.file_url || doc.file_data || doc.file_link || null;
+              const fileName = doc.file || doc.file_name || null;
+              const ext = fileName && String(fileName).includes(".")
+                ? String(fileName).split(".").pop().toLowerCase()
+                : null;
+              return {
+                id: doc.key || doc.id || null,
+                document_type: doc.name || doc.document_type || "",
+                file_name: fileName,
+                is_required: doc.isBasic !== undefined ? Boolean(doc.isBasic) : Boolean(doc.is_required),
+                file_link: link,
+                file_type: doc.file_type || ext,
+                file_size: doc.size || doc.file_size || null,
+                status: doc.status || "Required",
+                uploaded_time: doc.uploadDate || doc.uploaded_at || doc.uploaded_time || null,
+                checked_time: doc.checked_time || null,
+                reject_reason: doc.reject_reason || null,
+              };
+            });
+          }
+          return Array.isArray(o.customer_documents)
+            ? o.customer_documents.map((doc) => ({
+                id: doc.id !== undefined && doc.id !== null ? Number(doc.id) : null,
+                document_type: doc.document_type || "",
+                file_name: null,
+                is_required: Boolean(doc.is_required),
+                file_link: doc.file_link || null,
+                file_type: doc.file_type || null,
+                file_size: doc.file_size !== undefined && doc.file_size !== null ? Number(doc.file_size) : null,
+                status: doc.status || "Required",
+                uploaded_time: doc.uploaded_time || null,
+                checked_time: doc.checked_time || null,
+                reject_reason: doc.reject_reason || null,
+              }))
+            : [];
+        })(),
       };
     }),
     has_refusal_exception: uniqueOrders.some(
@@ -473,6 +551,32 @@ const formatTrip = (trip) => {
           .replace(/[^A-Z0-9]+/g, "_") === "DELIVERED_EXCEPTION" &&
         !o.is_closed,
     ),
+    delivery_waiting_orders: uniqueOrders
+      .filter(
+        (o) =>
+          String(o.status || "")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_") === "DELIVERY_WAITING",
+      )
+      .map((o) => {
+        const dropStop = sortedStops.find(
+          (st) =>
+            Number(st.order_id) === Number(o.id) &&
+            !["PICKUP", "ORIGIN", "LẤY HÀNG"].includes(
+              String(st.stop_type || "").toUpperCase(),
+            ),
+        );
+        return {
+          id: o.id,
+          order_code: o.order_code,
+          order_type: o.order_type || "Import",
+          is_closed: Boolean(o.is_closed),
+          refusal_reason: o.refusal_reason || null,
+          refusal_photo: o.refusal_photo || null,
+          actual_arrival: dropStop?.actual_arrival || null,
+          stop_id: dropStop?.id || null,
+        };
+      }),
     refused_orders: uniqueOrders
       .filter(
         (o) =>

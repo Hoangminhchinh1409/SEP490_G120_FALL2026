@@ -8,7 +8,8 @@ const {
   resolveFrontendBaseUrl,
   serializeOrderWithAliases,
   normalizeOrderDocAttachments,
-  findOrderByIdentifier
+  findOrderByIdentifier,
+  findOrderByTrackingToken
 } = require('./orderDocumentHelper');
 const {
   uploadContractFile,
@@ -227,7 +228,6 @@ const updateAgreedPrice = async (req, res) => {
           ? `Đã chốt giá ${numPrice.toLocaleString('vi-VN')} VNĐ và tự động gửi email xác nhận kèm link tới khách hàng (${targetEmail || 'N/A'})!`
           : 'Cập nhật giá thỏa thuận thành công!',
       email_sent: emailResult?.success || false,
-      email_preview_url: emailResult?.previewUrl || null,
       confirm_url: confirmUrl,
       web_workflow: meta.web_workflow,
       order: updatedOrder
@@ -242,7 +242,7 @@ const updateAgreedPrice = async (req, res) => {
 const customerAgreeOrderPrice = async (req, res) => {
   try {
     const { token } = req.params;
-    const order = await findOrderByIdentifier(token, false);
+    const order = await findOrderByTrackingToken(token);
 
     if (!order) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
@@ -305,7 +305,7 @@ const customerUploadDocuments = async (req, res) => {
     const { token } = req.params;
     const { documents } = req.body;
 
-    const order = await findOrderByIdentifier(token, false);
+    const order = await findOrderByTrackingToken(token);
     if (!order) {
       return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     }
@@ -516,7 +516,14 @@ const approveWebOrderDocuments = async (req, res) => {
     const rejectedList = docsToCheck.filter((d) => d.status === 'REJECTED');
     if (rejectedList.length > 0) {
       return res.status(400).json({
-        message: `Không thể duyệt hồ sơ vì đang có ${rejectedList.length} chứng từ bị TỪ CHỐI (${rejectedList.map((d) => d.name).join(', ')}). Vui lòng chờ khách hàng tải lại chứng từ hợp lệ!`
+        message: `Không thể chuyển sang hợp đồng vì đang có ${rejectedList.length} chứng từ bị TỪ CHỐI (${rejectedList.map((d) => d.name).join(', ')}). Vui lòng chờ khách hàng tải lại chứng từ hợp lệ!`
+      });
+    }
+
+    const unapprovedList = docsToCheck.filter((d) => d.status !== 'APPROVED');
+    if (unapprovedList.length > 0) {
+      return res.status(400).json({
+        message: `Vui lòng duyệt tất cả chứng từ trước khi chuyển sang hợp đồng (còn ${unapprovedList.length} chứng từ chưa duyệt).`
       });
     }
 
@@ -569,13 +576,14 @@ const approveWebOrderDocuments = async (req, res) => {
   }
 };
 
-// 9c. ĐIỀU PHỐI VIÊN / KHÁCH HÀNG LƯU TOÀN BỘ CHỨNG TỪ ĐÃ TẢI LÊN VÀO HỒ SƠ
+// 9c. ĐIỀU PHỐI VIÊN / KHÁCH HÀNG LƯU TOÀN BỘ CHỨNG TỪ HOẶC DUYỆT NHANH THEO DANH SÁCH KEY
 const uploadOrderDocuments = async (req, res) => {
   try {
     const { id } = req.params;
-    const { documents, stage } = req.body;
+    const { documents, stage, approve_doc_keys } = req.body;
 
-    if (!Array.isArray(documents)) {
+    const isFastApproveMode = Array.isArray(approve_doc_keys) && approve_doc_keys.length > 0;
+    if (!isFastApproveMode && !Array.isArray(documents)) {
       return res.status(400).json({ message: 'Danh mục chứng từ không hợp lệ' });
     }
 
@@ -587,12 +595,62 @@ const uploadOrderDocuments = async (req, res) => {
       return res.status(400).json({ message: 'Đơn hàng đã đóng hoặc đã hủy, không thể duyệt chứng từ.' });
     }
 
-    const preMeta = parseOrderMeta(currentOrder);
-    const existingStoredDocs = Array.isArray(preMeta.documents) && preMeta.documents.length > 0
-      ? preMeta.documents
-      : (Array.isArray(preMeta.web_workflow?.documents) ? preMeta.web_workflow.documents : []);
+    const meta = parseOrderMeta(currentOrder);
+    if (!meta.web_workflow) meta.web_workflow = {};
+    const existingStoredDocs = Array.isArray(meta.documents) && meta.documents.length > 0
+      ? meta.documents
+      : (Array.isArray(meta.web_workflow?.documents) ? meta.web_workflow.documents : []);
+
+    // FAST-PATH: Duyệt nhanh 1 hoặc nhiều chứng từ theo key (nhẹ, không upload lại file, chống race condition)
+    if (isFastApproveMode) {
+      const approveKeySet = new Set(approve_doc_keys.map((k) => String(k || '').trim()).filter(Boolean));
+      const nowIso = new Date().toISOString();
+      const updatedDocs = existingStoredDocs.map((doc) => {
+        if (doc?.key && approveKeySet.has(String(doc.key))) {
+          if (!doc.file || doc.file === 'Chờ tải lên' || doc.status === 'WAITING_UPLOAD') {
+            return doc;
+          }
+          return {
+            ...doc,
+            status: 'APPROVED',
+            reject_reason: null,
+            approved_at: nowIso
+          };
+        }
+        return doc;
+      });
+
+      const hasRejected = updatedDocs.some((d) => d.status === 'REJECTED');
+      const nextStage = hasRejected
+        ? 'DOCS_REJECTED'
+        : (meta.web_workflow.stage === 'DOCS_APPROVED' || meta.web_workflow.stage === 'CONTRACT_SIGNED'
+          ? meta.web_workflow.stage
+          : 'DOCS_UPLOADED');
+
+      meta.web_workflow.stage = nextStage;
+      meta.web_workflow.documents = updatedDocs;
+      meta.documents = updatedDocs;
+
+      await saveOrderMeta(currentOrder.id, meta);
+      const updatedDocRow = await prisma.orders.update({
+        where: { id: BigInt(currentOrder.id) },
+        data: { updated_at: nowIso }
+      });
+
+      return res.json({
+        message: 'Đã duyệt chứng từ thành công!',
+        documents: updatedDocs,
+        stage: nextStage,
+        web_workflow: meta.web_workflow,
+        order: serializeOrderWithAliases(updatedDocRow)
+      });
+    }
+
     const incomingByKey = new Map(
       documents.filter((d) => d?.key).map((d) => [d.key, d])
+    );
+    const existingByKey = new Map(
+      existingStoredDocs.filter((d) => d?.key).map((d) => [d.key, d])
     );
     for (const prevDoc of existingStoredDocs) {
       if (String(prevDoc?.status || '').toUpperCase() === 'APPROVED') {
@@ -605,28 +663,30 @@ const uploadOrderDocuments = async (req, res) => {
       }
     }
 
+    // Bảo toàn trạng thái APPROVED đã lưu trong DB nếu có request đến chậm hơn
+    const mergedIncomingDocs = documents.map((d) => {
+      const prev = d?.key ? existingByKey.get(d.key) : null;
+      if (
+        prev &&
+        String(prev.status || '').toUpperCase() === 'APPROVED' &&
+        String(d.status || '').toUpperCase() !== 'REJECTED'
+      ) {
+        return { ...d, status: 'APPROVED', reject_reason: null };
+      }
+      return d;
+    });
+
     const resolvedDocs = await normalizeOrderDocAttachments(
-      documents,
+      mergedIncomingDocs,
       `nexlog/orders/${currentOrder.id}/docs`
     );
 
-    const meta = parseOrderMeta(currentOrder);
     const nowIso = new Date().toISOString();
-    if (!meta.web_workflow) meta.web_workflow = {};
-
-    const customerRequiredDocs = resolvedDocs.filter(
-      (d) => !(d.preparedBy === 'DISPATCHER' || d.key === 'doc-basic-1' || d.name?.toLowerCase().includes('tờ khai hải quan'))
-    );
     const hasRejected = resolvedDocs.some((d) => d.status === 'REJECTED');
-    const allApproved =
-      customerRequiredDocs.length > 0 &&
-      customerRequiredDocs.every((d) => d.status === 'APPROVED');
 
     let resolvedStage = stage || meta.web_workflow.stage;
     if (hasRejected) {
       resolvedStage = 'DOCS_REJECTED';
-    } else if (allApproved) {
-      resolvedStage = meta.contract_uploaded ? 'CONTRACT_SIGNED' : 'DOCS_APPROVED';
     } else if (
       !resolvedStage ||
       resolvedStage === 'PRICE_AGREED_BY_DISPATCHER' ||
@@ -640,7 +700,7 @@ const uploadOrderDocuments = async (req, res) => {
 
     meta.web_workflow.stage = resolvedStage;
     meta.web_workflow.documents = resolvedDocs;
-    if (resolvedStage === 'DOCS_APPROVED' || allApproved) {
+    if (resolvedStage === 'DOCS_APPROVED') {
       meta.web_workflow.approved_documents = resolvedDocs.filter((d) => d.status === 'APPROVED');
       meta.web_workflow.docs_approved_at = meta.web_workflow.docs_approved_at || nowIso;
     }
@@ -648,17 +708,9 @@ const uploadOrderDocuments = async (req, res) => {
 
     await saveOrderMeta(currentOrder.id, meta);
 
-    // BR-08: lưu danh mục chứng từ KHÔNG đổi DRAFT → CONFIRMED; chỉ khách đồng ý báo giá (UC-47) mới CONFIRMED.
+    // BR-08: lưu danh mục chứng từ KHÔNG tự động chuyển sang DOCS_APPROVED / READY_FOR_PLANNING
+    // cho tới khi Điều phối viên bấm "Chuyển sang hợp đồng" (approveWebOrderDocuments).
     const updatePayload = { updated_at: nowIso };
-    const isConfirmed = String(currentOrder.status || '').trim().toUpperCase() === 'CONFIRMED';
-    if (allApproved && meta.contract_uploaded && isConfirmed) {
-      updatePayload.status = 'READY_FOR_PLANNING';
-      updatePayload.ready_for_planning_at = nowIso;
-      updatePayload.document_status = 'APPROVED';
-    } else if (allApproved) {
-      updatePayload.document_status = 'APPROVED';
-    }
-
     let updatedDocRow;
     try {
       updatedDocRow = await prisma.orders.update({
@@ -668,9 +720,6 @@ const uploadOrderDocuments = async (req, res) => {
     } catch (updateError) {
       console.error('uploadOrderDocuments update error:', updateError);
       return res.status(500).json({ message: 'Lỗi khi cập nhật chứng từ', error: updateError.message });
-    }
-    if (updatePayload.status === 'READY_FOR_PLANNING') {
-      await recordOrderStatusHistory(currentOrder.id, 'READY_FOR_PLANNING', req.user?.id || null);
     }
 
     return res.json({

@@ -29,6 +29,9 @@ const {
   createStaffAccount,
   updateStaffAccount,
   updateAccountStatus,
+  getStaffAccountLockCheck,
+  reassignDispatcherOrders,
+  reassignDriverTrip,
   createDriver,
   updateDriverProfile
 } = require('./fleetDriverVendorController');
@@ -64,6 +67,9 @@ module.exports = {
   createStaffAccount,
   updateStaffAccount,
   updateAccountStatus,
+  getStaffAccountLockCheck,
+  reassignDispatcherOrders,
+  reassignDriverTrip,
 
   // Manager Trucks & Driver Profiles
   getVehicles,

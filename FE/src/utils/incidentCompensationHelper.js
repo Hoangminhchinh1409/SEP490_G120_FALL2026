@@ -273,7 +273,7 @@ export function determineIncidentStatus(incident = {}) {
   } else if (isPaid) {
     badge = { color: 'cyan', label: 'Đã chi trả (Chờ khách xác nhận)' };
   } else if (isApproved) {
-    badge = { color: 'blue', label: 'Đã duyệt (Chờ khách xác nhận)' };
+    badge = { color: 'blue', label: 'Đã duyệt (Chờ chuyển khoản)' };
   } else if (isNeedInfo) {
     badge = { color: 'gold', label: 'Chờ bổ sung hồ sơ' };
   }

@@ -250,7 +250,9 @@ const cancelOrder = async (req, res) => {
       });
     }
 
-    // Kiểm tra thêm ở bảng trip_stops: nếu tài xế đã ghi nhận bốc/lấy hàng (Loading Started / Loading Done / Completed) hoặc chuyến đã In Progress -> cấm hủy
+    // Kiểm tra thêm ở bảng trip_stops: chỉ cấm hủy nếu tài xế đã bắt đầu bốc/lấy hàng
+    // (Loading Started / Loading Done / Left / Completed). KHÔNG chặn chỉ vì trips.status = In Progress
+    // khi tài xế mới nhận chuyến (ACCEPTED) chưa bốc hàng (BR-17 / BUG-SYS-41).
     const orderStops = await prisma.trip_stops.findMany({
       where: { order_id: currentOrder.id },
       include: { trips: { select: { id: true, status: true } } },
@@ -260,15 +262,12 @@ const cancelOrder = async (req, res) => {
         .trim()
         .toUpperCase()
         .replace(/\s+/g, "_");
-      const tSt = String(s.trips?.status || "")
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, "_");
-      const isPickupLoaded =
-        s.stop_type === "Pickup" &&
-        ["LOADING_STARTED", "LOADING_DONE", "LEFT", "COMPLETED"].includes(sSt);
-      const isTripInTransit = ["IN_PROGRESS", "IN_TRANSIT"].includes(tSt);
-      return isPickupLoaded || isTripInTransit;
+      const stopTypeUpper = String(s.stop_type || "").trim().toUpperCase();
+      const isPickupStop = stopTypeUpper === "PICKUP" || stopTypeUpper === "LẤY HÀNG";
+      return (
+        isPickupStop &&
+        ["LOADING_STARTED", "LOADING_DONE", "LEFT", "COMPLETED"].includes(sSt)
+      );
     });
     if (hasLoadedStop) {
       return res.status(400).json({
@@ -639,11 +638,93 @@ const closeOrder = async (req, res) => {
   }
 };
 
+// BUG-SYS-51: Gợi ý phí hủy đơn (phí điều xe / phí lưu kho) theo trạng thái đơn & hợp đồng khách hàng
+const getCancellationFeeSuggestion = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cleanId = (id || "").toString().trim();
+    const order = await prisma.orders.findFirst({
+      where: buildOrderWhere(cleanId),
+      include: {
+        customers: {
+          include: {
+            transport_contracts: {
+              where: { status: { in: ["ACTIVE", "Active"] } },
+              orderBy: { id: "desc" },
+              take: 1,
+            },
+          },
+        },
+        order_notes: true,
+      },
+    });
+    if (!order) {
+      return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
+    }
+
+    const upperSt = String(order.status || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_");
+    const activeContract = order.customers?.transport_contracts?.[0] || null;
+    const defaultCallOutFee = 500000;
+    const storagePerDay = 200000;
+
+    let callOutFee = 0;
+    let storageFee = 0;
+    let feeType = "FREE";
+    let reason = "Hủy miễn phí theo quy định (đơn chưa điều xe).";
+
+    if (["DRAFT", "CONFIRMED"].includes(upperSt)) {
+      callOutFee = 0;
+      storageFee = 0;
+      feeType = "FREE";
+      reason = "Đơn ở trạng thái Nháp / Đã xác nhận (chưa điều xe) → miễn phí hủy (0 VNĐ).";
+    } else if (["READY_FOR_PLANNING", "ASSIGNED", "ACCEPTED"].includes(upperSt)) {
+      callOutFee = defaultCallOutFee;
+      feeType = "CALL_OUT";
+      reason = activeContract
+        ? `Gợi ý phí điều xe theo hợp đồng ${activeContract.contract_number || "nguyên tắc"}: ${callOutFee.toLocaleString("vi-VN")} VNĐ.`
+        : `Gợi ý phí điều xe & công tài xế: ${callOutFee.toLocaleString("vi-VN")} VNĐ.`;
+    } else if (["CUSTOMS_HOLD", "STORED_AT_WAREHOUSE", "PENDING_REDELIVERY"].includes(upperSt)) {
+      callOutFee = defaultCallOutFee;
+      const meta = parseOrderMeta(order);
+      const storedSince = meta?.redirected_at || order.updated_at || order.created_at;
+      const days = Math.max(
+        1,
+        Math.ceil((Date.now() - new Date(storedSince).getTime()) / (24 * 3600 * 1000)),
+      );
+      storageFee = days * storagePerDay;
+      feeType = "CALL_OUT_AND_STORAGE";
+      reason = `Gợi ý phí điều xe (${callOutFee.toLocaleString("vi-VN")} VNĐ) + phí lưu kho ${days} ngày (${storageFee.toLocaleString("vi-VN")} VNĐ).`;
+    } else {
+      feeType = "NOT_CANCELLABLE";
+      reason = "Đơn hàng đã bốc hàng hoặc đã đóng, không thể hủy theo quy định.";
+    }
+
+    const suggestedFee = callOutFee + storageFee;
+    return res.json({
+      order_id: Number(order.id),
+      order_code: order.order_code,
+      status: upperSt,
+      fee_type: feeType,
+      call_out_fee: callOutFee,
+      storage_fee: storageFee,
+      suggested_fee: suggestedFee,
+      reason,
+    });
+  } catch (err) {
+    console.error("getCancellationFeeSuggestion Exception:", err);
+    return res.status(500).json({ message: "Internal Server Error" });
+  }
+};
+
 module.exports = {
   buildOrderWhere,
   serializeOrderRow,
   confirmOrder,
   assignTrip,
   cancelOrder,
+  getCancellationFeeSuggestion,
   closeOrder,
 };

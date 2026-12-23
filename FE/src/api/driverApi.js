@@ -147,6 +147,14 @@ export const driverApi = {
     });
   },
 
+  // Đồng bộ hàng loạt tọa độ GPS lưu đệm khi xe đi qua hầm/vùng mất sóng có lại mạng
+  sendDeviceGpsBatch: async ({ trip_id = null, points = [] }) => {
+    return await fetchWithAuth("/driver/gps/batch", {
+      method: "POST",
+      body: JSON.stringify({ trip_id, points })
+    });
+  },
+
   // Quản lý ca làm việc
   getMyShifts: async ({ from, to } = {}) => {
     let url = "/driver/shifts";

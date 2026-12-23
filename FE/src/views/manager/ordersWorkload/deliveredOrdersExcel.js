@@ -25,9 +25,27 @@ const DATETIME_FMT = 'dd/mm/yyyy hh:mm';
 const KG_FMT = '#,##0.0" kg"';
 // Kiểu kế toán: số 0 hiển thị "-"
 const MONEY_FMT = '#,##0;-#,##0;"-"';
-const REVIEW_OPTIONS = ['Đã khớp', 'Sai lệch', 'Cần bổ sung'];
+export const REVIEW_OPTIONS = ['Đã khớp', 'Sai lệch', 'Cần bổ sung'];
+export const PAYMENT_OPTIONS = ['Đã thu đủ', 'Thu một phần', 'Chưa thu'];
 const REVIEW_FILL = 'FFFFFBEB'; // ô kế toán nhập — vàng nhạt
 const REVIEW_HEAD = 'FFB45309';
+const REVIEW_GROUP = 'Kế toán xác nhận';
+// Tiêu đề cột hệ thống đọc lại khi Quản lý tải file kế toán gửi về — đổi tên ở đây thì file cũ không đọc được
+export const IMPORT_HEADERS = {
+  orderCode: 'Mã đơn',
+  revenue: 'Tổng doanh thu',
+  review: 'Kết quả kiểm tra',
+  payment: 'Tình trạng thu tiền',
+  paidAmount: 'Số tiền đã thu',
+  paidDate: 'Ngày thu',
+  paymentRef: 'Mã giao dịch ngân hàng',
+  note: 'Ghi chú kế toán'
+};
+// Tên cột cũ vẫn đọc được khi tải lên file xuất trước khi đổi tên
+export const IMPORT_HEADER_ALIASES = {
+  paymentRef: ['Số chứng từ']
+};
+const INPUT_TYPES =['review', 'payment', 'paidAmount', 'paidDate', 'paymentRef', 'reviewNote'];
 
 const STATUS_LABELS = {
   DELIVERED: 'Đã giao hàng',
@@ -77,6 +95,15 @@ export const buildDeliveredReportFilename = (range) => {
     : 'NEXLOG_DonDaGiao_ToanBo.xlsx';
 };
 
+// Kết quả kế toán đã xác nhận lần trước — điền sẵn để kế toán chỉ cần bổ sung
+const REVIEW_LABEL_BY_CODE = { MATCHED: 'Đã khớp', MISMATCH: 'Sai lệch', NEED_INFO: 'Cần bổ sung' };
+const PAYMENT_LABEL_BY_CODE = { PAID: 'Đã thu đủ', PARTIAL: 'Thu một phần', UNPAID: 'Chưa thu' };
+const dayToExcelDate = (ymd) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+};
+const prevAccounting = (o) => o.accounting || {};
+
 const fmtNow = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 
 /** Lưu ý cho kế toán ở từng đơn (điểm cần xem kỹ khi đối chiếu). */
@@ -87,7 +114,11 @@ export const orderReviewNotes = (o) =>
     toNumber(o.agreed_price) <= 0 ? 'Chưa có giá thỏa thuận' : null,
     toNumber(o.approved_compensation) > 0 ? 'Có bồi thường đã duyệt' : null,
     toNumber(o.on_behalf_total) > 0 ? 'Có khoản thu / chi hộ' : null,
-    o.vendor_name ? 'Thuê nhà xe ngoài' : null
+    o.vendor_name ? 'Thuê nhà xe ngoài' : null,
+    o.accounting?.status === 'ACCEPTED'
+      ? `Kế toán đã nghiệm thu${o.accounting.accepted_at ? ` ngày ${formatVnDay(String(o.accounting.accepted_at).slice(0, 10))}` : ''}, chờ thu tiền`
+      : null,
+    o.accounting?.status === 'ISSUE' ? 'Lần trước kế toán báo sai lệch / cần bổ sung' : null
   ].filter(Boolean);
 
 const cargoSummary = (o) =>
@@ -145,7 +176,7 @@ const styleBody = (row, index, colCount) => {
 // ---------------------------------------------------------------------------
 // Sheet "Chi tiết đơn hàng" — dựng trước để sheet Tổng hợp tham chiếu công thức
 // ---------------------------------------------------------------------------
-const DETAIL_SHEET = 'Chi tiết đơn hàng';
+export const DETAIL_SHEET = 'Chi tiết đơn hàng';
 
 // [nhóm, tiêu đề, độ rộng, hàm lấy giá trị, kiểu]
 // kiểu: text | wrap | center | date | datetime | money | kg | int | km
@@ -195,9 +226,14 @@ const DETAIL_COLUMNS = [
   ['Giá trị đơn hàng (VNĐ)', 'Thu / chi hộ', 13, (o) => toNumber(o.on_behalf_total), 'money', true, 'ON_BEHALF'],
   ['Giá trị đơn hàng (VNĐ)', 'Bồi thường đã duyệt', 14, (o) => toNumber(o.approved_compensation), 'money', true, 'COMPENSATION'],
 
-  ['Kiểm duyệt', 'Lưu ý của hệ thống', 30, (o) => orderReviewNotes(o).join('\n'), 'note'],
-  ['Kiểm duyệt', 'Kết quả kiểm tra', 14, () => null, 'review'],
-  ['Kiểm duyệt', 'Ghi chú kế toán', 30, () => null, 'reviewNote']
+  ['Lưu ý', 'Lưu ý của hệ thống', 30, (o) => orderReviewNotes(o).join('\n'), 'note'],
+
+  [REVIEW_GROUP, IMPORT_HEADERS.review, 14, (o) => REVIEW_LABEL_BY_CODE[prevAccounting(o).review_result] || null, 'review'],
+  [REVIEW_GROUP, IMPORT_HEADERS.payment, 15, (o) => PAYMENT_LABEL_BY_CODE[prevAccounting(o).payment_status] || null, 'payment'],
+  [REVIEW_GROUP, IMPORT_HEADERS.paidAmount, 15, (o) => prevAccounting(o).paid_amount ?? null, 'paidAmount'],
+  [REVIEW_GROUP, IMPORT_HEADERS.paidDate, 12, (o) => dayToExcelDate(prevAccounting(o).paid_date), 'paidDate'],
+  [REVIEW_GROUP, IMPORT_HEADERS.paymentRef, 16, (o) => prevAccounting(o).payment_ref || null, 'paymentRef'],
+  [REVIEW_GROUP, IMPORT_HEADERS.note, 30, (o) => prevAccounting(o).accountant_note || null, 'reviewNote']
 ];
 
 const colLetter = (ws, idx) => ws.getColumn(idx).letter;
@@ -225,7 +261,7 @@ const buildDetailSheet = (wb, ctx) => {
       if (c > start) ws.mergeCells(groupRow, start, groupRow, c);
       const cell = ws.getCell(groupRow, start);
       cell.value = group.toUpperCase();
-      const isReview = group === 'Kiểm duyệt';
+      const isReview = group === REVIEW_GROUP;
       const isMoney = group.startsWith('Giá trị');
       for (let k = start; k <= c; k += 1) {
         const gc = ws.getCell(groupRow, k);
@@ -246,7 +282,7 @@ const buildDetailSheet = (wb, ctx) => {
   ws.getRow(r).height = 34;
   // Cột kế toán nhập: tiêu đề màu cam để nổi bật
   DETAIL_COLUMNS.forEach(([group], idx) => {
-    if (group === 'Kiểm duyệt') ws.getCell(r, idx + 1).fill = fill(REVIEW_HEAD);
+    if (group === REVIEW_GROUP) ws.getCell(r, idx + 1).fill = fill(REVIEW_HEAD);
     if (group.startsWith('Giá trị')) ws.getCell(r, idx + 1).fill = fill('FF047857');
   });
   r += 1;
@@ -303,30 +339,79 @@ const buildDetailSheet = (wb, ctx) => {
       row.getCell(noteCol).fill = fill(COLORS.warnFill);
     }
     DETAIL_COLUMNS.forEach(([, , , , type], idx) => {
-      if (type === 'review' || type === 'reviewNote') {
-        const cell = row.getCell(idx + 1);
-        cell.fill = fill(REVIEW_FILL);
-        cell.alignment = { vertical: 'middle', horizontal: type === 'review' ? 'center' : 'left', wrapText: true };
-        cell.protection = { locked: false };
-      }
+      if (!INPUT_TYPES.includes(type)) return;
+      const cell = row.getCell(idx + 1);
+      cell.fill = fill(REVIEW_FILL);
+      const centered = ['review', 'payment', 'paidDate'].includes(type);
+      cell.alignment = { vertical: 'middle', horizontal: type === 'paidAmount' ? 'right' : centered ? 'center' : 'left', wrapText: true };
+      if (type === 'paidAmount') cell.numFmt = MONEY_FMT;
+      if (type === 'paidDate') cell.numFmt = DATE_FMT;
+      cell.protection = { locked: false };
     });
     fitRow(ws, row, wrapCols);
     r += 1;
   });
   const lastData = r - 1;
 
-  // Danh sách chọn cho cột "Kết quả kiểm tra"
-  const reviewCol = DETAIL_COLUMNS.findIndex((c) => c[4] === 'review') + 1;
+  // Danh sách chọn / ràng buộc cho các ô kế toán điền
+  const colOf = (type) => DETAIL_COLUMNS.findIndex((c) => c[4] === type) + 1;
+  const reviewCol = colOf('review');
+  const paymentCol = colOf('payment');
+  const paidAmountCol = colOf('paidAmount');
+  const paidDateCol = colOf('paidDate');
+  const paymentRefCol = colOf('paymentRef');
+  const listRule = (options) => ({
+    type: 'list',
+    allowBlank: true,
+    formulae: [`"${options.join(',')}"`],
+    showErrorMessage: true,
+    errorTitle: 'Giá trị không hợp lệ',
+    error: `Chọn một trong: ${options.join(', ')}`
+  });
   for (let rr = firstData; rr <= lastData; rr += 1) {
-    ws.getCell(rr, reviewCol).dataValidation = {
-      type: 'list',
+    ws.getCell(rr, reviewCol).dataValidation = listRule(REVIEW_OPTIONS);
+    ws.getCell(rr, paymentCol).dataValidation = listRule(PAYMENT_OPTIONS);
+    ws.getCell(rr, paidAmountCol).dataValidation = {
+      type: 'decimal',
+      operator: 'greaterThanOrEqual',
       allowBlank: true,
-      formulae: [`"${REVIEW_OPTIONS.join(',')}"`],
+      formulae: [0],
       showErrorMessage: true,
-      errorTitle: 'Giá trị không hợp lệ',
-      error: `Chọn một trong: ${REVIEW_OPTIONS.join(', ')}`
+      errorTitle: 'Số tiền không hợp lệ',
+      error: 'Nhập số tiền đã thu (số, không âm).'
+    };
+    ws.getCell(rr, paidDateCol).dataValidation = {
+      type: 'date',
+      operator: 'greaterThan',
+      allowBlank: true,
+      formulae: [new Date(Date.UTC(2020, 0, 1))],
+      showErrorMessage: true,
+      errorTitle: 'Ngày không hợp lệ',
+      error: 'Nhập ngày thu tiền dạng ngày/tháng/năm.'
+    };
+    // Gợi ý hiện ra khi kế toán chọn ô (không giới hạn giá trị, chỉ tối đa 100 ký tự)
+    ws.getCell(rr, paymentRefCol).dataValidation = {
+      type: 'textLength',
+      operator: 'lessThanOrEqual',
+      allowBlank: true,
+      formulae: [100],
+      showInputMessage: true,
+      promptTitle: 'Mã giao dịch ngân hàng',
+      prompt: 'Số tham chiếu trên sao kê hoặc giấy báo có của khoản tiền khách chuyển.',
+      showErrorMessage: true,
+      errorTitle: 'Quá dài',
+      error: 'Tối đa 100 ký tự.'
     };
   }
+  const paymentRef = `${colLetter(ws, paymentCol)}${firstData}:${colLetter(ws, paymentCol)}${lastData}`;
+  ws.addConditionalFormatting({
+    ref: paymentRef,
+    rules: [
+      { type: 'containsText', operator: 'containsText', text: 'Đã thu đủ', style: { font: { color: { argb: COLORS.goodText }, bold: true }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: COLORS.goodFill } } } },
+      { type: 'containsText', operator: 'containsText', text: 'Thu một phần', style: { font: { color: { argb: COLORS.warnText }, bold: true }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: COLORS.warnFill } } } },
+      { type: 'containsText', operator: 'containsText', text: 'Chưa thu', style: { font: { color: { argb: COLORS.badText }, bold: true }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: COLORS.badFill } } } }
+    ]
+  });
   const reviewRef = `${colLetter(ws, reviewCol)}${firstData}:${colLetter(ws, reviewCol)}${lastData}`;
   ws.addConditionalFormatting({
     ref: reviewRef,
@@ -365,7 +450,9 @@ const buildDetailSheet = (wb, ctx) => {
   addNotes(ws, r, [
     'Dòng tổng dùng hàm SUBTOTAL: khi lọc bằng nút ▼ ở tiêu đề, tổng chỉ cộng các dòng đang hiển thị.',
     'Tổng doanh thu = Giá thỏa thuận + Phụ phí đã xác nhận (công thức). Khoản thu / chi hộ không tính vào doanh thu; bồi thường đã duyệt chỉ để tham khảo, chưa trừ vào doanh thu.',
-    'Cột "Kết quả kiểm tra" và "Ghi chú kế toán" (nền vàng) dành cho kế toán điền khi đối chiếu.'
+    'Các cột nền vàng dành cho kế toán: "Kết quả kiểm tra" (Đã khớp / Sai lệch / Cần bổ sung), "Tình trạng thu tiền" (Đã thu đủ / Thu một phần / Chưa thu), số tiền, ngày thu, mã giao dịch ngân hàng (số tham chiếu trên sao kê / giấy báo có) và ghi chú.',
+    'Kế toán gửi lại đúng file này cho quản lý: không đổi tên sheet, không xóa / sửa cột "Mã đơn" và các cột số tiền. Quản lý tải file lên hệ thống để ghi nhận đơn đã nghiệm thu / đã thu tiền.',
+    'Ô đã có sẵn giá trị là kết quả kế toán xác nhận lần trước. Ô để trống được hiểu là chưa có thông tin, hệ thống giữ nguyên dữ liệu đang có.'
   ], 12);
   setupPrint(ws, { repeatRows: `${groupRow}:${headerRowNum}`, a3: true });
   return { ws, firstData, lastData, totalRow };
@@ -521,7 +608,8 @@ const buildSummarySheet = (wb, ctx, detail) => {
     'Phụ phí chỉ tính khoản đã được điều phối viên xác nhận; chi tiết từng khoản ở sheet "Phụ phí". Số tiền chưa gồm thuế GTGT.',
     flagged > 0
       ? `Có ${flagged} đơn cần lưu ý khi đối chiếu (xem cột "Lưu ý của hệ thống" ở sheet "${DETAIL_SHEET}").`
-      : 'Không có đơn nào cần lưu ý đặc biệt.'
+      : 'Không có đơn nào cần lưu ý đặc biệt.',
+    `Kế toán điền kết quả đối chiếu và tình trạng thu tiền của từng đơn ở các cột nền vàng trong sheet "${DETAIL_SHEET}", rồi gửi lại đúng file này cho quản lý.`
   ], LAST);
 
   // --- Ký duyệt ---

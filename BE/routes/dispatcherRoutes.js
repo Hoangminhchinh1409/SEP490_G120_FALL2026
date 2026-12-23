@@ -76,6 +76,9 @@ router.get('/claims', claimRead, incidentController.getClaims);
 router.get('/claims/:id', claimRead, incidentController.getClaimById);
 router.post('/claims', requireDispatcherOrAdmin, incidentController.createDispatcherClaim);
 router.post('/claims/:id/record-call', requireDispatcherOrAdmin, incidentController.recordDispatcherClaimCall);
+router.post('/claims/:id/documents', requireDispatcherOrAdmin, incidentController.supplementDispatcherClaim);
+router.post('/claims/:id/supplement', requireDispatcherOrAdmin, incidentController.supplementDispatcherClaim);
+router.post('/claims/:id/attachments', requireDispatcherOrAdmin, incidentController.supplementDispatcherClaim);
 router.get('/approvals', claimRead, incidentController.getApprovals);
 
 // 6. Dashboard Stats

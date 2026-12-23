@@ -95,7 +95,7 @@ export default function Footer({
         <div className="max-w-[1600px] mx-auto px-6 py-3.5 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-2 flex-wrap justify-center md:justify-start">
             <img
-              src="/logo-icon.png"
+              src="/logo-icon.webp"
               alt="Logo NEXLOG"
               className="w-5 h-5 object-contain shrink-0"
             />
@@ -203,12 +203,12 @@ export default function Footer({
                 className="inline-flex items-center gap-2.5 bg-white px-3.5 py-2 rounded-xl shadow-md"
               >
                 <img
-                  src="/logo-icon.png"
+                  src="/logo-icon.webp"
                   alt="Logo NEXLOG"
                   className="w-8 h-8 object-contain"
                 />
                 <img
-                  src="/logo-text.png"
+                  src="/logo-text.webp"
                   alt="NEXLOG"
                   className="h-6 w-auto object-contain"
                 />

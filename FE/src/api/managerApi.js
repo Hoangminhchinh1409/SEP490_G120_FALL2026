@@ -109,13 +109,14 @@ export const managerApi = {
   },
 
   // Dữ liệu báo cáo đơn đã giao thành công (xuất Excel cho kế toán). from/to: "YYYY-MM-DD"
-  getDeliveredOrdersReport: async ({ from, to, dispatcherId } = {}) => {
+  getDeliveredOrdersReport: async ({ from, to, dispatcherId, unpaidOnly = false } = {}) => {
     const params = new URLSearchParams();
     if (from && to) {
       params.set('from', from);
       params.set('to', to);
     }
     if (dispatcherId) params.set('dispatcher_id', String(dispatcherId));
+    if (unpaidOnly) params.set('unpaid_only', '1');
     const qs = params.toString();
     try {
       return await fetchWithAuth(`/manager/orders/delivered-report${qs ? `?${qs}` : ''}`);
@@ -124,6 +125,13 @@ export const managerApi = {
       throw error;
     }
   },
+
+  // File kế toán gửi lại: đọc thử (không ghi) và ghi nhận nghiệm thu / thu tiền vào từng đơn
+  previewAccountingFile: async (rows) =>
+    fetchWithAuth('/manager/orders/accounting-file/preview', { method: 'POST', body: JSON.stringify({ rows }) }),
+
+  applyAccountingFile: async (payload) =>
+    fetchWithAuth('/manager/orders/accounting-file/apply', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Xem chi tiết đơn hàng chỉ đọc
   getOrderDetail: async (orderId) => {
@@ -398,7 +406,46 @@ export const managerApi = {
       });
       return data;
     } catch (error) {
-      console.error('managerApi.toggleStaffAccountStatus Error:', error);
+      if (!error?.status || error.status >= 500) {
+        console.error('managerApi.toggleStaffAccountStatus Error:', error);
+      }
+      throw error;
+    }
+  },
+
+  getStaffAccountLockCheck: async (id) => {
+    try {
+      return await fetchWithAuth(`/manager/accounts/${id}/lock-check`);
+    } catch (error) {
+      console.error('managerApi.getStaffAccountLockCheck Error:', error);
+      throw error;
+    }
+  },
+
+  reassignStaffDispatcherOrders: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/accounts/${id}/reassign-orders`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) {
+        console.error('managerApi.reassignStaffDispatcherOrders Error:', error);
+      }
+      throw error;
+    }
+  },
+
+  reassignStaffDriverTrip: async (id, payload) => {
+    try {
+      return await fetchWithAuth(`/manager/accounts/${id}/reassign-trip-driver`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      if (!error?.status || error.status >= 500) {
+        console.error('managerApi.reassignStaffDriverTrip Error:', error);
+      }
       throw error;
     }
   },

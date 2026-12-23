@@ -50,11 +50,36 @@ const runWithShortTtlCache = async (cacheMap, inflightMap, key, fetcher, forceRe
   return promise;
 };
 
+const TRANSIENT_DB_ERROR_CODES = new Set(['P1001', 'P1017', 'P2024']);
+
+const isTransientDbError = (err) => {
+  if (!err) return false;
+  if (TRANSIENT_DB_ERROR_CODES.has(err.code)) return true;
+  const msg = String(err.message || '');
+  return (
+    msg.includes("Can't reach database server") ||
+    msg.includes('Server has closed the connection') ||
+    msg.includes('Timed out fetching a new connection')
+  );
+};
+
+const withTransientDbRetry = async (fn, retries = 1, delayMs = 300) => {
+  try {
+    return await fn();
+  } catch (err) {
+    if (retries > 0 && isTransientDbError(err)) {
+      await new Promise((r) => setTimeout(r, delayMs));
+      return withTransientDbRetry(fn, retries - 1, delayMs * 2);
+    }
+    throw err;
+  }
+};
+
 const getOverviewForPeriod = (period, refresh) => runWithShortTtlCache(
   overviewCache,
   overviewInflight,
   String(period),
-  () => getPerformanceOverview(period),
+  () => withTransientDbRetry(() => getPerformanceOverview(period)),
   refresh
 );
 
@@ -63,13 +88,12 @@ const getPerformanceOverviewCached = async (periodStr = getCurrentPeriodGMT7(), 
   const refresh = Boolean(options?.refresh);
   const previousPeriod = getPreviousMonthPeriod(effectivePeriod);
 
-  const [current, previous] = await Promise.all([
-    getOverviewForPeriod(effectivePeriod, refresh),
-    // Kỳ trước chỉ dùng để so sánh: lỗi ở đây không được làm hỏng dashboard kỳ hiện tại
-    previousPeriod
-      ? getOverviewForPeriod(previousPeriod, false).catch(() => null)
-      : Promise.resolve(null)
-  ]);
+  // Chạy kỳ hiện tại trước rồi mới tải kỳ trước để tránh nhân đôi số kết nối DB đồng thời lên Supabase pooler
+  const current = await getOverviewForPeriod(effectivePeriod, refresh);
+  // Kỳ trước chỉ dùng để so sánh: lỗi ở đây không được làm hỏng dashboard kỳ hiện tại
+  const previous = previousPeriod
+    ? await getOverviewForPeriod(previousPeriod, false).catch(() => null)
+    : null;
 
   return {
     ...current,
@@ -84,7 +108,7 @@ const getDriverPerformanceCached = (periodStr = 'ALL', options = {}) => {
     driverPerfCache,
     driverPerfInflight,
     cacheKey,
-    () => getDriverPerformance(periodStr),
+    () => withTransientDbRetry(() => getDriverPerformance(periodStr)),
     Boolean(options?.refresh)
   );
 };

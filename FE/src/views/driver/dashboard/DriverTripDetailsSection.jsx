@@ -25,6 +25,7 @@ export default function DriverTripDetailsSection({
   message,
   onOpenDocs,
   onOpenLoadPlan,
+  onGpsSynced,
 }) {
   return (
     <>
@@ -224,7 +225,7 @@ export default function DriverTripDetailsSection({
       </div>
 
       <div className="mb-4">
-        <DriverDeviceGpsCard trip={trip} message={message} />
+        <DriverDeviceGpsCard trip={trip} message={message} onGpsSynced={onGpsSynced} />
       </div>
     </>
   );

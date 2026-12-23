@@ -1,4 +1,5 @@
 const driverService = require("../../services/driverService");
+const driverTripModel = require("../../models/driver/driverTripModel");
 
 // ==========================================
 // 1. PROFILE & TRIPS
@@ -280,6 +281,136 @@ const submitLeaveRequest = async (req, res) => {
 };
 
 const prisma = require("../../config/prisma");
+const liveGpsStore = require("../../services/trip/liveGpsStore");
+
+const GPS_MAX_ACCURACY_METERS = 200;
+const GPS_MAX_IMPLIED_SPEED_KMH = 180;
+
+const haversineMeters = (lat1, lng1, lat2, lng2) => {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const isValidGpsCoord = (rawLat, rawLng) => {
+  if (
+    rawLat === null ||
+    rawLat === undefined ||
+    rawLat === "" ||
+    typeof rawLat === "boolean" ||
+    rawLng === null ||
+    rawLng === undefined ||
+    rawLng === "" ||
+    typeof rawLng === "boolean"
+  ) {
+    return false;
+  }
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return false;
+  }
+  // Từ chối tọa độ mặc định (0, 0) - Null Island
+  if (lat === 0 && lng === 0) {
+    return false;
+  }
+  return true;
+};
+
+const resolveDriverActiveTripForGps = async (userId, rawTripId) => {
+  const includeTruck = {
+    trip_trucks: {
+      where: { released_time: null },
+      include: {
+        trucks: {
+          select: { id: true, plate_number: true, last_located_at: true },
+        },
+      },
+      take: 1,
+    },
+  };
+
+  const driverRow = userId
+    ? await prisma.driver_profiles.findUnique({
+        where: { user_account_id: BigInt(Number(userId)) },
+        select: { id: true },
+      })
+    : null;
+
+  let trip = null;
+  if (rawTripId !== null && rawTripId !== undefined && String(rawTripId).trim() !== "") {
+    if (!/^\d+$/.test(String(rawTripId).trim())) {
+      const err = new Error("Mã chuyến xe (trip_id) không hợp lệ.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const targetTripId = BigInt(String(rawTripId).trim());
+    // ValDeviceGPS: Bắt buộc kiểm tra chuyến thuộc tài xế đang đăng nhập, không cho ghi GPS vào chuyến người khác
+    if (!driverRow) {
+      const err = new Error("Không tìm thấy hồ sơ tài xế hợp lệ.");
+      err.statusCode = 403;
+      throw err;
+    }
+    trip = await prisma.trips.findFirst({
+      where: {
+        id: targetTripId,
+        trip_drivers: {
+          some: {
+            driver_id: driverRow.id,
+            released_time: null,
+          },
+        },
+      },
+      include: includeTruck,
+    });
+    if (!trip) {
+      const err = new Error("Bạn không có quyền cập nhật GPS cho chuyến xe này.");
+      err.statusCode = 403;
+      throw err;
+    }
+    return trip;
+  }
+
+  if (driverRow) {
+    const candidateTrips = await prisma.trips.findMany({
+      where: {
+        trip_drivers: {
+          some: {
+            driver_id: driverRow.id,
+            released_time: null,
+          },
+        },
+        status: { notIn: ["Completed", "Cancelled", "CLOSED"] },
+      },
+      orderBy: { updated_at: "desc" },
+      include: includeTruck,
+    });
+    trip =
+      candidateTrips.find((t) =>
+        ["IN_PROGRESS", "IN_TRANSIT", "LOADING_STARTED", "LOADING_DONE"].includes(
+          String(t.status || "")
+            .trim()
+            .toUpperCase()
+            .replace(/\s+/g, "_"),
+        ),
+      ) ||
+      candidateTrips[0] ||
+      null;
+  }
+  return trip;
+};
 
 const updateDeviceGps = async (req, res) => {
   try {
@@ -294,74 +425,44 @@ const updateDeviceGps = async (req, res) => {
       trip_id = null,
     } = req.body || {};
 
-    const lat = Number(latitude);
-    const lng = Number(longitude);
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
-    ) {
+    if (!isValidGpsCoord(latitude, longitude)) {
       return res.status(400).json({
         message: "Tọa độ GPS không hợp lệ (latitude/longitude).",
       });
     }
+    const lat = Number(latitude);
+    const lng = Number(longitude);
 
-    const recordedTime = timestamp ? new Date(timestamp) : new Date();
+    const serverNow = new Date();
+    const recordedTime = timestamp ? new Date(timestamp) : serverNow;
     const validTime = Number.isNaN(recordedTime.getTime())
-      ? new Date()
+      ? serverNow
       : recordedTime;
+    // Dùng thời điểm máy chủ nhận gói live để không bị rớt cập nhật nếu đồng hồ điện thoại/laptop chậm hơn server vài giây
+    const effectiveLocatedAt =
+      validTime.getTime() > serverNow.getTime() + 5000 ? serverNow : serverNow;
 
-    // 1. Tìm chuyến xe hiện tại của tài xế (ưu tiên trip_id truyền lên, nếu không lấy chuyến đang hoạt động gần nhất)
-    let trip = null;
-    const includeTruck = {
-      trip_trucks: {
-        where: { released_time: null },
-        include: { trucks: { select: { id: true, plate_number: true } } },
-        take: 1,
-      },
-    };
-
-    if (trip_id && /^\d+$/.test(String(trip_id).trim())) {
-      trip = await prisma.trips.findFirst({
-        where: { id: BigInt(String(trip_id).trim()) },
-        include: includeTruck,
-      });
-    }
-
-    if (!trip && req.user?.id) {
-      const driverRow = await prisma.driver_profiles.findUnique({
-        where: { user_account_id: BigInt(Number(req.user.id)) },
-        select: { id: true },
-      });
-
-      if (driverRow) {
-        trip = await prisma.trips.findFirst({
-          where: {
-            trip_drivers: {
-              some: {
-                driver_id: driverRow.id,
-                released_time: null,
-              },
-            },
-            status: { notIn: ["Completed", "Cancelled", "CLOSED"] },
-          },
-          orderBy: { updated_at: "desc" },
-          include: includeTruck,
-        });
-      }
-    }
-
+    const trip = await resolveDriverActiveTripForGps(req.user?.id, trip_id);
     const tripId = trip?.id ? Number(trip.id) : null;
     const tripCode = trip?.trip_code || null;
+    const truckObj = trip?.trip_trucks?.[0]?.trucks || null;
     const truckId = trip?.trip_trucks?.[0]?.truck_id
       ? Number(trip.trip_trucks[0].truck_id)
       : null;
-    const truckPlate = trip?.trip_trucks?.[0]?.trucks?.plate_number || null;
+    const truckPlate = truckObj?.plate_number || null;
 
-    // 2. Lưu điểm GPS thực vào trip_track_points và cập nhật vị trí xe trucks để bản đồ Điều phối hiển thị ngay
+    liveGpsStore.recordLiveGps({
+      tripId,
+      truckId,
+      latitude: lat,
+      longitude: lng,
+      speedMs: speed,
+      heading,
+      accuracy,
+      timestamp: effectiveLocatedAt.toISOString(),
+    });
+
+    // 2. Lưu điểm GPS thực vào trip_track_points và cập nhật vị trí xe trucks
     const dbOps = [];
     if (tripId) {
       dbOps.push(
@@ -370,7 +471,7 @@ const updateDeviceGps = async (req, res) => {
             trip_id: BigInt(tripId),
             latitude: lat,
             longitude: lng,
-            recorded_time: validTime,
+            recorded_time: effectiveLocatedAt,
           },
         }),
       );
@@ -382,14 +483,41 @@ const updateDeviceGps = async (req, res) => {
           data: {
             last_lat: lat,
             last_lng: lng,
-            last_located_at: validTime,
-            updated_at: new Date(),
+            last_located_at: effectiveLocatedAt,
+            updated_at: serverNow,
           },
         }),
       );
     }
     if (dbOps.length > 0) {
       await Promise.all(dbOps);
+    }
+
+    // 3. Tính lại số giờ lái tức thời từ GPS để trả về cho Driver PWA & cập nhật trips.actual_duration
+    let drivingHours = null;
+    try {
+      const driverProfile = req.user?.id
+        ? await driverTripModel.getDriverProfileByUserId(req.user.id)
+        : null;
+      if (driverProfile?.id) {
+        drivingHours = await driverTripModel.getDriverDrivingTimeStats(driverProfile.id);
+        if (tripId && drivingHours?.continuous_minutes_driven > 0) {
+          await prisma.trips
+            .update({
+              where: { id: BigInt(tripId) },
+              data: {
+                actual_duration: Math.max(
+                  Number(trip?.actual_duration || 0),
+                  drivingHours.continuous_minutes_driven
+                ),
+                updated_at: serverNow,
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (dhErr) {
+      console.warn("updateDeviceGps drivingHours calc warning:", dhErr.message);
     }
 
     return res.json({
@@ -399,6 +527,7 @@ const updateDeviceGps = async (req, res) => {
       trip_code: tripCode,
       truck_id: truckId,
       truck_plate: truckPlate,
+      drivingHours,
       gps: {
         latitude: lat,
         longitude: lng,
@@ -414,6 +543,163 @@ const updateDeviceGps = async (req, res) => {
     return res
       .status(error.statusCode || 500)
       .json({ message: error.message || "Lỗi cập nhật GPS thiết bị" });
+  }
+};
+
+// 5c. Đồng bộ hàng loạt tọa độ GPS ngoại tuyến (sau khi xe đi qua hầm/vùng mất sóng có lại mạng)
+const updateDeviceGpsBatch = async (req, res) => {
+  try {
+    const { trip_id = null, points = [] } = req.body || {};
+    if (!Array.isArray(points) || points.length === 0) {
+      return res.json({ success: true, synced_count: 0, skipped_count: 0 });
+    }
+
+    const capped = points.slice(0, 250);
+    const parsed = [];
+    for (const raw of capped) {
+      if (!isValidGpsCoord(raw?.latitude, raw?.longitude)) {
+        continue;
+      }
+      const lat = Number(raw?.latitude);
+      const lng = Number(raw?.longitude);
+      const acc = raw?.accuracy !== null && raw?.accuracy !== undefined ? Number(raw.accuracy) : null;
+      // Lọc điểm nhiễu GPS nặng khi vừa thoát hầm
+      if (acc !== null && Number.isFinite(acc) && acc > GPS_MAX_ACCURACY_METERS) {
+        continue;
+      }
+      const ts = raw?.timestamp ? new Date(raw.timestamp) : new Date();
+      const validTime = Number.isNaN(ts.getTime()) ? new Date() : ts;
+      parsed.push({
+        latitude: lat,
+        longitude: lng,
+        recorded_time: validTime,
+      });
+    }
+
+    parsed.sort((a, b) => a.recorded_time.getTime() - b.recorded_time.getTime());
+
+    // Lọc GPS jump (tốc độ suy luận > 180 km/h trên khoảng nhảy > 1 km) & trùng timestamp
+    const cleanPoints = [];
+    for (const pt of parsed) {
+      const prev = cleanPoints[cleanPoints.length - 1];
+      if (prev) {
+        const dtSec = (pt.recorded_time.getTime() - prev.recorded_time.getTime()) / 1000;
+        if (dtSec <= 0) continue;
+        const distM = haversineMeters(prev.latitude, prev.longitude, pt.latitude, pt.longitude);
+        const speedKmh = (distM / 1000) / (dtSec / 3600);
+        if (distM > 1000 && speedKmh > GPS_MAX_IMPLIED_SPEED_KMH) {
+          continue;
+        }
+      }
+      cleanPoints.push(pt);
+    }
+
+    if (cleanPoints.length === 0) {
+      return res.json({
+        success: true,
+        synced_count: 0,
+        skipped_count: capped.length,
+        message: "Các điểm GPS ngoại tuyến bị nhiễu và đã được lọc bỏ.",
+      });
+    }
+
+    const trip = await resolveDriverActiveTripForGps(req.user?.id, trip_id);
+    const tripId = trip?.id ? Number(trip.id) : null;
+    const tripCode = trip?.trip_code || null;
+    const truckObj = trip?.trip_trucks?.[0]?.trucks || null;
+    const truckId = trip?.trip_trucks?.[0]?.truck_id
+      ? Number(trip.trip_trucks[0].truck_id)
+      : null;
+    const truckPlate = truckObj?.plate_number || null;
+
+    const latestPoint = cleanPoints[cleanPoints.length - 1];
+    liveGpsStore.recordLiveGps({
+      tripId,
+      truckId,
+      latitude: latestPoint.latitude,
+      longitude: latestPoint.longitude,
+      timestamp: latestPoint.recorded_time.toISOString(),
+    });
+    const dbOps = [];
+    if (tripId) {
+      dbOps.push(
+        prisma.trip_track_points.createMany({
+          data: cleanPoints.map((pt) => ({
+            trip_id: BigInt(tripId),
+            latitude: pt.latitude,
+            longitude: pt.longitude,
+            recorded_time: pt.recorded_time,
+          })),
+        }),
+      );
+    }
+    const existingLocatedAt = truckObj?.last_located_at
+      ? new Date(truckObj.last_located_at).getTime()
+      : 0;
+    if (truckId && latestPoint.recorded_time.getTime() >= existingLocatedAt) {
+      dbOps.push(
+        prisma.trucks.update({
+          where: { id: BigInt(truckId) },
+          data: {
+            last_lat: latestPoint.latitude,
+            last_lng: latestPoint.longitude,
+            last_located_at: latestPoint.recorded_time,
+            updated_at: new Date(),
+          },
+        }),
+      );
+    }
+    if (dbOps.length > 0) {
+      await Promise.all(dbOps);
+    }
+
+    let drivingHours = null;
+    try {
+      const driverProfile = req.user?.id
+        ? await driverTripModel.getDriverProfileByUserId(req.user.id)
+        : null;
+      if (driverProfile?.id) {
+        drivingHours = await driverTripModel.getDriverDrivingTimeStats(driverProfile.id);
+        if (tripId && drivingHours?.continuous_minutes_driven > 0) {
+          await prisma.trips
+            .update({
+              where: { id: BigInt(tripId) },
+              data: {
+                actual_duration: Math.max(
+                  Number(trip?.actual_duration || 0),
+                  drivingHours.continuous_minutes_driven
+                ),
+                updated_at: new Date(),
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (dhErr) {
+      console.warn("updateDeviceGpsBatch drivingHours calc warning:", dhErr.message);
+    }
+
+    return res.json({
+      success: true,
+      synced_to_map: Boolean(truckId || tripId),
+      synced_count: cleanPoints.length,
+      skipped_count: capped.length - cleanPoints.length,
+      trip_id: tripId,
+      trip_code: tripCode,
+      truck_id: truckId,
+      truck_plate: truckPlate,
+      drivingHours,
+      latest_gps: {
+        latitude: latestPoint.latitude,
+        longitude: latestPoint.longitude,
+        timestamp: latestPoint.recorded_time.toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("updateDeviceGpsBatch error:", error);
+    return res
+      .status(error.statusCode || 500)
+      .json({ message: error.message || "Lỗi đồng bộ GPS ngoại tuyến" });
   }
 };
 
@@ -442,5 +728,6 @@ module.exports = {
   syncOffline,
   getSyncLogDetail,
   updateDeviceGps,
+  updateDeviceGpsBatch,
 };
 

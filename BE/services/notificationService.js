@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const { serializePrisma } = require('../utils/prismaHelper');
+const { stripInternalTags } = require('../utils/notificationText');
 
 const getUserNotifications = async (userId, { limit = 40 } = {}) => {
   const bigUserId = BigInt(Number(userId));
@@ -15,7 +16,7 @@ const getUserNotifications = async (userId, { limit = 40 } = {}) => {
   ]);
 
   return {
-    notifications: serializePrisma(rows) || [],
+    notifications: (serializePrisma(rows) || []).map((n) => ({ ...n, message: stripInternalTags(n.message) })),
     unreadCount,
   };
 };

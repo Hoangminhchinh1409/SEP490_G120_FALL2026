@@ -1,3 +1,5 @@
+const { describeAccounting } = require("../../services/oversight/accountingConfirmationService");
+const { orderAmounts } = require("../../services/oversight/deliveredOrdersReportService");
 const prisma = require("../../config/prisma");
 const jwt = require("jsonwebtoken");
 const {
@@ -63,6 +65,7 @@ const getAllOrders = async (req, res) => {
       const baseSelect = `
         SELECT
           o.*,
+          (SELECT v.company_name FROM vendors v WHERE v.id = o.vendor_id) AS vendor_company_name,
           CASE WHEN c.id IS NOT NULL THEN json_build_object(
             'id', c.id,
             'company_name', c.company_name,
@@ -419,6 +422,7 @@ const getAllOrders = async (req, res) => {
                   c.height_cm !== null && c.height_cm !== undefined
                     ? parseFloat(c.height_cm)
                     : null,
+                stackable: c.stackable !== false,
               }))
             : null;
 
@@ -427,6 +431,8 @@ const getAllOrders = async (req, res) => {
         id: order.id,
         order_id: order.order_code,
         order_code: order.order_code,
+        // FE dùng để bỏ qua bản đơn cũ (polling) khi vừa lưu danh mục chứng từ
+        updated_at: order.updated_at || null,
         customer: order.customer?.company_name || "Khách hàng",
         customer_phone: order.customer?.phone || order.receiver_phone || "",
         customer_email:
@@ -572,6 +578,10 @@ const getAllOrders = async (req, res) => {
             meta.web_workflow?.documents;
           return Array.isArray(docs) && docs.length > 0 ? docs : null;
         })(),
+        // Nhà xe ngoài: màn Điều phối dựa vào đây để giữ khung cập nhật trạng thái sau bước đầu tiên
+        vendor_id: order.vendor_id ? Number(order.vendor_id) : null,
+        vendor_name: order.vendor_company_name || order.vendors?.company_name || null,
+        vendor_tracking_code: order.vendor_tracking_code || null,
         responsible_dispatcher_id: order.responsible_dispatcher_id
           ? Number(order.responsible_dispatcher_id)
           : order.responsible_dispatcher?.id
@@ -600,6 +610,10 @@ const getAllOrders = async (req, res) => {
         invoice_number: meta.invoice_number || null,
         invoice_issued_at: meta.invoice_issued_at || null,
         invoice_data: meta.invoice || null,
+        // Kế toán xác nhận qua file Excel (chỉ có khi quản lý đã ghi nhận)
+        accounting: meta.accounting
+          ? describeAccounting(meta.accounting, orderAmounts(order).revenue_total)
+          : null,
         flight_arrival_date: meta.flight_arrival_date || null,
         flight_arrival_time: meta.flight_arrival_time || null,
         flight_datetime: meta.flight_datetime || null,

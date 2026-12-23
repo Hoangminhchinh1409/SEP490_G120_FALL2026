@@ -199,6 +199,16 @@ const getLeaveRequests = async ({ status = null } = {}) => {
 };
 
 const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = null, force_release = false }) => {
+  const cleanId = String(id ?? '').trim();
+  if (!/^\d+$/.test(cleanId) || Number(cleanId) <= 0) {
+    const err = new Error('Mã đơn xin nghỉ không hợp lệ.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const shouldForceRelease =
+    force_release === true || String(force_release ?? '').trim().toLowerCase() === 'true';
+
   const normDecision = String(decision || '').trim().toUpperCase();
   if (!['APPROVED', 'REJECTED'].includes(normDecision)) {
     const err = new Error('Quyết định không hợp lệ (chỉ chấp nhận APPROVED hoặc REJECTED).');
@@ -206,7 +216,7 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
     throw err;
   }
 
-  const found = await leaveModel.getLeaveRequestById(id);
+  const found = await leaveModel.getLeaveRequestById(cleanId);
   if (!found || !found.raw) {
     const err = new Error('Không tìm thấy đơn báo nghỉ đột xuất này.');
     err.statusCode = 404;
@@ -246,6 +256,9 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
       reviewed_at: nowIso,
     };
     await leaveModel.updateLeaveRequestChanges(current.id, nextChanges);
+    if (typeof leaveModel.restoreDriverShiftsOnDatesOnRejection === 'function') {
+      await leaveModel.restoreDriverShiftsOnDatesOnRejection(current.driver_id, current.leave_dates);
+    }
 
     if (current.driver_user_id) {
       await driverModel.createSystemNotification({
@@ -277,7 +290,7 @@ const decideLeaveRequest = async ({ id, decision, comment = '', reviewerId = nul
   const affectedTripIds = mergedAffectedTrips.map((t) => Number(t.trip_id)).filter(Boolean);
 
   // BR-33 / MSG64: Chặn duyệt nghỉ phép nếu tài xế vẫn còn chuyến chưa chạy trừ khi có chỉ thị giải phóng chuyến (force_release)
-  if (affectedTripIds.length > 0 && !force_release) {
+  if (affectedTripIds.length > 0 && !shouldForceRelease) {
     const tripCodes = mergedAffectedTrips.map((t) => t.trip_code || `#${t.trip_id}`).join(', ');
     const err = new Error(
       `Không thể duyệt đơn nghỉ vì tài xế đang được gán ${affectedTripIds.length} chuyến chưa hoàn thành (${tripCodes}). Vui lòng điều chuyển tài xế khác trước.`,

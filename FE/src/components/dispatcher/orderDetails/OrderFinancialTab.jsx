@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Select, InputNumber, Input, Button, Tag, message, Image } from 'antd';
 import { Plus, CheckCircle, XCircle } from 'lucide-react';
 import { dispatcherApi } from '../../../api/dispatcherApi';
+import AccountingStatusCard from '../../common/accounting/AccountingStatusCard';
+import promptFeeRejectReason from './promptFeeRejectReason';
 
 const { Option } = Select;
 
@@ -24,9 +26,14 @@ export default function OrderFinancialTab({
   const [reviewingId, setReviewingId] = useState(null);
 
   const handleReviewFee = async (feeId, action) => {
+    let note = '';
+    if (action === 'REJECT') {
+      note = await promptFeeRejectReason();
+      if (!note) return;
+    }
     try {
       setReviewingId(feeId);
-      const res = await dispatcherApi.reviewExtraFee(feeId, action);
+      const res = await dispatcherApi.reviewExtraFee(feeId, action, note);
       message.success(res?.message || (action === 'CONFIRM' ? 'Đã xác nhận phụ phí' : 'Đã từ chối phụ phí'));
       const newStatus = action === 'CONFIRM' ? 'CONFIRMED' : 'REJECTED';
       setExtraFees(extraFees.map(f => (Number(f.id) === Number(feeId) ? { ...f, status: newStatus } : f)));
@@ -37,8 +44,16 @@ export default function OrderFinancialTab({
     }
   };
 
+  const feesLocked = ['PAID', 'AWAITING_PAYMENT', 'PARTIAL'].includes(order?.accounting?.state);
+
   return (
     <div className="space-y-4">
+      <AccountingStatusCard accounting={order?.accounting} />
+      {feesLocked && !readOnly && (
+        <div className="text-xs rounded-xl bg-blue-50 border border-blue-200 text-blue-800 px-3 py-2">
+          Kế toán đã nghiệm thu đơn này nên không thể thêm hoặc duyệt phụ phí nữa.
+        </div>
+      )}
       {/* Tóm tắt tài chính */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 bg-blue-50/60 rounded-xl border border-blue-200">

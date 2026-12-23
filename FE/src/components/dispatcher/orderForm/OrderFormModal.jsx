@@ -19,7 +19,7 @@ import DocumentAssistantDrawer from '../orderDetails/DocumentAssistantDrawer';
 // Các module chức năng đã được tách gọn
 import OrderFormCustomerSection from './OrderFormCustomerSection';
 import OrderFormRouteSection from './OrderFormRouteSection';
-import OrderFormVehicleSection from './OrderFormVehicleSection';
+import OrderFormVehicleSection, { OrderFormVehicleRecommendationSection } from './OrderFormVehicleSection';
 import OrderFormCargoSection from './OrderFormCargoSection';
 import OrderFormPricingSection from './OrderFormPricingSection';
 import OrderFormDocumentsSection from './OrderFormDocumentsSection';
@@ -243,6 +243,19 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
       if (!it.weight || Number(it.weight) <= 0) {
         itemErr.weight = 'Vui lòng nhập trọng lượng (> 0 kg)';
         hasError = true;
+      }
+      if (it.declared_value !== null && it.declared_value !== undefined && String(it.declared_value).trim() !== '') {
+        const dv = Number(it.declared_value);
+        if (!Number.isFinite(dv) || !Number.isInteger(dv)) {
+          itemErr.declared_value = 'Giá trị hàng khai báo phải là số nguyên VNĐ hợp lệ';
+          hasError = true;
+        } else if (dv < 100000) {
+          itemErr.declared_value = 'Giá trị khai báo tối thiểu 100.000 VNĐ (hoặc để trống)';
+          hasError = true;
+        } else if (dv > 100000000000) {
+          itemErr.declared_value = 'Giá trị khai báo tối đa 100 tỷ VNĐ';
+          hasError = true;
+        }
       }
       if (Object.keys(itemErr).length > 0) {
         errors[it.id] = itemErr;
@@ -681,10 +694,6 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
           shippingDirection={shippingDirection}
           estimatedPricing={estimatedPricing}
           routeInfo={routeInfo}
-          totals={totals}
-          vehicleRecommendation={vehicleRecommendation}
-          form={form}
-          watchedValues={watchedValues}
         />
 
         <OrderFormCargoSection
@@ -694,6 +703,13 @@ const OrderFormModal = ({ open, onCancel, onSubmit }) => {
           addCargoItem={addCargoItem}
           totals={totals}
           cargoErrors={cargoErrors}
+        />
+
+        <OrderFormVehicleRecommendationSection
+          totals={totals}
+          vehicleRecommendation={vehicleRecommendation}
+          form={form}
+          watchedValues={watchedValues}
         />
 
         <OrderFormPricingSection

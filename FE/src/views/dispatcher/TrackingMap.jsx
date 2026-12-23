@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Input, Badge, Button, Select, message } from 'antd';
 import { Search, MapPin, Truck, RefreshCw, Clock, Activity, Play, Square, Radio } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, useMap } from 'react-leaflet';
@@ -72,16 +72,35 @@ const TrackingMap = ({ readOnly = false }) => {
   const [simSpeed, setSimSpeed] = useState(5);
   const [simStatusMap, setSimStatusMap] = useState({});
   const [simLoading, setSimLoading] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('ACTIVE'); // 'ACTIVE' | 'ALL'
+  const selectedTripCodeRef = useRef(null);
 
-  const handleSelectTruck = useCallback(async (truck) => {
+  const formatGpsAgo = (isoTs, isLive) => {
+    if (!isoTs) return isLive ? 'GPS Thiết bị Live' : 'Chưa có tín hiệu GPS';
+    const ms = Date.now() - new Date(isoTs).getTime();
+    if (Number.isNaN(ms)) return 'Cập nhật tức thời';
+    const sec = Math.max(0, Math.round(ms / 1000));
+    const timeStr = new Date(isoTs).toLocaleTimeString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+    if (sec <= 60) return `GPS Thiết bị Live · ${sec}s trước (${timeStr})`;
+    if (sec < 3600) return `GPS gần nhất ${Math.floor(sec / 60)}p trước (${timeStr})`;
+    return `GPS lần cuối ${timeStr}`;
+  };
+
+  const handleSelectTruck = useCallback(async (truck, { panMap = true, fetchRoute = true } = {}) => {
+    selectedTripCodeRef.current = truck?.trip_code || null;
     setSelectedTruck(truck);
     const hasCoords = Number.isFinite(truck.lat) && Number.isFinite(truck.lng);
-    if (hasCoords) {
+    if (panMap && hasCoords) {
       setMapCenter([truck.lat, truck.lng]);
     }
+    if (!fetchRoute) return;
     try {
-      const pCoords = getCoordsFromAddress(truck.pickup || '', 'A');
-      const dCoords = getCoordsFromAddress(truck.dropoff || '', 'B');
+      const pCoords = truck.pickup_coords || getCoordsFromAddress(truck.pickup || '', 'A');
+      const dCoords = truck.dropoff_coords || getCoordsFromAddress(truck.dropoff || '', 'B');
       const waypoints = [
         pCoords,
         hasCoords ? { lat: truck.lat, lng: truck.lng } : null,
@@ -124,15 +143,15 @@ const TrackingMap = ({ readOnly = false }) => {
     }
   }, []);
 
-  const loadTrackingData = useCallback(async () => {
+  const loadTrackingData = useCallback(async ({ silent = false } = {}) => {
     if (!allowed) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [tripsData, incidentsData] = await Promise.all([
-        dispatcherApi.getTrips({ throwOnError: true }),
+        dispatcherApi.getTrips({ throwOnError: !silent, scope: 'tracking' }),
         dispatcherApi.getIncidents().catch(() => [])
       ]);
 
@@ -150,45 +169,58 @@ const TrackingMap = ({ readOnly = false }) => {
           const parsedLng = rawLng !== null && rawLng !== undefined ? Number(rawLng) : NaN;
           const hasGps = Number.isFinite(parsedLat) && Number.isFinite(parsedLng);
           const hasSpeed = t.speed_kmh !== undefined && t.speed_kmh !== null;
+          const upperTripStatus = String(t.status || '').toUpperCase();
+          const isCompletedTrip = upperTripStatus === 'COMPLETED' || upperTripStatus === 'CANCELLED';
+          const isGpsLive = Boolean(t.gps_live);
 
           return {
             id: t.plate || `XE-${t.raw_id || idx + 1}`,
             trip_code: t.id,
             raw_trip_id: t.raw_id,
+            raw_status: upperTripStatus,
+            is_completed: isCompletedTrip,
+            gps_live: isGpsLive,
+            last_gps_at: t.last_gps_at || null,
             driver_name: t.driver_name || '',
             driver_phone: t.driver_phone || '',
             orders: t.orders || [],
             pickup: t.pickup || 'Chưa rõ điểm lấy',
             dropoff: t.dropoff || 'Chưa rõ điểm giao',
+            pickup_coords: t.pickup_coords || null,
+            dropoff_coords: t.dropoff_coords || null,
             route: `${t.pickup || '—'} -> ${t.dropoff || '—'}`,
             status: hasInc
               ? `Sự cố (${pendingInc?.type || 'Hiện trường'})`
-              : t.status === 'COMPLETED'
+              : isCompletedTrip
                 ? 'Đã hoàn thành'
                 : t.progress >= 85
                   ? 'Sắp đến'
                   : 'Đang di chuyển',
-            time: hasGps ? 'Cập nhật tức thời' : 'Chưa có tín hiệu GPS',
+            time: formatGpsAgo(t.last_gps_at, isGpsLive),
             progress: t.progress || 0,
             lat: hasGps ? parsedLat : null,
             lng: hasGps ? parsedLng : null,
             has_gps: hasGps,
-            speed: hasInc || t.status === 'COMPLETED'
+            speed: hasInc || isCompletedTrip
               ? '0km/h'
               : hasSpeed
                 ? `${Math.round(Number(t.speed_kmh))}km/h`
-                : '--',
+                : isGpsLive
+                  ? '0km/h'
+                  : '--',
             eta_live: hasInc
               ? 'Tạm hoãn do sự cố'
-              : t.status === 'COMPLETED'
+              : isCompletedTrip
                 ? 'Đã đến điểm giao'
                 : t.eta_text || 'Đang tính ETA...',
             traffic_status: hasInc ? 'CONGESTED' : 'SMOOTH',
             traffic_note: hasInc
               ? 'Đang dừng xử lý sự cố trên tuyến'
-              : hasGps
-                ? 'Chọn xe để xem mật độ giao thông'
-                : 'Chưa nhận được tọa độ GPS từ xe',
+              : isGpsLive
+                ? `Đang nhận GPS thực tế từ thiết bị tài xế (${parsedLat.toFixed(5)}, ${parsedLng.toFixed(5)})`
+                : hasGps
+                  ? 'Chọn xe để xem mật độ giao thông'
+                  : 'Chưa nhận được tọa độ GPS từ xe',
             has_incident: hasInc,
             incident: pendingInc || (hasInc && t.incident_id ? {
               id: t.incident_id,
@@ -202,18 +234,58 @@ const TrackingMap = ({ readOnly = false }) => {
             } : null)
           };
         });
-        setActiveTrucks(mapped);
-        if (mapped.length > 0) {
-          await handleSelectTruck(mapped[0]);
+
+        setActiveTrucks((prev) => {
+          // Giữ nguyên thông tin traffic route đã tính cho xe đang chọn khi polling ngầm
+          const prevByCode = new Map(prev.map((p) => [p.trip_code, p]));
+          return mapped.map((nextItem) => {
+            const old = prevByCode.get(nextItem.trip_code);
+            if (!old || !silent) return nextItem;
+            return {
+              ...nextItem,
+              eta_live: old.eta_live && old.eta_live !== 'Đang tính ETA...' ? old.eta_live : nextItem.eta_live,
+              traffic_status: nextItem.has_incident ? 'CONGESTED' : old.traffic_status || nextItem.traffic_status,
+              traffic_note: nextItem.gps_live ? nextItem.traffic_note : (old.traffic_note || nextItem.traffic_note),
+              speed: nextItem.speed !== '--' && nextItem.speed !== '0km/h' ? nextItem.speed : (old.speed || nextItem.speed)
+            };
+          });
+        });
+
+        const currentSelCode = selectedTripCodeRef.current;
+        const matchedSelected = currentSelCode
+          ? mapped.find((m) => m.trip_code === currentSelCode)
+          : null;
+
+        if (!matchedSelected) {
+          const preferredFirst =
+            mapped.find((m) => !m.is_completed && m.gps_live) ||
+            mapped.find((m) => !m.is_completed) ||
+            mapped[0];
+          if (preferredFirst) {
+            await handleSelectTruck(preferredFirst, { panMap: true, fetchRoute: true });
+          }
+        } else {
+          setSelectedTruck(matchedSelected);
+          if (matchedSelected.gps_live && Number.isFinite(matchedSelected.lat) && Number.isFinite(matchedSelected.lng)) {
+            setMapCenter((prevCenter) => {
+              const moved =
+                !prevCenter ||
+                Math.abs(prevCenter[0] - matchedSelected.lat) > 0.00015 ||
+                Math.abs(prevCenter[1] - matchedSelected.lng) > 0.00015;
+              return moved ? [matchedSelected.lat, matchedSelected.lng] : prevCenter;
+            });
+          }
         }
       } else {
         setActiveTrucks([]);
       }
     } catch (err) {
-      console.warn('loadTrackingData error:', err);
-      message.error('Không thể tải dữ liệu theo dõi chuyến xe từ máy chủ.');
+      if (!silent) {
+        console.warn('loadTrackingData error:', err);
+        message.error('Không thể tải dữ liệu theo dõi chuyến xe từ máy chủ.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [allowed, handleSelectTruck]);
 
@@ -221,11 +293,20 @@ const TrackingMap = ({ readOnly = false }) => {
     let active = true;
     const initLoad = async () => {
       if (!active) return;
-      await loadTrackingData();
+      await loadTrackingData({ silent: false });
     };
     initLoad();
+
+    // Tự động đồng bộ GPS thực tế từ thiết bị tài xế mỗi 4 giây
+    const livePollTimer = setInterval(() => {
+      if (active) {
+        void loadTrackingData({ silent: true });
+      }
+    }, 4000);
+
     return () => {
       active = false;
+      clearInterval(livePollTimer);
     };
   }, [loadTrackingData]);
 
@@ -341,12 +422,18 @@ const TrackingMap = ({ readOnly = false }) => {
     }
   };
 
+  const activeCount = activeTrucks.filter((item) => !item.is_completed).length;
+
   const filteredTrucks = activeTrucks.filter(item => {
+    if (statusFilter === 'ACTIVE' && item.is_completed && activeCount > 0) {
+      return false;
+    }
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
       item.id?.toLowerCase().includes(q) ||
       item.trip_code?.toLowerCase().includes(q) ||
+      item.driver_name?.toLowerCase().includes(q) ||
       item.route?.toLowerCase().includes(q) ||
       (item.orders || []).some(o => o.toLowerCase().includes(q))
     );
@@ -373,16 +460,40 @@ const TrackingMap = ({ readOnly = false }) => {
             <Button
               size="small"
               icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-              onClick={loadTrackingData}
+              onClick={() => loadTrackingData({ silent: false })}
             />
           </div>
           <Input
-            placeholder="Tìm biển số xe, mã chuyến, mã đơn..."
+            placeholder="Tìm biển số, mã chuyến, tài xế, mã đơn..."
             prefix={<Search size={16} className="text-gray-400" />}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full"
           />
+          <div className="flex items-center gap-1.5 mt-2.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('ACTIVE')}
+              className={`flex-1 py-1 px-2 rounded font-semibold border transition cursor-pointer ${
+                statusFilter === 'ACTIVE'
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Đang hoạt động ({activeCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('ALL')}
+              className={`flex-1 py-1 px-2 rounded font-semibold border transition cursor-pointer ${
+                statusFilter === 'ALL'
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Tất cả ({activeTrucks.length})
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto custom-scrollbar p-2 space-y-2">
@@ -414,6 +525,19 @@ const TrackingMap = ({ readOnly = false }) => {
                       />
                     </div>
                     <div className="mt-1">
+                      {item.driver_name && (
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="text-[11px] font-semibold text-slate-700 truncate">
+                            Tài xế: {item.driver_name}
+                          </span>
+                          {item.gps_live && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-[10px] font-bold text-emerald-700 shrink-0">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                              LIVE GPS
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <p className="text-xs text-gray-500 flex items-center gap-1 mb-1 truncate">
                         <MapPin size={12} className="shrink-0" /> {item.route}
                       </p>

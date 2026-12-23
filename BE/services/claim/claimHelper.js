@@ -7,6 +7,8 @@ const { getSuggestedCompensationAmount } = require('../../utils/incidentCompensa
 
 const DEFAULT_CLAIM_WINDOW_DAYS = 14;
 const DEFAULT_LIABILITY_CAP = 500000000;
+// Trần kỹ thuật cho mọi số tiền bồi thường nhập vào (100 tỷ đồng), khớp FE CLAIM_RULES.maxAmount
+const MAX_CLAIM_AMOUNT = 100000000000;
 const VALID_CLAIM_TYPES = {
   damage: 'Damage',
   shortage: 'Shortage',
@@ -77,6 +79,22 @@ const normalizeClaimType = (rawType) => {
   return VALID_CLAIM_TYPES[key];
 };
 
+const assertClaimAmountWithinMax = (amount) => {
+  if (amount > MAX_CLAIM_AMOUNT) {
+    throw createHttpError(`Số tiền bồi thường không được vượt quá ${MAX_CLAIM_AMOUNT.toLocaleString('vi-VN')} đ.`, 400);
+  }
+};
+
+// Số tiền yêu cầu bồi thường: bỏ trống = 0
+const parseRequestedAmount = (rawAmount) => {
+  const amount = rawAmount !== undefined && rawAmount !== null && rawAmount !== '' ? Number(rawAmount) : 0;
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw createHttpError('Số tiền yêu cầu bồi thường không hợp lệ (>= 0).', 400);
+  }
+  assertClaimAmountWithinMax(amount);
+  return amount;
+};
+
 const parseJsonStringArray = (val) => {
   if (!val) return [];
   if (Array.isArray(val)) return val.filter(Boolean);
@@ -112,12 +130,32 @@ const getClaimWindowDays = async () => {
   return DEFAULT_CLAIM_WINDOW_DAYS;
 };
 
-const uploadEvidencePhotos = async (photos) => {
+const normalizePhotoInputs = (photos) => {
   if (!photos) return [];
-  const list = Array.isArray(photos) ? photos : [photos];
-  const cleaned = list
-    .map((p) => (typeof p === 'string' ? p.trim() : p?.url || p?.thumbUrl || ''))
+  return (Array.isArray(photos) ? photos : [photos])
+    .map((p) => String((typeof p === 'string' ? p : p?.url || p?.thumbUrl) || '').trim())
     .filter(Boolean);
+};
+
+const isAllowedGuestPhoto = (value) => {
+  if (/^data:image\/(jpeg|jpg|png);base64,/i.test(value)) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+  } catch {
+    return false;
+  }
+};
+
+// Khách chỉ được gửi ảnh JPG/PNG dạng base64 hoặc ảnh đã tải lên kho ảnh của hệ thống (BR-35)
+const assertGuestEvidencePhotos = (photos) => {
+  if (!normalizePhotoInputs(photos).every(isAllowedGuestPhoto)) {
+    throw createHttpError('Ảnh minh chứng không hợp lệ. Vui lòng tải lên ảnh JPG hoặc PNG.', 400);
+  }
+};
+
+const uploadEvidencePhotos = async (photos) => {
+  const cleaned = normalizePhotoInputs(photos);
 
   if (cleaned.length > 5) {
     throw createHttpError('Chỉ được đính kèm tối đa 5 ảnh minh chứng.', 400);
@@ -563,15 +601,10 @@ const formatDetailedClaim = (row, activeContractMap = {}) => {
   };
 };
 
+// BR-24: khách chỉ được định danh đơn bằng tracking_token bí mật, không bằng mã đơn (đoán được)
 const buildOrderTokenWhere = (token) => {
   const cleanToken = String(token || '').trim();
-  if (!cleanToken) return null;
-  if (cleanToken.startsWith('NEX-') || cleanToken.startsWith('ORD-')) {
-    return { order_code: cleanToken };
-  }
-  return {
-    OR: [{ tracking_token: cleanToken }, { order_code: cleanToken }]
-  };
+  return cleanToken ? { tracking_token: cleanToken } : null;
 };
 
 /**
@@ -627,6 +660,9 @@ module.exports = {
   normalizeClaimType,
   parseJsonStringArray,
   getClaimWindowDays,
+  assertClaimAmountWithinMax,
+  parseRequestedAmount,
+  assertGuestEvidencePhotos,
   uploadEvidencePhotos,
   notifyManagers,
   notifyDispatchers,

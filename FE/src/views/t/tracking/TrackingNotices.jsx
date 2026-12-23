@@ -102,7 +102,7 @@ export default function TrackingNotices({ order, token }) {
             { label: 'Căn cứ', value: inc.clause_ref },
             { label: 'Ghi chú xử lý', value: inc.resolution_note, wide: true },
           ]}
-          footnote="Sau khi nhận được tiền bồi thường, Quý khách vui lòng bấm “Xác nhận đã nhận tiền” ở mục Khiếu nại & Yêu cầu Bồi thường bên dưới."
+          footnote="Điều phối viên sẽ gọi Quý khách để thống nhất thông tin nhận tiền, sau đó NEXLOG chuyển khoản và cập nhật tại trang này."
         />
       );
     }

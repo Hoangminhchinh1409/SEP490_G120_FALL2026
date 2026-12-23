@@ -75,6 +75,9 @@ const mapDbStatusToFe = (dbStatus, order, meta = null) => {
   if (upperStatus === 'CUSTOMS_HOLD') {
     return 'CUSTOMS_HOLD';
   }
+  if (upperStatus === 'DELIVERY_WAITING') {
+    return 'DELIVERY_WAITING';
+  }
   if (upperStatus === 'STORED_IN_WAREHOUSE') {
     return 'STORED_IN_WAREHOUSE';
   }

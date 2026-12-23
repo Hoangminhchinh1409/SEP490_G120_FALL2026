@@ -5,6 +5,21 @@ import { managerApi } from '../../../api/managerApi';
 import { Pill } from './FleetUi';
 import { fmtNumber, formatDate, getMaintenanceMeta, formatDowntime, normalizeStatus, getExpiryInfo } from './fleetUtils';
 
+// Số km mới cao hơn số hiện tại quá mức này thì hỏi lại, vì sau khi lưu không nhập lùi được
+const ODOMETER_JUMP_WARNING_KM = 10000;
+
+const confirmOdometerJump = (newKm, currentKm) =>
+  new Promise((resolve) => {
+    Modal.confirm({
+      title: 'Kiểm tra lại số km',
+      content: `Số km nhập (${fmtNumber(newKm)} km) cao hơn số km hiện tại ${fmtNumber(newKm - currentKm)} km. Sau khi lưu sẽ không nhập lại số nhỏ hơn được.`,
+      okText: 'Đúng, lưu số này',
+      cancelText: 'Nhập lại',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false)
+    });
+  });
+
 const numberFormatter = (v) => (v == null || v === '' ? '' : `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
 const numberParser = (v) => (v ? v.replace(/\./g, '') : '');
 
@@ -47,13 +62,35 @@ export default function FleetMaintenanceModal({ open, truck, onClose, onSaved, i
 
   const meta = getMaintenanceMeta(truck);
   const interval = truck.maintenance_interval_km ?? 10000;
-  const minOdo = truck.last_maintenance_km ?? 0;
+  const readingKm = truck.odometer_km ?? null;
+  const minOdo = Math.max(truck.last_maintenance_km ?? 0, readingKm ?? 0);
+
+  // Bảo dưỡng trước ngày nhập số km gần nhất là nhập bù: số km nằm giữa lần bảo dưỡng trước và số đã nhập
+  const validateRecordKm = (km, performedAt) => {
+    if (km == null) return null;
+    const isBackdated =
+      readingKm != null && truck.odometer_recorded_at && performedAt?.isBefore(dayjs(truck.odometer_recorded_at), 'day');
+    if (!isBackdated) {
+      return km < minOdo ? `Không được nhỏ hơn số km đã ghi nhận gần nhất (${fmtNumber(minOdo)} km)` : null;
+    }
+    if (km < (truck.last_maintenance_km ?? 0)) {
+      return `Không được nhỏ hơn lần bảo dưỡng trước (${fmtNumber(truck.last_maintenance_km)} km)`;
+    }
+    return km > readingKm ? `Không được lớn hơn số km đã nhập sau đó (${fmtNumber(readingKm)} km)` : null;
+  };
+
+  const confirmIfJump = async (km) => {
+    const currentKm = truck.current_odometer_km;
+    if (km == null || currentKm == null || km - currentKm <= ODOMETER_JUMP_WARNING_KM) return true;
+    return confirmOdometerJump(km, currentKm);
+  };
 
   const submit = async () => {
     try {
       setSubmitting(true);
       if (mode === 'RECORD') {
         const v = await recordForm.validateFields();
+        if (!(await confirmIfJump(v.odometer_km))) return;
         const res = await managerApi.recordTruckMaintenance(truck.id, {
           odometer_km: v.odometer_km,
           performed_at: v.performed_at.format('YYYY-MM-DD'),
@@ -62,8 +99,11 @@ export default function FleetMaintenanceModal({ open, truck, onClose, onSaved, i
         message.success(res?.message || 'Đã ghi nhận bảo dưỡng.');
       } else {
         const v = await odoForm.validateFields();
+        // Ô được điền sẵn số ước tính: chỉ gửi khi người dùng đổi, tránh lưu số ước tính thành số đồng hồ
+        const odometerChanged = v.odometer_km != null && v.odometer_km !== truck.current_odometer_km;
+        if (odometerChanged && !(await confirmIfJump(v.odometer_km))) return;
         const res = await managerApi.updateTruckOdometer(truck.id, {
-          odometer_km: v.odometer_km,
+          ...(odometerChanged ? { odometer_km: v.odometer_km } : {}),
           maintenance_interval_km: v.maintenance_interval_km
         });
         message.success(res?.message || 'Đã cập nhật số km.');
@@ -154,15 +194,16 @@ export default function FleetMaintenanceModal({ open, truck, onClose, onSaved, i
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
                 <Form.Item
                   name="odometer_km"
+                  dependencies={['performed_at']}
                   label={<span className="font-semibold text-slate-700">Số km trên đồng hồ lúc bảo dưỡng</span>}
                   rules={[
                     { required: true, message: 'Nhập số km trên đồng hồ' },
-                    {
-                      validator: (_, v) =>
-                        v == null || v >= minOdo
-                          ? Promise.resolve()
-                          : Promise.reject(new Error(`Không được nhỏ hơn lần bảo dưỡng trước (${fmtNumber(minOdo)} km)`))
-                    }
+                    ({ getFieldValue }) => ({
+                      validator: (_, v) => {
+                        const error = validateRecordKm(v, getFieldValue('performed_at'));
+                        return error ? Promise.reject(new Error(error)) : Promise.resolve();
+                      }
+                    })
                   ]}
                 >
                   <InputNumber className="!w-full" min={0} max={5000000} precision={0} suffix="km" formatter={numberFormatter} parser={numberParser} placeholder="VD: 52.300" />
@@ -204,7 +245,7 @@ export default function FleetMaintenanceModal({ open, truck, onClose, onSaved, i
                       validator: (_, v) =>
                         v == null || v >= minOdo
                           ? Promise.resolve()
-                          : Promise.reject(new Error(`Không được nhỏ hơn số km lúc bảo dưỡng gần nhất (${fmtNumber(minOdo)} km)`))
+                          : Promise.reject(new Error(`Không được nhỏ hơn số km đã ghi nhận gần nhất (${fmtNumber(minOdo)} km)`))
                     }
                   ]}
                 >

@@ -2,6 +2,7 @@
 import React from 'react';
 import { Modal, Spin, Tag } from 'antd';
 import { displayOrEmpty } from './workloadUi';
+import AccountingStatusCard from '../../../components/common/accounting/AccountingStatusCard';
 import {
   getOrderStatusLabel,
   getOrderStatusColor,
@@ -94,6 +95,8 @@ export default function OrderDetailReadOnlyModal({ open, loading, detail, fallba
               </div>
             </div>
           </div>
+
+          <AccountingStatusCard accounting={detail.accounting} />
         </div>
       ) : (
         <div className="py-6 text-center text-outline">Không có thông tin chi tiết.</div>

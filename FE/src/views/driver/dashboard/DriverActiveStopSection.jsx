@@ -56,10 +56,34 @@ export default function DriverActiveStopSection({
     String(currentStop?.order?.status || "")
       .trim()
       .toUpperCase() === "CUSTOMS_HOLD";
+  const isOrderDeliveryWaiting =
+    String(currentStop?.order?.status || "")
+      .trim()
+      .toUpperCase() === "DELIVERY_WAITING";
   const waitingMinutes =
     currentStop?.status === "Arrived" && currentStop?.actual_arrival
       ? Math.max(0, Math.floor((nowMs - new Date(currentStop.actual_arrival).getTime()) / 60000))
       : 0;
+  // Tính số phút chờ sau 17:00 cùng ngày (giờ VN UTC+7)
+  const after17hMinutes = (() => {
+    if (currentStop?.status !== "Arrived" || !currentStop?.actual_arrival) return 0;
+    const arrMs = new Date(currentStop.actual_arrival).getTime();
+    if (Number.isNaN(arrMs)) return 0;
+    const VN_OFFSET = 7 * 3600 * 1000;
+    const vnShifted = new Date(arrMs + VN_OFFSET);
+    const cutoffUtcMs =
+      Date.UTC(
+        vnShifted.getUTCFullYear(),
+        vnShifted.getUTCMonth(),
+        vnShifted.getUTCDate(),
+        17,
+        0,
+        0,
+        0,
+      ) - VN_OFFSET;
+    const billableStart = Math.max(arrMs, cutoffUtcMs);
+    return nowMs > billableStart ? Math.ceil((nowMs - billableStart) / 60000) : 0;
+  })();
 
   return (
     <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3 mb-4 shadow-2xl">
@@ -360,36 +384,56 @@ export default function DriverActiveStopSection({
             </Button>
           )}
 
-          {/* Step 2: If Arrived -> Bắt đầu bốc / dỡ (Loading Started - BR-30) + Luồng ngoại lệ */}
+          {/* Step 2: If Arrived -> Bắt đầu bốc / dỡ (Loading Started) + Chờ thông quan / Chờ giao tại kho khách */}
           {currentStop.status === "Arrived" && (
             <div className="space-y-2.5">
               {isPickupStop(currentStop) && isOrderCustomsHold ? (
                 <div className="p-3.5 rounded-2xl bg-amber-600 border border-amber-700 text-white space-y-1.5 text-xs shadow-md">
                   <div className="font-black text-white flex items-center gap-1.5">
                     <AlertTriangle size={15} className="shrink-0 text-amber-100" />
-                    <span>ĐƠN HÀNG ĐANG TẠM GIỮ — CHƯA THÔNG QUAN</span>
+                    <span>ĐANG CHỜ THÔNG QUAN TẠI ĐIỂM LẤY HÀNG</span>
                   </div>
                   <p className="text-[11px] text-amber-50 leading-relaxed m-0">
-                    Hệ thống tạm khóa thao tác bốc hàng cho tới khi Điều phối viên xác nhận chứng từ đã thông quan xong (hoặc phát lệnh rút xe về bãi).
+                    Xe và tài xế chờ tại điểm lấy hàng cho đến khi hoàn tất thông quan. Miễn phí chờ đến <b>17:00</b> cùng ngày; sau 17:00 sẽ tính phí chờ theo hợp đồng &amp; phụ cấp tài xế. Hệ thống sẽ mở khóa bốc hàng ngay khi Điều phối viên xác nhận thông quan xong.
                   </p>
+                  {currentStop.actual_arrival && (
+                    <div className="pt-1 flex items-center justify-between text-[11px] border-t border-amber-500/50 text-amber-50">
+                      <span>{after17hMinutes > 0 ? "Thời gian chờ sau 17:00:" : "Tổng thời gian chờ (miễn phí tới 17:00):"}</span>
+                      <b className="font-mono">{after17hMinutes > 0 ? `${after17hMinutes} phút` : `${waitingMinutes} phút`}</b>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
-                  {isDropoffStop(currentStop) && !isReturnStop && currentStop.actual_arrival && (
+                  {isDropoffStop(currentStop) && isOrderDeliveryWaiting && (
+                    <div className="p-3.5 rounded-2xl bg-amber-600 border border-amber-700 text-white space-y-1.5 text-xs shadow-md">
+                      <div className="font-black text-white flex items-center gap-1.5">
+                        <Clock size={15} className="shrink-0 text-amber-100" />
+                        <span>XE ĐANG CHỜ GIAO TẠI KHO KHÁCH</span>
+                      </div>
+                      <p className="text-[11px] text-amber-50 leading-relaxed m-0">
+                        Để xe tại kho khách chờ đến khi khách nhận hàng. Miễn phí chờ đến <b>17:00</b> cùng ngày; sau 17:00 tính phí chờ &amp; phụ cấp tài xế nghỉ gần đó cho khách. Khi khách sẵn sàng, bấm <b>Bắt đầu dỡ hàng</b> bên dưới.
+                      </p>
+                    </div>
+                  )}
+
+                  {!isReturnStop && currentStop.actual_arrival && (
                     <div
                       className={`px-3 py-2 rounded-xl border text-[11px] flex items-center justify-between shadow-sm ${
-                        waitingMinutes >= 60
+                        after17hMinutes > 0
                           ? "bg-red-600 border-red-700 text-white font-bold"
                           : "bg-slate-700 border-slate-600 text-white"
                       }`}
                     >
                       <span className="flex items-center gap-1.5 font-semibold">
                         <Clock size={13} />
-                        {waitingMinutes >= 60
-                          ? "Đã chờ quá 60 phút — có thể báo từ chối nhận hàng"
-                          : "Thời gian chờ tại điểm giao"}
+                        {after17hMinutes > 0
+                          ? "Đã quá 17:00 — Tính phí chờ ngoài giờ"
+                          : "Thời gian chờ (miễn phí đến 17:00)"}
                       </span>
-                      <b className="font-mono">{waitingMinutes} phút</b>
+                      <b className="font-mono">
+                        {after17hMinutes > 0 ? `+${after17hMinutes}p sau 17h` : `${waitingMinutes} phút`}
+                      </b>
                     </div>
                   )}
 
@@ -403,14 +447,18 @@ export default function DriverActiveStopSection({
                     <div className="flex flex-col items-center justify-center w-full leading-tight">
                       <span className="text-xs font-black flex items-center gap-1.5">
                         <Clock size={15} />{" "}
-                        {isReturnStop
-                          ? "BƯỚC 2: BẮT ĐẦU HẠ HÀNG VÀO KHO"
-                          : "BƯỚC 2: BẮT ĐẦU BỐC / DỠ"}
+                        {isOrderDeliveryWaiting
+                          ? "BƯỚC 2: KHÁCH ĐÃ NHẬN — BẮT ĐẦU DỠ HÀNG"
+                          : isReturnStop
+                            ? "BƯỚC 2: BẮT ĐẦU HẠ HÀNG VÀO KHO"
+                            : "BƯỚC 2: BẮT ĐẦU BỐC / DỠ"}
                       </span>
                       <span className="text-[10px] font-normal opacity-85">
-                        {isReturnStop
-                          ? "Xác nhận bắt đầu dỡ hàng lưu kho ALS"
-                          : "Xác nhận bắt đầu bốc dỡ"}
+                        {isOrderDeliveryWaiting
+                          ? "Tiếp tục dỡ hàng & chụp ảnh giao hàng tại kho khách"
+                          : isReturnStop
+                            ? "Xác nhận bắt đầu dỡ hàng lưu kho ALS"
+                            : "Xác nhận bắt đầu bốc dỡ"}
                       </span>
                     </div>
                   </Button>
@@ -423,21 +471,21 @@ export default function DriverActiveStopSection({
                       className="w-full !bg-amber-600 hover:!bg-amber-500 !border-amber-700 !text-white font-bold rounded-xl h-auto py-2.5 text-xs flex items-center justify-center gap-1.5 shadow-md"
                     >
                       <AlertTriangle size={14} />
-                      <span>Hàng chưa được thông quan (Tạm giữ)</span>
+                      <span>Hàng chưa được thông quan (Chờ tại điểm lấy)</span>
                     </Button>
                   )}
 
-                  {isDropoffStop(currentStop) && !isReturnStop && onOpenRefusalModal && (
+                  {isDropoffStop(currentStop) && !isReturnStop && !isOrderDeliveryWaiting && onOpenRefusalModal && (
                     <Button
                       danger
                       type="primary"
                       size="middle"
                       disabled={actionLoading}
                       onClick={() => onOpenRefusalModal(currentStop)}
-                      className="w-full !bg-red-600 hover:!bg-red-500 !border-red-700 !text-white font-bold rounded-xl h-auto py-2.5 text-xs flex items-center justify-center gap-1.5 shadow-md"
+                      className="w-full !bg-amber-600 hover:!bg-amber-500 !border-amber-700 !text-white font-bold rounded-xl h-auto py-2.5 text-xs flex items-center justify-center gap-1.5 shadow-md"
                     >
                       <AlertTriangle size={14} />
-                      <span>Khách từ chối nhận / Quá 60p không nhận hàng</span>
+                      <span>Khách chưa nhận được hàng (Lưu xe chờ tại kho khách)</span>
                     </Button>
                   )}
                 </>
